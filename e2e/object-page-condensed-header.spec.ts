@@ -619,7 +619,7 @@ test.describe('Object Page: condensed header (#791)', () => {
     });
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, HEADER('two-actions'));
-    await header(page).locator('h1 + *').evaluate(
+    await header(page).locator('.rop-op-header-status').evaluate(
       (el) =>
         new Promise((resolve) => {
           const frame = document.createElement('iframe');
@@ -834,7 +834,7 @@ test.describe('Object Page: condensed header (#791)', () => {
   });
 
   /** A counter in the status, which changes by itself: another width each time. */
-  const count = (page: Page, n: number) => setText(page, `${SCROLLER} h1 + *`, `Pending ${'1'.repeat(n % 7)}`);
+  const count = (page: Page, n: number) => setText(page, `${SCROLLER} .rop-op-header-status`, `Pending ${'1'.repeat(n % 7)}`);
   const rowLeft = (page: Page) => row(page).evaluate((el) => Math.round(el.scrollLeft));
 
   for (const focus of [false, true]) {
