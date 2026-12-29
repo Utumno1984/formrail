@@ -21,9 +21,10 @@ const sized = (classNames: string[], ...labels: string[]) =>
     </Button>
   ));
 
-// The app's own utilities: the stylesheet of the library has none of them (stories are not scanned).
+// The app's own utilities, in the `utilities` layer of a Tailwind app, after the layers of the library. The stylesheet
+// of the library has no class that only a story uses (stories are not scanned).
 const APP_CSS =
-  '@layer utilities { .w-40 { width: 10rem } ' +
+  '@layer utilities { .w-40 { width: 10rem } .w-full { width: 100% } ' +
   '@media (min-width: 40rem) { .sm\\:w-40 { width: 10rem } .sm\\:w-auto { width: auto } } }';
 
 const SETS: Record<string, ReactNode> = {
@@ -57,8 +58,19 @@ const SETS: Record<string, ReactNode> = {
   ),
   // Widths of the app's own.
   full: sized(['w-full', 'w-full'], 'Reject', 'Approve and schedule payment'),
-  fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve and schedule payment'),
+  fullPhoneOnly: sized(['w-full sm:w-40', 'w-full sm:w-auto'], 'Reject', 'Approve'),
   fixed: sized(['w-40', 'min-w-32'], 'Reject', 'Approve'),
+  // A child of the app's own that truncates its text: it needs to be narrower than that text.
+  truncated: (
+    <>
+      <div>
+        <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {'Last saved by the night import. '.repeat(6)}
+        </span>
+      </div>
+      <Button variant="primary">Approve</Button>
+    </>
+  ),
 };
 
 interface Args {

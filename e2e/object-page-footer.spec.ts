@@ -458,8 +458,8 @@ test.describe('Object Page footer: actions that do not fit', () => {
       expect(m.text!.bottom <= Math.min(...m.actions.map((a) => a.top)), at).toBe(above);
       expect(Math.abs(m.actions.at(-1)!.right - (width - 24)), at).toBeLessThanOrEqual(1);
       if (!above) expect(m.bar.height, at).toBe(57);
-      // On a row of its own the message keeps the same distance from the edge as the actions.
-      else expect(m.text!.top - m.bar.top, at).toBeGreaterThanOrEqual(6);
+      // On a row of its own the message keeps the same distance from the edge as the actions: 6px under the border.
+      else expect(m.text!.top - m.bar.top, at).toBeCloseTo(7, 0);
       if (message === LONG_MESSAGE) {
         expect(m.details, at).toBe(tone === 'error');
         expect(m.text!.width, at).toBeGreaterThan(above ? width * 0.6 : 130);
@@ -481,7 +481,7 @@ test.describe('Object Page footer: actions that do not fit', () => {
   });
 
   test('from 640px a width of its own stays: from a breakpoint on a full width action, or on any action @engines', async ({ page }) => {
-    await open(page, 1280, 700, 'actions:long');
+    await open(page, 1280, 700, 'actions:two');
     const natural = (await measure(page)).actions[1]!.width;
     await open(page, 1280, 700, 'actions:fullPhoneOnly');
     const phoneOnly = await measure(page);
@@ -491,6 +491,34 @@ test.describe('Object Page footer: actions that do not fit', () => {
     const fixed = await measure(page);
     expect(fixed.bar.height).toBe(57);
     expect(fixed.actions.map((a) => a.width)).toEqual([160, 128]);
+  });
+
+  test('from 640px a child that truncates its own text stays inside the bar @engines', async ({ page }) => {
+    for (const width of [640, 768]) {
+      await open(page, width, 700, 'actions:truncated');
+      const m = await measure(page);
+      expect(m.sideways, `${width}px`).toBe(0);
+      // Both edges: at the end of the bar, what does not fit comes out of its start.
+      for (const a of m.actions) {
+        expect(a.left, `${width}px`).toBeGreaterThanOrEqual(24 - 0.5);
+        expect(a.right, `${width}px`).toBeLessThanOrEqual(width - 24 + 0.5);
+      }
+    }
+  });
+
+  test('from 640px the message stays beside the actions while it keeps 17rem, and goes above them with less', async ({ page }) => {
+    await open(page, 1280, 700, 'actions:five');
+    const { actions } = await measure(page);
+    // The padding of the bar, the actions with their gaps and the gap to the message: what is left is its room.
+    const taken = 48 + actions.reduce((sum, a) => sum + a.width, 0) + 8 * (actions.length - 1) + 16;
+    for (const tone of ['info', 'error']) {
+      for (const [room, above] of [[268, true], [276, false]] as const) {
+        const width = Math.round(taken + room);
+        await open(page, width, 700, `actions:five;messageTone:${tone};message:${LONG_MESSAGE}`);
+        const m = await measure(page);
+        expect(m.text!.bottom <= Math.min(...m.actions.map((a) => a.top)), `${tone}, ${room}px of room`).toBe(above);
+      }
+    }
   });
 
   test('"Show details" never makes the message change row again: one height at every width', async ({ page }) => {
