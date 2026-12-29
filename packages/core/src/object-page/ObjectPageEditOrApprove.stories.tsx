@@ -39,6 +39,7 @@ const DECISIONS = {
     title: 'Approve this record?',
     description: 'The owner is notified at once. This cannot be undone.',
     confirmLabel: 'Approve record',
+    tone: 'default',
     initialFocus: 'cancel',
   },
   reject: {
