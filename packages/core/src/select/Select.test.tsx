@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { StrictMode, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
@@ -484,6 +484,18 @@ describe('Select', () => {
       expect(onValueChange.mock.calls).toEqual([['it']]);
       expect(screen.queryByRole('listbox')).toBeNull();
       expect(trigger).toHaveFocus();
+    });
+
+    it('StrictMode, whose effects run twice: the list mounted by a pointer over the trigger gives it no focus', async () => {
+      const user = userEvent.setup();
+      render(
+        <StrictMode>
+          <Select aria-label="Country" options={COUNTRIES} />
+        </StrictMode>,
+      );
+      await user.hover(screen.getByRole('combobox'));
+      await afterTimers();
+      expect(document.body).toHaveFocus();
     });
 
     it('opening the list, or removing the Select while it is open, gives no focus to the trigger', async () => {
