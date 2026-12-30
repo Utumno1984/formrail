@@ -307,6 +307,11 @@ describe('ActionBar: measuring', () => {
 });
 
 describe('ActionBar: focus', () => {
+  it('on a server there is no focus to look at', () => {
+    vi.stubGlobal('document', undefined);
+    expect(renderToString(<Bar />)).toContain('More');
+  });
+
   const tabStops = () => [...screen.getByRole('toolbar').querySelectorAll('[tabindex="0"]')].map((el) => el.textContent);
   const key = (name: string, init = {}) => fireEvent.keyDown(document.activeElement!, { key: name, ...init });
 
@@ -438,6 +443,70 @@ describe('ActionBar: focus', () => {
     expect(onLine()).toEqual(line);
     expect(screen.getByRole('button', { name: 'aaaa' })).toBe(button);
     expect(button).toHaveFocus();
+  });
+
+  describe('the focused button is moved and disabled by the same change', () => {
+    const before = [action('pppp', { emphasis: 'primary' }), action('aaaa'), action('bbbb')];
+    const after = [action('pppp'), action('aaaa', { disabled: true }), action('bbbb'), action('ssss', { emphasis: 'primary' })];
+    const aaaa = () => screen.getByRole('button', { name: 'aaaa' });
+
+    it.each([['', false], [' (StrictMode)', true]])('it goes into the menu: the focus goes to the button of the menu%s', (_, strict) => {
+      const { rerender } = render(<Bar actions={before} />, { reactStrictMode: strict });
+      act(() => aaaa().focus());
+      page.layout.room = 60;
+      rerender(<Bar actions={after} />);
+      expect(onLine()).toEqual(['More']);
+      expect(more()).toHaveFocus();
+    });
+
+    it('it stays on the line: it is still where the keyboard is, and still disabled', () => {
+      const { rerender } = render(<Bar actions={before} />);
+      act(() => aaaa().focus());
+      const focus = vi.spyOn(aaaa(), 'focus');
+      rerender(<Bar actions={after} />);
+      expect(onLine()).toEqual(['pppp', 'aaaa', 'bbbb', 'ssss']);
+      expect(aaaa()).toHaveFocus();
+      expect(aaaa()).toBeDisabled();
+      // The page does not scroll to it.
+      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    });
+
+    it('a focus the bar no longer had is not taken', () => {
+      const { rerender } = render(<Bar actions={before} />);
+      act(() => aaaa().focus());
+      act(() => aaaa().blur());
+      page.layout.room = 60;
+      rerender(<Bar actions={after} />);
+      expect(document.body).toHaveFocus();
+    });
+
+    it('a focus the same change puts elsewhere stays there', () => {
+      const view = (changed: boolean) => (
+        <>
+          {changed ? <input autoFocus aria-label="Name" /> : null}
+          <Bar actions={changed ? after : before} />
+        </>
+      );
+      const { rerender } = render(view(false));
+      act(() => aaaa().focus());
+      page.layout.room = 60;
+      rerender(view(true));
+      expect(screen.getByRole('textbox')).toHaveFocus();
+    });
+
+    it('a button outside the bar that loses the focus in the same way is left alone', () => {
+      const view = (changed: boolean) => (
+        <>
+          {(changed ? ['two', 'one'] : ['one', 'two']).map((id) => <button key={id} disabled={changed}>{id}</button>)}
+          <Bar actions={changed ? after : before} />
+        </>
+      );
+      const { rerender } = render(view(false));
+      // The one that React moves.
+      act(() => screen.getByRole('button', { name: 'one' }).focus());
+      rerender(view(true));
+      expect(document.body).toHaveFocus();
+    });
   });
 
   it('an action may have any id, the one of the button of the menu included', () => {
@@ -845,6 +914,14 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     await userEvent.keyboard('{Enter}');
     expect(panel()).toBe(false);
     expect(tall()).toEqual([false, false]);
+  });
+
+  it('the rows are not tall when the menu is left to choose what it opens as', async () => {
+    page.resizeTo(1);
+    render(<Header />);
+    act(() => trigger().focus());
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getAllByRole('menuitem').filter((item) => item.classList.contains('min-h-8'))).toEqual([]);
   });
 
   it('100 renders with equal data measure nothing', () => {

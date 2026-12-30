@@ -146,6 +146,19 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   return next.length === 0 ? move : undefined;
 }
 
+/**
+ * An item that is moved on the line loses the focus. React gives it back, but not to a button that the same change
+ * disables: a disabled button keeps a focus it has, and takes none. Without it the browser forgets the place in the
+ * page, and `keepFocus` does not see an item that goes into the menu.
+ */
+function giveBack(container: HTMLElement, held: Element | null) {
+  const button = held as HTMLButtonElement | null;
+  if (document.activeElement !== document.body || !button?.disabled || !container.contains(button)) return;
+  button.disabled = false;
+  button.focus({ preventScroll: true });
+  button.disabled = true;
+}
+
 export interface MeasuredOverflowOptions extends OverflowRules {
   /** The line: its children are the items, all of them or the ones out of the menu, and the trigger. */
   containerRef: RefObject<HTMLElement | null>;
@@ -190,6 +203,9 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
   const measuring = enabled && split !== null && split.key !== key;
   const input = useRef({ count, initial, primary, pinned, roomOf, slack, rules });
   input.current = { count, initial, primary, pinned, roomOf, slack, rules };
+  /** What has the focus before the page changes. */
+  const held = useRef<Element | null>(null);
+  if (typeof document !== 'undefined') held.current = document.activeElement;
   const given = useRef<Element | null | undefined>(null);
   /** Measured with every item on the page, and the split that came out of it. */
   const full = useRef<{ key: string; measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
@@ -215,6 +231,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       }
       const before = full.current?.key === key ? full.current.inMenu : undefined;
       const inMenu = all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
+      giveBack(container, held.current);
       refocus.current = keepFocus(container, menuRef.current, inMenu, main, fixed);
       full.current = { key, measure: all, inMenu };
       settled.current = null;
