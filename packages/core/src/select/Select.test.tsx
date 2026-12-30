@@ -486,6 +486,61 @@ describe('Select', () => {
       expect(trigger).toHaveFocus();
     });
 
+    it('a press outside the list: one focus, given after the press and not before it', async () => {
+      const { trigger } = await openList();
+      await afterTimers(); // Radix listens to the presses outside from a timer on
+      const focused = vi.fn();
+      trigger.addEventListener('focus', focused);
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(focused).not.toHaveBeenCalled();
+      await afterTimers();
+      expect(trigger).toHaveFocus();
+      expect(focused).toHaveBeenCalledTimes(1);
+      // The next closing is not a press outside: the focus is back in the same task again.
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+      await waitFor(() => expect(screen.getByRole('option', { name: 'Italy' })).toHaveFocus());
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(trigger).toHaveFocus();
+    });
+
+    it('a consumer that moves the focus from an effect on the new value keeps it there', async () => {
+      function NextField() {
+        const [value, setValue] = useState<string | undefined>(undefined);
+        const next = useRef<HTMLInputElement>(null);
+        useEffect(() => {
+          if (value) next.current!.focus();
+        }, [value]);
+        return (
+          <>
+            <Select aria-label="Country" options={COUNTRIES} value={value} onValueChange={setValue} />
+            <input aria-label="Next" ref={next} />
+          </>
+        );
+      }
+      const user = userEvent.setup();
+      render(<NextField />);
+      await user.tab();
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => expect(screen.getByRole('option', { name: 'Italy' })).toHaveFocus());
+      await user.keyboard('{Enter}');
+      expect(screen.getByRole('combobox')).toHaveTextContent('Italy');
+      await afterTimers();
+      expect(screen.getByRole('textbox', { name: 'Next' })).toHaveFocus();
+    });
+
+    it('the focus comes back without a scroll, and once the trigger is no longer hidden from assistive technology', async () => {
+      const { trigger } = await openList();
+      const hidden = () => trigger.closest('[aria-hidden="true"]') !== null;
+      expect(hidden()).toBe(true);
+      const hiddenAtFocus: boolean[] = [];
+      trigger.addEventListener('focus', () => hiddenAtFocus.push(hidden()));
+      const focus = vi.spyOn(trigger, 'focus');
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(hiddenAtFocus).toEqual([false]);
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    });
+
     it('StrictMode, whose effects run twice: the list mounted by a pointer over the trigger gives it no focus', async () => {
       const user = userEvent.setup();
       render(
@@ -496,6 +551,22 @@ describe('Select', () => {
       await user.hover(screen.getByRole('combobox'));
       await afterTimers();
       expect(document.body).toHaveFocus();
+    });
+
+    it('StrictMode: a list mounted by the press that opens it gives the trigger no focus while it opens', async () => {
+      const onFocus = vi.fn();
+      render(
+        <StrictMode>
+          <Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} />
+        </StrictMode>,
+      );
+      // No hover first: the list is mounted open, and React runs its effects twice.
+      fireEvent.pointerDown(screen.getByRole('combobox'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      await waitFor(() => expect(screen.getByRole('option', { name: 'Italy' })).toHaveFocus());
+      expect(onFocus).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(screen.getByRole('combobox')).toHaveFocus();
+      await afterTimers(); // Radix's own return, else pending in the next test
     });
 
     it('opening the list, or removing the Select while it is open, gives no focus to the trigger', async () => {

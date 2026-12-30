@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { gotoStory } from './helpers/story';
+import { gotoStory, waitForPlayEnd } from './helpers/story';
 
 // #1212: the focus is back on the trigger in the task that removes the list. Real keys, sent without waiting for the
 // page in between, because what is lost is a key pressed while the focus is on `body`.
@@ -60,3 +60,95 @@ for (const [where, story] of [
     await expect(trigger(page)).toBeFocused();
   });
 }
+
+for (const [where, story] of [
+  ['a Dialog', 'forms-select--inside-dialog'],
+  ['a Sheet', 'forms-select--inside-sheet'],
+] as const) {
+  test(`Escape or Enter, then ArrowDown at once, in ${where}: no key is lost to its focus trap @engines`, async ({ page }) => {
+    await gotoStory(page, story);
+    await waitForPlayEnd(page);
+    if (await listbox(page).count()) await page.keyboard.press('Escape');
+    await expect(listbox(page)).toHaveCount(0);
+    await trigger(page).focus();
+    await page.keyboard.press('ArrowDown');
+    for (const key of ['Escape', 'Enter', 'Escape', 'Enter', 'Escape', 'Enter']) {
+      await expect(listbox(page).locator('[role="option"]:focus')).toHaveCount(1);
+      await backToBack(page, key, 'ArrowDown');
+    }
+    await expect(listbox(page).locator('[role="option"]:focus')).toHaveCount(1);
+  });
+}
+
+const FIXTURE = 'internal-selectfocusreturnfixture--manual';
+const country = (page: Page) => page.getByRole('combobox', { name: 'Country' });
+const openCountry = async (page: Page) => {
+  await country(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(option(page, 'Italy')).toBeFocused();
+};
+
+for (const [what, target] of [
+  ['a button', (page: Page) => page.getByRole('button', { name: 'Next' })],
+  ['an input', (page: Page) => page.getByRole('textbox', { name: 'Note' })],
+  ['another Select', (page: Page) => page.getByRole('combobox', { name: 'Category' })],
+  ['the trigger', country],
+  ['empty space', null],
+] as const) {
+  test(`a press on ${what} closes the list: the trigger gets one onFocus and no onBlur @engines`, async ({ page }) => {
+    await gotoStory(page, FIXTURE);
+    // Measured closed: the open list hides the rest of the page from the queries by role.
+    const box = target ? (await target(page).boundingBox())! : { x: 700, y: 500, width: 0, height: 0 };
+    await openCountry(page);
+    const events = page.locator('output[aria-label="Country events"]');
+    await expect(events).toHaveText('focus blur');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(listbox(page)).toHaveCount(0);
+    await expect(country(page)).toBeFocused();
+    await expect(events).toHaveText('focus blur focus');
+  });
+}
+
+test('a press outside says nothing about the next closing: Escape, then ArrowDown at once still opens the list @engines', async ({ page }) => {
+  await gotoStory(page, FIXTURE);
+  for (let i = 0; i < 5; i++) {
+    await openCountry(page);
+    await page.mouse.click(700, 500);
+    await expect(country(page)).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(option(page, 'Italy'), `round ${i}`).toBeFocused();
+    await backToBack(page, 'Escape', 'ArrowDown');
+    await expect(option(page, 'Italy'), `round ${i}`).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(listbox(page)).toHaveCount(0);
+  }
+});
+
+for (const [how, close] of [
+  ['a press outside', (page: Page) => page.mouse.click(700, 500)],
+  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+] as const) {
+  test(`the page scrolled while the list is open, then ${how}: the focus is back and the page does not move @engines`, async ({ page }) => {
+    await gotoStory(page, FIXTURE);
+    await openCountry(page);
+    await page.evaluate(() => window.scrollTo(0, 900));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
+    await close(page);
+    await expect(listbox(page)).toHaveCount(0);
+    await expect(country(page)).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(900);
+  });
+}
+
+test('a consumer that moves the focus from an effect on the new value keeps it there @engines', async ({ page }) => {
+  await gotoStory(page, FIXTURE);
+  await page.getByRole('combobox', { name: 'Category' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(option(page, 'Goods')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(listbox(page)).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Category' })).toHaveText('Goods');
+  // Past every return of the focus still pending (a timer of 0 ms).
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeFocused();
+});
