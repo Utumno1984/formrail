@@ -127,16 +127,104 @@ test.describe('Primitives/ActionBar', () => {
     await expect(button(page, 'Archive')).toBeFocused();
   });
 
-  test('a menu open while the line grows: its focused action keeps the focus, on the line', async ({ page }) => {
-    await gotoStory(page, `${ID}playground`);
+  test('a menu open while the line grows stays open, with the focus; closed, the focus goes to the line @engines', async ({ page }) => {
+    await gotoStory(page, `${ID}playground`, 'withDanger:!false');
     await resize(page, 260);
+    // The second opening like the first.
+    for (let opening = 0; opening < 2; opening += 1) {
+      await button(page, 'More actions').focus();
+      await page.keyboard.press('Enter');
+      const item = page.getByRole('menuitem', { name: 'Duplicate' });
+      await expect(item).toBeFocused();
+      await resize(page, 640);
+      await expect(item).toBeFocused();
+      expect(await names(page)).toEqual(['More actions', 'Save']);
+      await page.keyboard.press('Escape');
+      await expect(button(page, 'Archive')).toBeFocused();
+      expect(await names(page)).toEqual(['Duplicate', 'Export', 'Archive', 'Save']);
+      await resize(page, 260);
+    }
+  });
+
+  test('the screen gets narrower while the menu is open: the menu stays on it, and the page does not scroll sideways @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await gotoStory(page, `${ID}playground`, 'containerWidth:900');
     await button(page, 'More actions').focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('menuitem', { name: 'Duplicate' })).toBeFocused();
-    await resize(page, 640);
-    await expect(button(page, 'Duplicate')).toBeFocused();
-    await expect(page.getByRole('menu')).toHaveCount(0);
+    const item = page.getByRole('menuitem', { name: 'Delete…' });
+    await page.setViewportSize({ width: 320, height: 700 });
+    await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
+    await expect(item).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'More actions')).toBeFocused();
+    expect(await names(page)).toEqual(['More actions', 'Save']);
   });
+});
+
+test.describe('ActionBar: the actions change while the menu is open', () => {
+  const all = ['Duplicate', 'Export', 'Archive', 'Publish', 'Share'];
+  const change = (page: Page, labels: string[], primary?: string) =>
+    page.evaluate(
+      (detail) => window.dispatchEvent(new CustomEvent('fixture-actions', { detail })),
+      labels.map((label) => ({ id: label.toLowerCase(), label, emphasis: label === primary ? 'primary' : undefined })),
+    );
+  const items = (page: Page) => page.getByRole('menuitem').filter({ hasText: /./ }).allTextContents();
+
+  // Below 768px the menu is a panel, with a focus trap.
+  for (const width of [1280, 600]) {
+    test(`added, taken away, primary: the focus is never lost and nothing runs (${width}px) @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, 'internal-actionbarfixture--changing');
+      const line = () => page.locator('[role="toolbar"] button').allTextContents();
+      for (let opening = 0; opening < 2; opening += 1) {
+        await expect.poll(line).toEqual(['Duplicate', 'Export', 'More actions']);
+        await button(page, 'More actions').focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeFocused();
+        await page.keyboard.press('ArrowDown');
+        const publish = page.getByRole('menuitem', { name: 'Publish' });
+        await change(page, ['New', ...all]);
+        await expect.poll(() => items(page)).toEqual(['New', 'Archive', 'Publish', 'Share']);
+        await expect(publish).toBeFocused();
+        await change(page, all.slice(2), 'Publish');
+        await expect.poll(line).toEqual(['More actions']);
+        await expect(publish).toBeFocused();
+        await change(page, all, 'Duplicate');
+        await expect.poll(line).toEqual(['Duplicate', 'Export', 'More actions']);
+        await expect(publish).toBeFocused();
+        await change(page, ['Duplicate', 'Export', 'Archive', 'Share']);
+        await expect(publish).toHaveCount(0);
+        await expect(page.getByRole('menu').locator(':focus').or(page.locator('[role="menu"]:focus'))).toHaveCount(1);
+        await change(page, all, 'Duplicate');
+        await page.keyboard.press('Escape');
+        await expect(button(page, 'More actions')).toBeFocused();
+        await expect.poll(line).toEqual(['Export', 'More actions', 'Duplicate']);
+        await change(page, all);
+      }
+      // Nothing left for the menu.
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menu')).toBeVisible();
+      await change(page, all.slice(0, 2));
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(button(page, 'Export')).toBeFocused();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    });
+
+    test(`a dialog opened from the menu of a bar that got wider gives the focus back to the bar (${width}px) @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, 'internal-actionbarfixture--changing');
+      await button(page, 'More actions').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menuitem', { name: 'Archive' })).toBeFocused();
+      await page.getByTestId('container').evaluate((el) => (el.style.width = '560px'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.locator('[role="toolbar"] button')).toHaveText(all);
+      await page.keyboard.press('Escape');
+      await expect(button(page, 'Duplicate')).toBeFocused();
+    });
+  }
 });
 
 test.describe('Primitives/ActionBar under a finger', () => {
