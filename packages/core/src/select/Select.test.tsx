@@ -553,19 +553,22 @@ describe('Select', () => {
       expect(document.body).toHaveFocus();
     });
 
-    it('StrictMode: a list mounted by the press that opens it gives the trigger no focus while it opens', async () => {
+    // Opened by a pointer, the focus is on `body` until it goes into the list.
+    it.each([
+      ['StrictMode, whose effects run twice: the list mounted by the press itself', true],
+      ['the list mounted, closed, by the hover before the press', false],
+    ])('%s: opening it gives the trigger no focus', async (_, strict) => {
       const onFocus = vi.fn();
-      render(
-        <StrictMode>
-          <Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} />
-        </StrictMode>,
-      );
-      // No hover first: the list is mounted open, and React runs its effects twice.
-      fireEvent.pointerDown(screen.getByRole('combobox'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+      const user = userEvent.setup();
+      const select = <Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} />;
+      render(strict ? <StrictMode>{select}</StrictMode> : select);
+      const trigger = screen.getByRole('combobox');
+      if (!strict) await user.hover(trigger);
+      fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
       await waitFor(() => expect(screen.getByRole('option', { name: 'Italy' })).toHaveFocus());
       expect(onFocus).not.toHaveBeenCalled();
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-      expect(screen.getByRole('combobox')).toHaveFocus();
+      expect(trigger).toHaveFocus();
       await afterTimers(); // Radix's own return, else pending in the next test
     });
 
