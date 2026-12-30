@@ -106,8 +106,8 @@ const TYPEAHEAD_RESET_MS = 1000;
 // same commit), i.e. once Radix's collection has every item and its own typeahead can find them.
 // `onListRemoved` runs when the open list has left the page: as a cleanup, in the same task as the removal when a
 // key closes it, and after the cleanups of the Radix layers around it (the focus trap, the `aria-hidden` on the
-// trigger). Not in the page at mount: Radix renders the closed list detached. Still in
-// the page at cleanup: React runs the effects twice in StrictMode.
+// trigger). No node: the closed list, which Radix renders detached
+// and without the ref. A node still in the page: StrictMode, where React runs the effects twice.
 function ItemsRegistered({
   flag,
   list,
@@ -120,9 +120,8 @@ function ItemsRegistered({
   useEffect(() => {
     flag.current = true;
     const node = list.current;
-    const shown = node?.isConnected;
     return () => {
-      if (shown && !node.isConnected) onListRemoved();
+      if (node && !node.isConnected) onListRemoved();
     };
   }, [flag, list, onListRemoved]);
   return null;
