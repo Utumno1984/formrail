@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
+import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
 import { LEAST_ROOM } from '../internal/measured-overflow';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from './ActionBar';
@@ -432,94 +433,164 @@ describe('ActionBar: focus', () => {
     expect(bar).not.toHaveAttribute('tabindex');
   });
 
-  it.each([
-    ['the focused primary is no longer the primary', [action('aaaa', { emphasis: 'primary' }), action('bbbb')], [action('aaaa'), action('bbbb'), action('pppp', { emphasis: 'primary' })], ['aaaa', 'bbbb', 'pppp']],
-    ['the focused action becomes the primary', [action('aaaa'), action('bbbb')], [action('aaaa', { emphasis: 'primary' }), action('bbbb')], ['bbbb', 'aaaa']],
-  ])('another primary: the focused button moves on the line and keeps the focus; %s', (_, before, after, line) => {
-    const { rerender } = render(<Bar actions={before} />);
-    const button = screen.getByRole('button', { name: 'aaaa' });
-    act(() => button.focus());
-    rerender(<Bar actions={after} />);
-    expect(onLine()).toEqual(line);
-    expect(screen.getByRole('button', { name: 'aaaa' })).toBe(button);
-    expect(button).toHaveFocus();
-  });
-
-  describe('the focused button is moved and disabled by the same change', () => {
+  describe('another primary', () => {
+    const button = (name: string) => screen.getByRole('button', { name });
     const before = [action('pppp', { emphasis: 'primary' }), action('aaaa'), action('bbbb')];
-    const after = [action('pppp'), action('aaaa', { disabled: true }), action('bbbb'), action('ssss', { emphasis: 'primary' })];
-    const aaaa = () => screen.getByRole('button', { name: 'aaaa' });
+    const after = [action('pppp'), action('aaaa'), action('bbbb'), action('ssss', { emphasis: 'primary' })];
 
-    it.each([['', false], [' (StrictMode)', true]])('it goes into the menu: the focus goes to the button of the menu%s', (_, strict) => {
-      const { rerender } = render(<Bar actions={before} />, { reactStrictMode: strict });
-      act(() => aaaa().focus());
-      page.layout.room = 60;
-      rerender(<Bar actions={after} />);
-      expect(onLine()).toEqual(['More']);
-      expect(more()).toHaveFocus();
+    describe.each([['', false], [' (StrictMode)', true]])('the focused action gets to the other side of the menu%s', (_, reactStrictMode) => {
+      it.each([
+        ['the primary is no longer the primary', 'pppp', after, ['pppp', 'aaaa', 'bbbb', 'ssss']],
+        ['another action becomes the primary', 'aaaa', [action('pppp'), action('aaaa', { emphasis: 'primary' }), action('bbbb')], ['pppp', 'bbbb', 'aaaa']],
+      ])('its button on the line has the focus, and the page does not scroll; %s', (_, name, next, line) => {
+        const { rerender } = render(<Bar actions={before} />, { reactStrictMode });
+        act(() => button(name).focus());
+        const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+        rerender(<Bar actions={next} />);
+        expect(onLine()).toEqual(line);
+        expect(button(name)).toHaveFocus();
+        expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+      });
+
+      it('it goes into the menu: the focus goes to the button of the menu', () => {
+        const { rerender } = render(<Bar actions={before} />, { reactStrictMode });
+        act(() => button('pppp').focus());
+        page.layout.room = 60;
+        rerender(<Bar actions={after} />);
+        expect(onLine()).toEqual(['More']);
+        expect(more()).toHaveFocus();
+      });
     });
 
-    it('it stays on the line: it is still where the keyboard is, and still disabled', () => {
+    it('a button focused by the same handler that changes the actions counts', () => {
       const { rerender } = render(<Bar actions={before} />);
-      act(() => aaaa().focus());
-      const focus = vi.spyOn(aaaa(), 'focus');
-      rerender(<Bar actions={after} />);
-      expect(onLine()).toEqual(['pppp', 'aaaa', 'bbbb', 'ssss']);
-      expect(aaaa()).toHaveFocus();
-      expect(aaaa()).toBeDisabled();
-      // The page does not scroll to it.
-      expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+      act(() => {
+        button('pppp').focus();
+        rerender(<Bar actions={after} />);
+      });
+      expect(button('pppp')).toHaveFocus();
     });
 
-    it('a focus the bar no longer had is not taken', () => {
+    it('the buttons of the other actions, and the one of the menu, are neither moved nor mounted again', () => {
+      const { rerender } = render(<Bar actions={before} maxVisible={2} />);
+      expect(onLine()).toEqual(['aaaa', 'More', 'pppp']);
+      const [a, trigger] = [button('aaaa'), more()];
+      act(() => a.focus());
+      const lost = vi.fn();
+      a.addEventListener('focusout', lost);
+      const observer = new MutationObserver(() => {});
+      observer.observe(screen.getByRole('toolbar'), { childList: true });
+      rerender(<Bar actions={after} maxVisible={3} />);
+      const touched = observer.takeRecords().flatMap(({ addedNodes, removedNodes }) => [...addedNodes, ...removedNodes]);
+      observer.disconnect();
+      expect(onLine()).toEqual(['pppp', 'aaaa', 'More', 'ssss']);
+      expect(touched).not.toContain(a);
+      expect(touched).not.toContain(trigger);
+      expect([button('aaaa'), more()]).toEqual([a, trigger]);
+      expect(lost).not.toHaveBeenCalled();
+      expect(a).toHaveFocus();
+    });
+
+    it.each([
+      ['it goes into the menu: the focus goes to the button of the menu', 60, ['More'], 'More'],
+      ['it stays on the line: it is still where the keyboard is', 1000, ['pppp', 'aaaa', 'bbbb', 'ssss'], 'aaaa'],
+    ])('the focused button is disabled by the same change; %s', (_, room, line, focused) => {
       const { rerender } = render(<Bar actions={before} />);
-      act(() => aaaa().focus());
-      act(() => aaaa().blur());
-      page.layout.room = 60;
-      rerender(<Bar actions={after} />);
-      expect(document.body).toHaveFocus();
+      act(() => button('aaaa').focus());
+      page.layout.room = room;
+      rerender(<Bar actions={after.map((each) => (each.id === 'aaaa' ? { ...each, disabled: true } : each))} />);
+      expect(onLine()).toEqual(line);
+      expect(button(focused)).toHaveFocus();
     });
 
-    it('a focus the same change puts elsewhere stays there', () => {
-      const view = (changed: boolean) => (
-        <>
-          {changed ? <input ref={(input) => input?.focus()} aria-label="Name" /> : null}
-          <Bar actions={changed ? after : before} />
-        </>
-      );
-      const { rerender } = render(view(false));
-      act(() => aaaa().focus());
-      page.layout.room = 60;
-      rerender(view(true));
-      expect(screen.getByRole('textbox')).toHaveFocus();
+    it.each([['', false], [', and it is disabled while the dialog is open', true]])('a dialog opened by the same change gives the focus back to the button that opened it%s', async (_, disabled) => {
+      const Page = () => {
+        const [open, setOpen] = useState(false);
+        const edit = action('aaaa', { onSelect: () => setOpen(true), disabled: open && disabled });
+        return (
+          <>
+            <Bar actions={open ? [action('pppp'), edit, action('bbbb'), action('ssss', { emphasis: 'primary' })] : [action('pppp', { emphasis: 'primary' }), edit, action('bbbb')]} />
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogContent>
+                <DialogTitle>Edit</DialogTitle>
+              </DialogContent>
+            </Dialog>
+          </>
+        );
+      };
+      render(<Page />);
+      act(() => button('aaaa').focus());
+      await userEvent.keyboard('{Enter}');
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(button('aaaa')).toHaveFocus());
     });
 
-    it('a focus the same change drops from a button that can keep it is not given back, and the button stays enabled', () => {
-      const view = (changed: boolean) => (
-        <>
-          {changed ? <i ref={() => aaaa().blur()} /> : null}
-          <Bar actions={changed ? [action('pppp'), action('aaaa'), action('ssss', { emphasis: 'primary' })] : before} />
-        </>
-      );
-      const { rerender } = render(view(false));
-      act(() => aaaa().focus());
-      rerender(view(true));
-      expect(document.body).toHaveFocus();
-      expect(aaaa()).toBeEnabled();
-    });
+    describe('the bar takes no focus it did not have', () => {
+      it('lost before the change', () => {
+        const { rerender } = render(<Bar actions={before} />);
+        act(() => button('pppp').focus());
+        act(() => button('pppp').blur());
+        rerender(<Bar actions={after} />);
+        expect(document.body).toHaveFocus();
+      });
 
-    it('a button outside the bar that loses the focus in the same way is left alone', () => {
-      const view = (changed: boolean) => (
-        <>
-          {(changed ? ['two', 'one'] : ['one', 'two']).map((id) => <button key={id} disabled={changed}>{id}</button>)}
-          <Bar actions={changed ? after : before} />
-        </>
-      );
-      const { rerender } = render(view(false));
-      // The one that React moves.
-      act(() => screen.getByRole('button', { name: 'one' }).focus());
-      rerender(view(true));
-      expect(document.body).toHaveFocus();
+      it('dropped after the bar is rendered and before the page changes', () => {
+        const Drop = () => {
+          button('pppp').blur();
+          return null;
+        };
+        const view = (changed: boolean) => (
+          <>
+            <Bar actions={changed ? after : before} />
+            {changed ? <Drop /> : null}
+          </>
+        );
+        const { rerender } = render(view(false));
+        act(() => button('pppp').focus());
+        rerender(view(true));
+        expect(document.body).toHaveFocus();
+      });
+
+      it('dropped by the same change from a button that is still there', () => {
+        const view = (changed: boolean) => (
+          <>
+            {changed ? <i ref={() => button('aaaa').blur()} /> : null}
+            <Bar actions={changed ? after : before} />
+          </>
+        );
+        const { rerender } = render(view(false));
+        act(() => button('aaaa').focus());
+        rerender(view(true));
+        expect(document.body).toHaveFocus();
+      });
+
+      it('put elsewhere by the same change', () => {
+        const view = (changed: boolean) => (
+          <>
+            {changed ? <input ref={(input) => input?.focus()} aria-label="Name" /> : null}
+            <Bar actions={changed ? after : before} />
+          </>
+        );
+        const { rerender } = render(view(false));
+        act(() => button('pppp').focus());
+        rerender(view(true));
+        expect(screen.getByRole('textbox')).toHaveFocus();
+      });
+
+      it('of a button outside the bar that goes away', () => {
+        const view = (changed: boolean) => (
+          <>
+            {changed ? null : <button>outside</button>}
+            <Bar actions={changed ? after : before} />
+          </>
+        );
+        const { rerender } = render(view(false));
+        act(() => button('pppp').focus());
+        act(() => button('outside').focus());
+        rerender(view(true));
+        expect(document.body).toHaveFocus();
+      });
     });
   });
 

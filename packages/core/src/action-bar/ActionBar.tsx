@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,8 @@ import { OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
 
@@ -121,7 +124,7 @@ const MENU_LABEL = 'min-w-0 [overflow-wrap:anywhere]';
 
 const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', secondary: 'secondary', tertiary: 'ghost' };
 
-/** The Tab stop of the bar, and the key of its child: the button of the menu, or the button of an action. Never the same, whatever the `id`. */
+/** The Tab stop of the bar: the button of the menu, or the button of an action. */
 const MORE = 'more';
 const stopOf = (action: ActionBarAction) => `action:${action.id}`;
 
@@ -171,6 +174,15 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const { others, order, always, initial } = plan(actions, primary, together, pinned);
   const more = labels?.more ?? DEFAULT_LABELS.more;
 
+  // An action that gets to the other side of the menu (another primary) has a new button, and the focus goes with the old
+  // one: the new one takes it. Before the line is split, which sends it to the button of the menu when the action goes there.
+  const stopRef = useRef<HTMLElement>(null);
+  const held = useRef<Element | null>(null);
+  held.current = barRef.current?.contains(document.activeElement) ? document.activeElement : null;
+  useIsomorphicLayoutEffect(() => {
+    if (held.current?.isConnected === false && document.activeElement === document.body) stopRef.current?.focus({ preventScroll: true });
+  });
+
   const { inMenu, measuring } = useMeasuredOverflow({
     containerRef: barRef,
     menuRef,
@@ -210,7 +222,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     indexes.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
   const stops = [...stopsOf(line), ...(hasMenu ? [MORE] : []), ...stopsOf(last)];
   const current = stop !== null && stops.includes(stop) ? stop : stops[0];
-  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key) });
+  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key), onBlur: () => void (held.current = null) });
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -254,7 +266,8 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     const emphasis = action.emphasis === 'primary' && index !== primary ? 'secondary' : (action.emphasis ?? 'secondary');
     return (
       <Button
-        key={stopOf(action)}
+        key={action.id}
+        ref={stopOf(action) === stop ? stopRef : undefined}
         variant={action.tone === 'danger' ? 'danger' : VARIANT[emphasis]}
         leadingIcon={action.icon}
         disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
@@ -271,10 +284,11 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
 
   return (
     <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, className)}>
-      {/* One list: an action that gets to the other side of the menu (another primary) is moved, not mounted again, and keeps the focus. */}
-      {[...line.map(button), hasMenu ? (
+      {/* Not one list with keys: React would move the buttons that keep their role too, and a moved button loses the focus. */}
+      {line.map(button)}
+      {hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
-        <Menu key={MORE} modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
+        <Menu modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
           <MenuTrigger asChild {...tabStop(MORE)}>
             {moreName ? (
               <Button size="icon-md" aria-label={moreName(hidden.length)} className={cn(BUTTON, 'shrink-0')} {...{ [OVERFLOW_MORE]: '' }}>
@@ -292,7 +306,8 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
             {items(dangers)}
           </MenuContent>
         </Menu>
-      ) : null, ...last.map(button)]}
+      ) : null}
+      {last.map(button)}
     </div>
   );
 });
