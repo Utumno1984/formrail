@@ -72,6 +72,30 @@ const meta: Meta<EditOrApproveArgs> = {
 
 export default meta;
 
+// What the play functions read from the page.
+function readPage(canvasElement: HTMLElement) {
+  const canvas = within(canvasElement);
+  const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
+  const bar = canvasElement.querySelector('[data-object-page-footer]') as HTMLElement;
+  const name = canvas.getByRole('textbox', { name: 'Name' });
+  return {
+    canvas,
+    body: within(canvasElement.ownerDocument.body),
+    bar,
+    name,
+    edit: canvas.getByRole('button', { name: 'Edit' }),
+    // The place of the first field in the scrolled content, and the room of the footer.
+    placement: () => [Math.round(name.getBoundingClientRect().top + scroller.scrollTop), Math.round(scroller.getBoundingClientRect().bottom), bar.offsetHeight],
+    // By name: a button that is not available holds the text of its reason too.
+    expectSet: async (first: string, last: string) => {
+      const buttons = within(bar).getAllByRole('button');
+      await expect(buttons).toHaveLength(2);
+      await expect(buttons[0]).toHaveAccessibleName(first);
+      await expect(buttons[1]).toHaveAccessibleName(last);
+    },
+  };
+}
+
 const errorText = (error: unknown) => (error === null ? undefined : error instanceof Error ? error.message : String(error));
 
 // Outside `render`: a new argument from the Controls must not mount the page again and drop the edit.
@@ -102,7 +126,8 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
   };
   const decide = async (choice: Decision) => {
     // Once confirmed, the decisions go away, and with them the button that opened the question: the focus then goes to
-    // the title, the `returnFocusRef`. Safari does not focus a pressed button, so it may get the focus on "Cancel" too.
+    // the title, the `returnFocusRef`. Safari does not focus a pressed button: with no button to return to, the focus
+    // can end on the title after "Cancel" too.
     const returnFocusRef = { current: headerRef.current?.querySelector('h1') ?? null };
     if (!(await confirm({ ...DECISIONS[choice], returnFocusRef }))) return;
     setDecision(choice);
@@ -131,8 +156,10 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
           title={title}
           subtitle={form.baseline.name}
           status={
-            // There before the decision, so the new status is announced.
-            <span role="status" style={{ display: 'inline-flex' }}>
+            // There before the decision, so the new status is announced. `aria-live` is written out: the status changes
+            // while the question is still leaving, and until then the page behind it is hidden from screen readers,
+            // except for the live regions that carry this attribute.
+            <span role="status" aria-live="polite" style={{ display: 'inline-flex' }}>
               <StatusBadge tone={decision ? OUTCOMES[decision].tone : RECORD_STATUS_TONE[RECORD.status]}>
                 {decision ? OUTCOMES[decision].label : RECORD_STATUS_LABEL[RECORD.status]}
               </StatusBadge>
@@ -220,12 +247,12 @@ function EditOrApproveDemo({ title, approvalBlocked, saveOutcome, saveDelay, onA
  *
  * Once a decision is confirmed, the status in the header becomes "Approved" or "Rejected" (announced to screen
  * readers), "Reject" and "Approve" go away, "Edit" stays in its place and says why it is unavailable, and the focus goes
- * to the title. Reload the story to try again.
+ * to the title. The record stays decided: reload the story to start again.
  *
  * Controls: `title`, `approvalBlocked` ("Approve" stays focusable and says why), `saveOutcome` and `saveDelay`.
- * Actions: `onApprove`, `onReject`, `onSave`. The play function opens the question of "Reject" and leaves it, edits a
- * field and cancels, then approves (rejects when the approval is blocked), and checks the status, the actions, the focus
- * and that nothing moved.
+ * Actions: `onApprove`, `onReject`, `onSave`. The play function opens the question of "Reject" and leaves it, then edits
+ * a field and cancels, and checks the actions, the focus and that nothing moved. It decides nothing: confirm a decision
+ * by hand.
  */
 export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
   tags: ['visual'],
@@ -249,31 +276,16 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
   },
   render: (args) => <EditOrApproveDemo {...args} />,
   play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
-    const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
-    const bar = canvasElement.querySelector('[data-object-page-footer]') as HTMLElement;
-    // By name: a button that is not available holds the text of its reason too.
-    const expectSet = async (first: string, last: string) => {
-      const buttons = within(bar).getAllByRole('button');
-      await expect(buttons).toHaveLength(2);
-      await expect(buttons[0]).toHaveAccessibleName(first);
-      await expect(buttons[1]).toHaveAccessibleName(last);
-    };
-    const name = canvas.getByRole('textbox', { name: 'Name' });
-    const edit = canvas.getByRole('button', { name: 'Edit' });
-    // The place of the first field in the scrolled content, and the room of the footer.
-    const placement = () => [Math.round(name.getBoundingClientRect().top + scroller.scrollTop), Math.round(scroller.getBoundingClientRect().bottom), bar.offsetHeight];
+    const { canvas, body, bar, name, edit, placement, expectSet } = readPage(canvasElement);
     const before = placement();
     await expectSet('Reject', 'Approve');
 
-    const body = within(canvasElement.ownerDocument.body);
     const reject = within(bar).getByRole('button', { name: 'Reject' });
     await userEvent.click(reject);
     await userEvent.click(await body.findByRole('button', { name: 'Cancel' }));
     // The focus comes back after the exit animation of the panel.
     await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(reject).toHaveFocus());
-    await expect(args.onReject).not.toHaveBeenCalled();
 
     await userEvent.click(edit);
     await expectSet('Cancel', 'Save');
@@ -287,18 +299,32 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
     await expect(name).toHaveValue(BASELINE.name);
     await waitFor(() => expect(edit).toHaveFocus());
     await expect(placement()).toEqual(before);
+    await expect(canvas.getByText(RECORD_STATUS_LABEL[RECORD.status])).toBeVisible();
+    await expect(args.onApprove).not.toHaveBeenCalled();
+    await expect(args.onReject).not.toHaveBeenCalled();
     await expect(args.onSave).not.toHaveBeenCalled();
+  },
+};
 
-    const [choice, confirmLabel, called] = args.approvalBlocked
-      ? (['Reject', 'Reject record', args.onReject] as const)
-      : (['Approve', 'Approve record', args.onApprove] as const);
+// A confirmed decision, for the baseline and the e2e: apart from `EditOrApprove`, which leaves the record to decide.
+export const EditOrApproveDecided: StoryObj<EditOrApproveArgs> = {
+  ...EditOrApprove,
+  name: 'Edit Or Approve (decided)',
+  tags: ['visual', 'internal', '!autodocs'],
+  play: async ({ args, canvasElement }) => {
+    const { canvas, body, bar, edit, placement } = readPage(canvasElement);
+    const before = placement();
+    const [choice, confirmLabel, outcome, called] = args.approvalBlocked
+      ? (['Reject', 'Reject record', 'Rejected', args.onReject] as const)
+      : (['Approve', 'Approve record', 'Approved', args.onApprove] as const);
     await userEvent.click(within(bar).getByRole('button', { name: choice }));
     await expect(called).not.toHaveBeenCalled();
     await userEvent.click(await body.findByRole('button', { name: confirmLabel }));
     await waitFor(() => expect(canvas.getByRole('heading', { level: 1 })).toHaveFocus());
     await expect(called).toHaveBeenCalledTimes(1);
-    await expect(body.queryByRole('dialog')).toBeNull();
-    await expect(canvas.getByText(args.approvalBlocked ? 'Rejected' : 'Approved')).toBeVisible();
+    // The panel may still be on its way out.
+    await waitFor(() => expect(body.queryByRole('dialog')).toBeNull());
+    await expect(canvas.getByText(outcome)).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Reject' })).toBeNull();
     await expect(canvas.queryByRole('button', { name: /^Approve/ })).toBeNull();
     await expect(edit).toHaveAttribute('aria-disabled', 'true');
@@ -306,6 +332,6 @@ export const EditOrApprove: StoryObj<EditOrApproveArgs> = {
   },
 };
 
-// The same story without its play, with the decisions still open: for the e2e, to try on a phone, and the baseline of
-// the bar (the play of `EditOrApprove` ends decided).
-export const EditOrApproveNoPlay: StoryObj<EditOrApproveArgs> = { ...EditOrApprove, name: 'Edit Or Approve (no play)', tags: ['visual', 'internal'], play: undefined };
+// `EditOrApprove` without its play, the page as it loads: for the e2e and to try on a phone. No baseline of its own:
+// `EditOrApprove` ends with the same page.
+export const EditOrApproveNoPlay: StoryObj<EditOrApproveArgs> = { ...EditOrApprove, name: 'Edit Or Approve (no play)', tags: ['internal', '!autodocs'], play: undefined };

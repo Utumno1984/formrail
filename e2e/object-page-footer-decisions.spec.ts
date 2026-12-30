@@ -6,7 +6,7 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 // #1201: the decisions on a record are in the footer, the other actions in the header; while the record is edited the
 // footer holds "Cancel" and "Save" in the same room.
 const LAYOUT = (name: string) => `floorplans-object-page-layout--${name}`;
-// Without the play: the play of `edit-or-approve` ends with the record decided, and the bar gone.
+// Without the play: each test starts from the page as it loads.
 const STORY = LAYOUT('edit-or-approve-no-play');
 const SCROLLER = '[data-object-page-scroller]';
 const SIZES = [
@@ -88,6 +88,16 @@ const placement = async (page: Page) => {
     };
   }, SCROLLER);
 };
+
+/**
+ * Keeps the question on its way out until `release` is called: its exit animation does not move. It needs motion, so
+ * the preference is set too.
+ */
+async function holdExit(page: Page) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const style = await page.addStyleTag({ content: '[data-state="closed"] { animation-play-state: paused !important; }' });
+  return { release: () => style.evaluate((el) => (el as Element).remove()) };
+}
 
 const ready = async (page: Page, args?: string) => {
   await expectPlayToPass(page, STORY, args);
@@ -414,7 +424,9 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
           expect(await edit(page).boundingBox()).toEqual(editBox);
           await expectNoHorizontalOverflow(page.locator(SCROLLER));
           await edit(page).click({ force: true });
-          await expect(page.getByRole('textbox', { name: 'Name' })).not.toBeEditable();
+          const fields = page.getByRole('textbox');
+          await expect(fields).toHaveCount(5);
+          for (const field of await fields.all()) await expect(field).not.toBeEditable();
           await expect.poll(calls).toEqual([call]);
           await expectNoA11yViolations(page);
         });
@@ -444,25 +456,66 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     await ready(page);
     const calls = await recordCalls(page);
     const at = (await button(page, 'Approve').boundingBox())!;
+    const exit = await holdExit(page);
     await button(page, 'Approve').click();
-    // Read just after the confirmation, the panel still on its way out: the decisions are gone already.
-    const closing = await question(page)
-      .getByRole('button', { name: 'Approve record' })
-      .evaluate(async (confirmButton) => {
-        (confirmButton as HTMLButtonElement).click();
-        await new Promise((resolve) => setTimeout(resolve));
-        return {
-          question: !!document.querySelector('[role="dialog"]'),
-          decisions: document.querySelectorAll('[data-object-page-footer] button').length,
-        };
-      });
-    expect(closing).toEqual({ question: true, decisions: 0 });
+    await question(page).getByRole('button', { name: 'Approve record' }).click();
+    // The decisions are gone already, the panel still on its way out.
+    const panel = page.locator('[role="dialog"]');
+    await expect(footer(page).locator('button')).toHaveCount(0);
+    await expect(panel).toHaveCount(1);
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-    await expect(question(page)).toHaveCount(0);
+    await expect(panel).toHaveCount(1);
+    await exit.release();
+    await expect(panel).toHaveCount(0);
     await expect(header(page).getByRole('status')).toHaveText('Approved');
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
     await expect.poll(calls).toEqual(['onApprove']);
   });
+
+  // A screen reader does not announce a change under `aria-hidden` or `inert`, and the question hides the page around it
+  // until it has left.
+  test('the outcome is announced: when the status changes nothing above it is hidden from screen readers @engines', async ({ page }) => {
+    await ready(page);
+    const exit = await holdExit(page);
+    const status = header(page).getByRole('status');
+    await status.evaluate((region) => {
+      const w = window as unknown as { __changes: { text: string | null; hidden: string[]; leaving: boolean }[] };
+      w.__changes = [];
+      new MutationObserver(() => {
+        const hidden: string[] = [];
+        for (let el: Element | null = region; el; el = el.parentElement)
+          if (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('inert')) hidden.push(el.tagName);
+        w.__changes.push({ text: region.textContent, hidden, leaving: !!document.querySelector('[role="dialog"]') });
+      }).observe(region, { subtree: true, childList: true, characterData: true });
+    });
+    await button(page, 'Approve').click();
+    await question(page).getByRole('button', { name: 'Approve record' }).click();
+    await expect(footer(page).locator('button')).toHaveCount(0);
+    const changes = await page.evaluate(() => (window as unknown as { __changes: { text: string | null }[] }).__changes);
+    expect(changes.at(-1)?.text).toBe('Approved');
+    expect(changes).toEqual(changes.map(({ text }) => ({ text, hidden: [], leaving: true })));
+    await exit.release();
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  });
+
+  // The page offers the decisions to whoever opens the story; with every value of its Controls its play, and the one of
+  // the decided story, pass.
+  for (const args of [undefined, 'approvalBlocked:!true', 'saveOutcome:error']) {
+    const [decision, confirmLabel, outcome] =
+      args === 'approvalBlocked:!true' ? ['Reject', 'Reject record', 'Rejected'] : ['Approve', 'Approve record', 'Approved'];
+    test(`the story ends with the decisions open and the decided one with the record ${outcome.toLowerCase()}, ${args ?? 'default arguments'} @engines`, async ({ page }) => {
+      await expectPlayToPass(page, LAYOUT('edit-or-approve'), args);
+      await expectSet(page, ['Reject', 'Approve']);
+      await expect(header(page).getByRole('status')).toHaveText('Pending');
+      await expect(question(page)).toHaveCount(0);
+      await button(page, decision).click();
+      await question(page).getByRole('button', { name: confirmLabel }).click();
+      await expect(header(page).getByRole('status')).toHaveText(outcome);
+      await expectPlayToPass(page, LAYOUT('edit-or-approve-decided'), args);
+      await expect(header(page).getByRole('status')).toHaveText(outcome);
+      await expect(footer(page)).toBeHidden();
+    });
+  }
 
   for (const [width, height] of SIZES) {
     // `saveDelay:0`: the decisions are back before the second press, the worst case.
