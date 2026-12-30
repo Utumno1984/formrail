@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,6 +12,7 @@ import {
   type RefObject,
   type SVGProps,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, type ButtonVariant } from '../button/Button';
 import { Icon } from '../icon/Icon';
 import { designWarn } from '../internal/design-warn';
@@ -18,6 +20,7 @@ import { presentReason } from '../internal/disabled-reason';
 import { moreIcon as dotsIcon } from '../internal/icons';
 import { OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/measured-overflow';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
+import { setFocusHeir } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 
@@ -89,6 +92,9 @@ export interface ActionBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'ch
  *
  * A `role="toolbar"` (APG): one Tab stop, then the arrow keys, Home and End move between the buttons. If the focused
  * button goes into the menu, the focus goes to the button that opens it.
+ *
+ * While the menu is open no action changes place, whatever happens to the room or to `actions`: a new action is in the
+ * menu. The line is split again when the menu closes.
  */
 export const ActionBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps>(function ActionBar(props, ref) {
   return props.actions.length > 0 ? <Bar {...props} ref={ref} /> : null;
@@ -134,14 +140,21 @@ const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBar
 /** @internal Where an action goes when none is said. Exported for the selection bar of the List Report. */
 export const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
 
-/** The actions as they are drawn: the primary at the end of the line, whatever is in the menu, so it never moves. `primary`: its index there (-1: none). */
-function primaryLast(given: readonly ActionBarAction[], pinned = false) {
+/** Where the actions were when the menu opened, by `id`: by index, one that comes or goes would move the others. */
+interface Frozen {
+  line: readonly string[];
+  primary?: string;
+}
+
+/** The actions as they are drawn: the primary at the end of the line, whatever is in the menu, so it never moves. `primary`: its index there (-1: none). `frozen`: the one that was, while the menu is open. */
+function primaryLast(given: readonly ActionBarAction[], pinned = false, frozen?: Frozen | null) {
   const priority = (index: number) => given[index]!.priority ?? 0;
   // Chosen here, once, in the order given: among the actions as they are drawn, another one of the same priority would come first.
   const best = (test: (action: ActionBarAction) => boolean) => indexesOf(given, test).sort((a, b) => priority(b) - priority(a) || a - b)[0];
-  const chosen =
-    best((action) => action.emphasis === 'primary') ??
-    (pinned ? best((action) => given.length === 1 || (action.tone !== 'danger' && action.overflow !== 'always')) : undefined);
+  const chosen = frozen
+    ? best(({ id }) => id === frozen.primary)
+    : (best((action) => action.emphasis === 'primary') ??
+      (pinned ? best((action) => given.length === 1 || (action.tone !== 'danger' && action.overflow !== 'always')) : undefined));
   if (chosen === undefined) return { actions: given, primary: -1 };
   return { actions: [...given.filter((_, index) => index !== chosen), given[chosen]!], primary: given.length - 1 };
 }
@@ -170,36 +183,53 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
   const [stop, setStop] = useState<string | null>(null);
   const [opensAs, setOpensAs] = useState<MenuPresentation>('auto');
-  const { actions, primary } = primaryLast(given, pinned);
-  const { others, order, always, initial } = plan(actions, primary, together, pinned);
+  const [open, setOpen] = useState(false);
+  // From the opening of the menu until the focus is back from it.
+  const [frozen, setFrozen] = useState<Frozen | null>(null);
+  const next = primaryLast(given, pinned);
+  const { actions, primary } = frozen ? primaryLast(given, pinned, frozen) : next;
+  const { others, order, always, initial } = plan(next.actions, next.primary, together, pinned);
   const more = labels?.more ?? DEFAULT_LABELS.more;
 
   // An action that gets to the other side of the menu (another primary) has a new button, and the focus goes with the old
   // one: the new one takes it. Before the line is split, which sends it to the button of the menu when the action goes there.
+  // The focus of an item of the menu that goes away stays in the menu.
   const stopRef = useRef<HTMLElement>(null);
   const held = useRef<Element | null>(null);
-  held.current = barRef.current?.contains(document.activeElement) ? document.activeElement : null;
+  const ofMenu = useRef(false);
+  const [lost, setLost] = useState(false);
+  const hasFocus = (ref: RefObject<HTMLElement | null>) => !!ref.current?.contains(document.activeElement);
+  ofMenu.current = open && hasFocus(menuRef);
+  held.current = ofMenu.current || hasFocus(barRef) ? document.activeElement : null;
   useIsomorphicLayoutEffect(() => {
-    if (held.current?.isConnected === false && document.activeElement === document.body) stopRef.current?.focus({ preventScroll: true });
+    if (held.current?.isConnected !== false || document.activeElement !== document.body) return;
+    if (ofMenu.current) setLost(true);
+    else stopRef.current?.focus({ preventScroll: true });
   });
+  // One render later: until then the menu still counts the item that is gone, and fails when it gets the focus.
+  useIsomorphicLayoutEffect(() => {
+    if (!lost) return;
+    setLost(false);
+    menuRef.current?.focus({ preventScroll: true });
+  }, [lost]);
 
   const { inMenu, measuring } = useMeasuredOverflow({
     containerRef: barRef,
     menuRef,
     leastRef,
-    count: actions.length,
+    count: given.length,
     order,
     always,
     max: maxVisible,
     initial: [...always, ...initial],
-    primary,
-    pinned,
+    primary: next.primary,
     roomOf,
     slack,
-    signature: JSON.stringify([more, primary, actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
+    frozen: !!frozen,
+    signature: JSON.stringify([more, next.primary, next.actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
   });
 
-  const extraPrimaries = others.map((index) => `"${actions[index]!.label}"`).join(', ');
+  const extraPrimaries = others.map((index) => `"${next.actions[index]!.label}"`).join(', ');
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && extraPrimaries) {
       designWarn('single-primary', `<ActionBar> "${name}" has more than one primary action. Drawn as secondary: ${extraPrimaries}.`);
@@ -212,9 +242,34 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     }
   }, [unnamed]);
 
-  const onLine = indexesOf(actions, () => true).filter((index) => measuring || !inMenu.includes(index));
-  const hidden = actions.map((action, index) => ({ action, index })).filter(({ index }) => inMenu.includes(index));
-  const hasMenu = measuring || hidden.length > 0;
+  const hides = (index: number) => (frozen ? !frozen.line.includes(actions[index]!.id) : inMenu.includes(index));
+  const onLine = indexesOf(actions, () => true).filter((index) => measuring || !hides(index));
+  const hidden = actions.map((action, index) => ({ action, index })).filter(({ index }) => hides(index));
+  const hasMenu = measuring || !!frozen || hidden.length > 0;
+
+  const onOpenChange = (opens: boolean) => {
+    setOpen(opens);
+    if (!opens) return;
+    // Opened again before the focus is back: still the same.
+    setFrozen((before) => before ?? { line: onLine.map((index) => actions[index]!.id), primary: actions[primary]?.id });
+    if (presentation) setOpensAs(presentation());
+  };
+  const empty = open && hidden.length === 0;
+  useIsomorphicLayoutEffect(() => {
+    if (empty) setOpen(false);
+  }, [empty]);
+  // In the frame in which the menu gives the focus back, and after it (its effect comes first): the split finds the focus
+  // on the button of the menu, and moves it to the line if the button goes away.
+  useEffect(() => {
+    if (open || !frozen) return undefined;
+    const frame = requestAnimationFrame(() => flushSync(() => setFrozen(null)));
+    return () => cancelAnimationFrame(frame);
+  }, [open, frozen]);
+  // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the Tab stop of the bar.
+  const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
+    const bar = trigger?.parentElement;
+    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? bar.querySelector<HTMLElement>('[tabindex="0"]') : bar]);
+  }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);
   const last = onLine.filter((index) => index === primary);
@@ -263,7 +318,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
 
   const button = (index: number) => {
     const action = actions[index]!;
-    const emphasis = action.emphasis === 'primary' && index !== primary ? 'secondary' : (action.emphasis ?? 'secondary');
+    const emphasis = action.emphasis === 'primary' && action.id !== next.actions[next.primary]?.id ? 'secondary' : (action.emphasis ?? 'secondary');
     return (
       <Button
         key={action.id}
@@ -283,13 +338,13 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   };
 
   return (
-    <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, className)}>
+    <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, frozen && 'overflow-x-clip', className)}>
       {/* Not one list with keys: React would move the buttons that keep their role too, and a moved button loses the focus. */}
       {line.map(button)}
       {hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
-        <Menu modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
-          <MenuTrigger asChild {...tabStop(MORE)}>
+        <Menu modal={false} open={open} onOpenChange={onOpenChange}>
+          <MenuTrigger ref={moreRef} asChild {...tabStop(MORE)}>
             {moreName ? (
               <Button size="icon-md" aria-label={moreName(hidden.length)} className={cn(BUTTON, 'shrink-0')} {...{ [OVERFLOW_MORE]: '' }}>
                 {moreIcon ?? dotsIcon}
@@ -300,7 +355,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
               </Button>
             )}
           </MenuTrigger>
-          <MenuContent ref={menuRef} presentation={opensAs} title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} align="end" className={MENU}>
+          <MenuContent ref={menuRef} presentation={opensAs} title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} align="end" sticky="always" className={MENU}>
             {items(safe)}
             {safe.length > 0 && dangers.length > 0 ? <MenuSeparator /> : null}
             {items(dangers)}
