@@ -83,7 +83,8 @@ test.describe('Docs story order: happy path first, edge cases last (#723)', () =
   for (const title of FLOORPLANS) {
     test(`${title}: the rendered order is the planned one, with the happy path right after the Playground`, async ({ page, request }) => {
       const entries = await indexEntries(request);
-      const stories = storiesByTitle(entries).get(title) ?? [];
+      // The stories of the page: the ones tagged `!autodocs` (fixtures of the tests) are not in it, and must not show up.
+      const stories = (storiesByTitle(entries).get(title) ?? []).filter((s) => s.tags?.includes('autodocs'));
       const docs = entries.find((e) => e.type === 'docs' && e.title === title);
       expect(docs).toBeDefined();
       // Not vacuous: the page opens with the example, has a Playground, a happy path and edge cases.
