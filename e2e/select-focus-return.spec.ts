@@ -140,6 +140,29 @@ for (const [how, close] of [
   });
 }
 
+for (const [how, close] of [
+  ['Escape', (page: Page) => page.keyboard.press('Escape')],
+  ['a pick', (page: Page) => option(page, 'France').click()],
+  ['a press outside', (page: Page) => page.mouse.click(700, 500)],
+] as const) {
+  test(`closed by ${how}, left with a press on empty space and opened again: the trigger gets no onFocus and no onBlur @engines`, async ({ page }) => {
+    await gotoStory(page, FIXTURE);
+    await country(page).click();
+    await expect(option(page, 'Italy')).toBeFocused();
+    await close(page);
+    await expect(listbox(page)).toHaveCount(0);
+    await expect(country(page)).toBeFocused();
+    await page.mouse.click(700, 500);
+    await expect(country(page)).not.toBeFocused();
+    const events = page.locator('output[aria-label="Country events"]');
+    await expect(events).toHaveText(/blur$/);
+    const before = (await events.textContent())!;
+    await country(page).click();
+    await expect(listbox(page).locator('[role="option"]:focus')).toHaveCount(1);
+    await expect(events).toHaveText(before);
+  });
+}
+
 test('a consumer that moves the focus from an effect on the new value keeps it there @engines', async ({ page }) => {
   await gotoStory(page, FIXTURE);
   await page.getByRole('combobox', { name: 'Category' }).focus();

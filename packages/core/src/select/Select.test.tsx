@@ -572,6 +572,33 @@ describe('Select', () => {
       await afterTimers(); // Radix's own return, else pending in the next test
     });
 
+    // Radix keeps the ref on the list it has removed: the closed list mounted next has no node of its own.
+    it.each([
+      ['StrictMode, list mounted again', true],
+      ['list mounted again', false],
+    ])('%s: opened by a pointer after a blur, it gives the trigger no focus and no blur', async (_, strict) => {
+      const onFocus = vi.fn();
+      const onBlur = vi.fn();
+      const select = <Select aria-label="Country" options={COUNTRIES} onFocus={onFocus} onBlur={onBlur} />;
+      render(strict ? <StrictMode>{select}</StrictMode> : select);
+      const trigger = screen.getByRole('combobox');
+      const press = async () => {
+        fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+        await waitFor(() => expect(screen.getByRole('option', { name: 'Italy' })).toHaveFocus());
+      };
+      await press();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await afterTimers();
+      act(() => trigger.blur());
+      onFocus.mockClear();
+      onBlur.mockClear();
+      await press();
+      expect(onFocus).not.toHaveBeenCalled();
+      expect(onBlur).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      await afterTimers();
+    });
+
     it('opening the list, or removing the Select while it is open, gives no focus to the trigger', async () => {
       const spy = vi.spyOn(HTMLButtonElement.prototype, 'focus');
       const given = () => spy.mock.contexts.filter((el) => (el as HTMLElement).getAttribute('role') === 'combobox').length;
