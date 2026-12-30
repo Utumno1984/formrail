@@ -701,7 +701,6 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
   const trigger = () => screen.getByRole('button', { name: /^More, / });
   const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
   beforeEach(() => {
-    vi.restoreAllMocks();
     page = stubLineLayout('[data-room]', 1000);
   });
 
@@ -741,7 +740,6 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
   });
 
   it('with no such element, the room is the one of the bar', () => {
-    vi.restoreAllMocks();
     page = stubLineLayout('[role="toolbar"]', 100);
     render(<Bar {...{ roomOf: () => null, slack: 8 }} />);
     expect(onLine()).toEqual(['aaaa', 'More']);

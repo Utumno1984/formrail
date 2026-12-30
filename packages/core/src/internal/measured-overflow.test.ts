@@ -45,9 +45,10 @@ describe('splitWithSlack', () => {
   // 320 for the three items, 270 for two and the trigger, 160 for one and the trigger.
   const split = (room: number, before?: readonly number[]) => splitWithSlack(line(room), { order }, 8, before);
 
-  it('an item comes back with 8px to spare, not with 7', () => {
+  it('an item comes back, or is there from the start, with 8px to spare, not with 7', () => {
     expect(split(327, [2])).toEqual([2]);
     expect(split(328, [2])).toEqual([]);
+    expect([split(327), split(328)]).toEqual([[2], []]);
     expect(split(277, [1, 2])).toEqual([1, 2]);
     expect(split(278, [1, 2])).toEqual([2]);
   });
@@ -57,11 +58,6 @@ describe('splitWithSlack', () => {
     expect(split(319, [])).toEqual([2]);
     expect(split(270, [])).toEqual([2]);
     expect(split(269, [])).toEqual([1, 2]);
-  });
-
-  it('with no split before, the room to spare is asked for', () => {
-    expect(split(327)).toEqual([2]);
-    expect(split(328)).toEqual([]);
   });
 
   it('at every width, a room that shrinks and comes back by less than 8px settles after one change', () => {
