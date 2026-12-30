@@ -1,7 +1,7 @@
 // Internal: what does not fit on a line goes into a menu (ActionBar, Breadcrumb). The room is the container's, not the
 // screen's. No copy of the items: when the split may change, every item is rendered, measured and split again in one
 // go before the browser paints (layout effects, `flushSync` in the observer), so no frame shows the items unsplit.
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 
@@ -49,10 +49,21 @@ function splitsOf({ widths, more, gap }: Omit<OverflowMeasure, 'room'>, { order,
   return splits.filter(({ out }, index) => out <= max || index === splits.length - 1);
 }
 
-/** The items that go into the menu: as few groups as it takes for the rest, and the trigger, to fit. */
-export function splitToFit({ room, ...measure }: OverflowMeasure, rules: OverflowRules): number[] {
+/** The items that go into the menu, `least` or more: as few groups as it takes for the rest, and the trigger, to fit. */
+export function splitToFit({ room, ...measure }: OverflowMeasure, rules: OverflowRules, least = 0): number[] {
   const splits = splitsOf(measure, rules);
-  return (splits.find(({ width }) => width <= room + TOLERANCE) ?? splits.at(-1)!).inMenu;
+  return (splits.find(({ inMenu, width }) => inMenu.length >= least && width <= room + TOLERANCE) ?? splits.at(-1)!).inMenu;
+}
+
+/**
+ * The same with `slack`: an item is on the line only with that much room to spare, unless it was there `before`, so that
+ * a room that changes by less (a scrollbar that comes and goes) never sends the split back and forth. The split before
+ * counts only while its line fits. With none, the room to spare is asked for as well: a new page is split like one that
+ * got to its width from a narrower one; one that got there from a wider one can have an item more on the line.
+ */
+export function splitWithSlack(measure: OverflowMeasure, rules: OverflowRules, slack: number, before?: readonly number[]): readonly number[] {
+  const wary = splitToFit({ ...measure, room: measure.room - slack }, rules);
+  return !before || wary.length <= before.length ? wary : splitToFit(measure, rules, before.length);
 }
 
 /**
@@ -63,13 +74,14 @@ export function leastRoom(measure: Omit<OverflowMeasure, 'room'>, rules: Overflo
   return Math.min(...splitsOf(measure, rules).map(({ width }) => width));
 }
 
-function measure(container: HTMLElement): OverflowMeasure {
+function measure(container: HTMLElement, given?: Element | null): OverflowMeasure {
   const style = getComputedStyle(container);
   const px = (value: string) => parseFloat(value) || 0;
   const gap = px(style.columnGap);
   const room =
+    given?.getBoundingClientRect().width ??
     container.getBoundingClientRect().width -
-    [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce((sum, value) => sum + px(value), 0);
+      [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce((sum, value) => sum + px(value), 0);
   // As wide as its content for the time of a read, so that no item is shrunk.
   const own = container.style.width;
   container.style.width = 'max-content';
@@ -93,13 +105,14 @@ const FOCUSABLE = 'a[href],button:not(:disabled)';
 /**
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
  * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
- * `primary`: when no other item takes it, it stays on the line itself.
+ * `primary`: when no other item takes it, it stays on the line itself. A `pinned` primary does not get it even when it
+ * was the focused item of the menu (another one was pinned until now).
  *
  * The focus moves at once. With nothing left in the menu the move is also returned, to be made again if the focus is on
  * nothing when the menu is gone: a menu that is a panel has a focus trap, which takes back a focus that moves out of it.
  * A focus that is already on nothing waits for that: the trap would give it to a menu whose item is gone, which fails.
  */
-function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): (() => void) | undefined {
+function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number, pinned: boolean): (() => void) | undefined {
   const active = document.activeElement;
   // An open menu has the focus: on nothing, it was on an item that is gone (fewer items).
   const lost = !active || active === document.body;
@@ -111,7 +124,8 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   let move: (() => void) | undefined;
   if (lost || trigger?.contains(active) || menu?.contains(active)) {
     const index = active?.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
-    if (index && !next.includes(Number(index))) move = focus(items[Number(index)]);
+    const taken = pinned && !!index && Number(index) === primary;
+    if (index && !next.includes(Number(index)) && !taken) move = focus(items[Number(index)]);
     else if (next.length === 0) {
       const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
       move = last
@@ -121,6 +135,9 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
             container.focus({ preventScroll: true });
             container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
           };
+    } else if (taken) {
+      const stays = [...menu!.querySelectorAll<HTMLElement>(`[${OVERFLOW_INDEX}]:not([data-disabled])`)].find((item) => next.includes(Number(item.getAttribute(OVERFLOW_INDEX))));
+      move = stays ? () => stays.focus({ preventScroll: true }) : focus(trigger);
     }
   } else if (next.some((index) => items[index]?.contains(active))) {
     move = focus(trigger);
@@ -141,6 +158,17 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   signature: string;
   /** The item that does not get the focus of a trigger that goes away: an Enter would do what nobody asked for. */
   primary?: number;
+  /** The primary is on the line at every width (it is not in `order`): no focus gets to it, from the menu either. */
+  pinned?: boolean;
+  /**
+   * The element whose width is the room of the line, instead of the container's: for a container as wide as its content.
+   * Looked up from the container once, when the line is mounted: it has to be there as long as the line is. It has to
+   * be higher in the page than the container (fewer ancestors): a split made in answer to the resize of a sibling is
+   * reported by the browser as a "ResizeObserver loop" error. With `null`, the container's.
+   */
+  roomOf?: (container: HTMLElement) => Element | null;
+  /** Room to spare, in px, for an item to come back to the line (see `splitWithSlack`). */
+  slack?: number;
   /** What goes into the menu before the first measure (on a server). */
   initial?: readonly number[];
   enabled?: boolean;
@@ -155,15 +183,16 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, pinned = false, roomOf, slack = 0, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
   const measuring = enabled && split !== null && split.key !== key;
-  const input = useRef({ count, initial, primary, rules });
-  input.current = { count, initial, primary, rules };
+  const input = useRef({ count, initial, primary, pinned, roomOf, slack, rules });
+  input.current = { count, initial, primary, pinned, roomOf, slack, rules };
+  const given = useRef<Element | null | undefined>(null);
   /** Measured with every item on the page, and the split that came out of it. */
-  const full = useRef<{ measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
+  const full = useRef<{ key: string; measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
   /** Measured after the split: what a later resize is compared with. */
   const settled = useRef<OverflowMeasure | null>(null);
   /** Gives the focus back to the line, for when the menu is gone (see `keepFocus`). */
@@ -174,19 +203,20 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     // Not measured for a while: what comes next is measured like the first time.
     if (!enabled) setSplit(null);
     if (!enabled || !container) return;
-    const { count: items, initial: first, primary: main, rules: current } = input.current;
+    const { count: items, initial: first, primary: main, pinned: fixed, slack: spare, rules: current } = input.current;
     if (split === null) {
       setSplit({ key: null, inMenu: first });
     } else if (measuring) {
-      let all = measure(container);
+      let all = measure(container, given.current);
       if (leastRef?.current) {
         leastRef.current.style.setProperty(LEAST_ROOM, `${leastRoom(all, current)}px`);
         // The room can follow it.
-        all = measure(container);
+        all = measure(container, given.current);
       }
-      const inMenu = all.widths.length === items ? splitToFit(all, current) : NONE;
-      refocus.current = keepFocus(container, menuRef.current, inMenu, main);
-      full.current = { measure: all, inMenu };
+      const before = full.current?.key === key ? full.current.inMenu : undefined;
+      const inMenu = all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
+      refocus.current = keepFocus(container, menuRef.current, inMenu, main, fixed);
+      full.current = { key, measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });
     } else {
@@ -194,34 +224,43 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       // hidden content is shown again (Suspense, Activity).
       if (document.activeElement === document.body) refocus.current?.();
       refocus.current = undefined;
-      settled.current = measure(container);
+      settled.current = measure(container, given.current);
     }
   }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);
+
+  const update = useCallback(() => {
+    const container = containerRef.current;
+    const before = settled.current;
+    const last = full.current;
+    if (!before || !last || !container) return;
+    const now = measure(container, given.current);
+    const { slack: spare, rules: current } = input.current;
+    // Off the page: with `slack` a split made for no room would outlast it.
+    if (spare > 0 && now.room <= 0) return;
+    settled.current = now;
+    // The same widths in the same room, or in a room that calls for the same split: nothing to render. Compared
+    // with what the page measured after the split, so a container whose width follows the split ends here too.
+    if (sameList(now.widths, before.widths) && Math.abs(now.more - before.more) <= TOLERANCE) {
+      if (now.room === before.room) return;
+      if (sameList(splitWithSlack({ ...last.measure, room: now.room }, current, spare, last.inMenu), last.inMenu)) return;
+    }
+    flushSync(() => setSplit((held) => held && { ...held, key: null }));
+  }, [containerRef]);
 
   useResizeAndMutationEffect(() => {
     const container = enabled ? containerRef.current : null;
     if (!container) return undefined;
+    given.current = input.current.roomOf?.(container);
     return {
       target: container,
       children: true,
-      update: () => {
-        const before = settled.current;
-        if (!before || !full.current) return;
-        const now = measure(container);
-        settled.current = now;
-        // The same widths in the same room, or in a room that calls for the same split: nothing to render. Compared
-        // with what the page measured after the split, so a container whose width follows the split ends here too.
-        if (sameList(now.widths, before.widths) && Math.abs(now.more - before.more) <= TOLERANCE) {
-          if (now.room === before.room) return;
-          if (sameList(splitToFit({ ...full.current.measure, room: now.room }, input.current.rules), full.current.inMenu)) return;
-        }
-        flushSync(() => setSplit((last) => last && { ...last, key: null }));
-      },
+      update,
       cleanup: () => {
         settled.current = null;
       },
     };
-  }, [containerRef, enabled]);
+  }, [containerRef, enabled, update]);
+  useResizeAndMutationEffect(() => (enabled && given.current ? { target: given.current, update } : undefined), [enabled, update]);
 
   if (!enabled) return { inMenu: NONE, measuring: false };
   return { inMenu: split?.inMenu ?? initial, measuring };

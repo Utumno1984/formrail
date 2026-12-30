@@ -1,6 +1,7 @@
 import {
   forwardRef,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,9 +17,11 @@ import { designWarn } from '../internal/design-warn';
 import { presentReason } from '../internal/disabled-reason';
 import { moreIcon as dotsIcon } from '../internal/icons';
 import { OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/measured-overflow';
-import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../menu/Menu';
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
 
@@ -91,18 +94,32 @@ export const ActionBar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarPro
   return props.actions.length > 0 ? <Bar {...props} ref={ref} /> : null;
 });
 
-/** @internal Only the List Report passes them. */
+/** @internal For the parts of the library that hold a bar: never documented, nor in the public types. */
 export interface ActionBarInternalProps {
   /** The actions that can leave the line leave it all at once, the primary last. */
   together?: boolean;
   /** An element around the bar, told the least room the bar can do with (`LEAST_ROOM`). */
   leastRef?: RefObject<HTMLElement | null>;
+  /**
+   * One action is on the line at every width, last: the primary or, with none, the one with the highest `priority` that
+   * is neither destructive nor `overflow: 'always'`. A single action never goes into the menu, whatever it is.
+   */
+  pinned?: boolean;
+  /** The element whose width is the room of the bar (higher in the page than the bar, and there as long as it is), and the room to spare for an action to come back (see `useMeasuredOverflow`). */
+  roomOf?: (bar: HTMLElement) => Element | null;
+  slack?: number;
+  /** The button of the menu is its icon alone, with this name: given how many actions are in the menu. */
+  moreName?: (count: number) => string;
+  /** What the menu opens as, asked at each opening and kept until the next. The rows of a `sheet` are at least 44px tall, under a mouse too. */
+  presentation?: () => MenuPresentation;
 }
 
 const BAR = 'flex w-full min-w-0 flex-nowrap items-center gap-2';
 // One line each, whatever the room: a label that does not fit is in the menu, never wrapped nor cut.
 const BUTTON = 'max-w-none whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const MENU = 'max-w-[min(20rem,calc(var(--radix-dropdown-menu-content-available-width)-10px))]';
+// 32px and the padding of the item, important against a global `border-box` (no reset is assumed); under a finger the panel asks for more.
+const TALL_ROW = 'box-content! min-h-8';
 const MENU_LABEL = 'min-w-0 [overflow-wrap:anywhere]';
 
 const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', secondary: 'secondary', tertiary: 'ghost' };
@@ -118,39 +135,53 @@ const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBar
 export const overflowOf = ({ overflow, tone }: ActionBarAction) => overflow ?? (tone === 'danger' ? 'always' : 'auto');
 
 /** The actions as they are drawn: the primary at the end of the line, whatever is in the menu, so it never moves. `primary`: its index there (-1: none). */
-function primaryLast(given: readonly ActionBarAction[]) {
+function primaryLast(given: readonly ActionBarAction[], pinned = false) {
   const priority = (index: number) => given[index]!.priority ?? 0;
   // Chosen here, once, in the order given: among the actions as they are drawn, another one of the same priority would come first.
-  const [chosen] = indexesOf(given, (action) => action.emphasis === 'primary').sort((a, b) => priority(b) - priority(a) || a - b);
+  const best = (test: (action: ActionBarAction) => boolean) => indexesOf(given, test).sort((a, b) => priority(b) - priority(a) || a - b)[0];
+  const chosen =
+    best((action) => action.emphasis === 'primary') ??
+    (pinned ? best((action) => given.length === 1 || (action.tone !== 'danger' && action.overflow !== 'always')) : undefined);
   if (chosen === undefined) return { actions: given, primary: -1 };
   return { actions: [...given.filter((_, index) => index !== chosen), given[chosen]!], primary: given.length - 1 };
 }
 
 /** Which actions leave the line and in which order, given which one is the primary. */
-function plan(actions: readonly ActionBarAction[], primary: number, together = false) {
+function plan(actions: readonly ActionBarAction[], primary: number, together = false, pinned = false) {
   const priority = (index: number) => actions[index]!.priority ?? 0;
-  const order = indexesOf(actions, (action) => overflowOf(action) === 'auto').sort(
+  const kept = pinned ? primary : -1;
+  const order = indexesOf(actions, (action) => overflowOf(action) === 'auto').filter((index) => index !== kept).sort(
     (a, b) => Number(a === primary) - Number(b === primary) || priority(a) - priority(b) || b - a,
   );
   return {
     others: indexesOf(actions, (action) => action.emphasis === 'primary').filter((index) => index !== primary),
     // A menu with one action in it says less than the action itself.
     order: actions.length < 2 ? [] : together ? [order.filter((index) => index !== primary), order.filter((index) => index === primary)] : order.map((index) => [index]),
-    always: indexesOf(actions, (action) => overflowOf(action) === 'always'),
+    always: indexesOf(actions, (action) => overflowOf(action) === 'always').filter((index) => index !== kept),
     /** Out of the menu whatever the room: what a server can tell. */
     initial: actions.length < 2 ? [] : order.filter((index) => index !== primary),
   };
 }
 
 const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBarInternalProps>(function Bar(props, ref) {
-  const { actions: given, together, leastRef, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+  const { actions: given, together, leastRef, pinned, roomOf, slack, moreName, presentation, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
   const [stop, setStop] = useState<string | null>(null);
-  const { actions, primary } = primaryLast(given);
-  const { others, order, always, initial } = plan(actions, primary, together);
+  const [opensAs, setOpensAs] = useState<MenuPresentation>('auto');
+  const { actions, primary } = primaryLast(given, pinned);
+  const { others, order, always, initial } = plan(actions, primary, together, pinned);
   const more = labels?.more ?? DEFAULT_LABELS.more;
+
+  // An action that gets to the other side of the menu (another primary) has a new button, and the focus goes with the old
+  // one: the new one takes it. Before the line is split, which sends it to the button of the menu when the action goes there.
+  const stopRef = useRef<HTMLElement>(null);
+  const held = useRef<Element | null>(null);
+  held.current = barRef.current?.contains(document.activeElement) ? document.activeElement : null;
+  useIsomorphicLayoutEffect(() => {
+    if (held.current?.isConnected === false && document.activeElement === document.body) stopRef.current?.focus({ preventScroll: true });
+  });
 
   const { inMenu, measuring } = useMeasuredOverflow({
     containerRef: barRef,
@@ -162,6 +193,9 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     max: maxVisible,
     initial: [...always, ...initial],
     primary,
+    pinned,
+    roomOf,
+    slack,
     signature: JSON.stringify([more, primary, actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
   });
 
@@ -188,7 +222,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     indexes.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
   const stops = [...stopsOf(line), ...(hasMenu ? [MORE] : []), ...stopsOf(last)];
   const current = stop !== null && stops.includes(stop) ? stop : stops[0];
-  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key) });
+  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key), onBlur: () => void (held.current = null) });
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -213,6 +247,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
         tone={action.tone}
         disabled={action.disabled}
         disabledReason={action.disabledReason}
+        className={opensAs === 'sheet' ? TALL_ROW : undefined}
         onSelect={() => action.onSelect()}
       >
         {action.icon ? (
@@ -232,6 +267,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     return (
       <Button
         key={action.id}
+        ref={stopOf(action) === stop ? stopRef : undefined}
         variant={action.tone === 'danger' ? 'danger' : VARIANT[emphasis]}
         leadingIcon={action.icon}
         disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
@@ -248,16 +284,23 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
 
   return (
     <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, className)}>
+      {/* Not one list with keys: React would move the buttons that keep their role too, and a moved button loses the focus. */}
       {line.map(button)}
       {hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
-        <Menu modal={false}>
+        <Menu modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
           <MenuTrigger asChild {...tabStop(MORE)}>
-            <Button leadingIcon={moreIcon ?? dotsIcon} className={BUTTON} {...{ [OVERFLOW_MORE]: '' }}>
-              {more}
-            </Button>
+            {moreName ? (
+              <Button size="icon-md" aria-label={moreName(hidden.length)} className={cn(BUTTON, 'shrink-0')} {...{ [OVERFLOW_MORE]: '' }}>
+                {moreIcon ?? dotsIcon}
+              </Button>
+            ) : (
+              <Button leadingIcon={moreIcon ?? dotsIcon} className={BUTTON} {...{ [OVERFLOW_MORE]: '' }}>
+                {more}
+              </Button>
+            )}
           </MenuTrigger>
-          <MenuContent ref={menuRef} presentation="auto" title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} align="end" className={MENU}>
+          <MenuContent ref={menuRef} presentation={opensAs} title={more} labels={{ close: labels?.close ?? DEFAULT_LABELS.close }} align="end" className={MENU}>
             {items(safe)}
             {safe.length > 0 && dangers.length > 0 ? <MenuSeparator /> : null}
             {items(dangers)}
