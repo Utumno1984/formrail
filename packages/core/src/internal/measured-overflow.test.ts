@@ -69,6 +69,14 @@ describe('splitWithSlack', () => {
     }
   });
 
+  it('the split there was before is kept only while its line fits', () => {
+    // 140 for the two items, 160 for the first and the trigger, 50 for the trigger.
+    const uneven = (room: number, before: readonly number[]) => splitWithSlack({ widths: [100, 30], more: 50, gap: 10, room }, { order: [[1], [0]] }, 8, before);
+    expect(uneven(145, [1])).toEqual([0, 1]);
+    expect(uneven(148, [1])).toEqual([]);
+    expect(uneven(145, [])).toEqual([]);
+  });
+
   it('with no slack, the split that fits, whatever was before', () => {
     for (const before of [undefined, [], [2], [1, 2], [0, 1, 2]]) {
       for (const room of [50, 160, 269, 270, 319, 320]) expect(splitWithSlack(line(room), { order }, 0, before)).toEqual(splitToFit(line(room), { order }));

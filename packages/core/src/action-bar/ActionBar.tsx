@@ -102,7 +102,7 @@ export interface ActionBarInternalProps {
    * is neither destructive nor `overflow: 'always'`. A single action never goes into the menu, whatever it is.
    */
   pinned?: boolean;
-  /** The element whose width is the room of the bar, and the room to spare for an action to come back (see `useMeasuredOverflow`). */
+  /** The element whose width is the room of the bar (higher in the page than the bar, and there as long as it is), and the room to spare for an action to come back (see `useMeasuredOverflow`). */
   roomOf?: (bar: HTMLElement) => Element | null;
   slack?: number;
   /** The button of the menu is its icon alone, with this name: given how many actions are in the menu. */
@@ -121,7 +121,7 @@ const MENU_LABEL = 'min-w-0 [overflow-wrap:anywhere]';
 
 const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', secondary: 'secondary', tertiary: 'ghost' };
 
-/** The Tab stop of the bar: the button of the menu, or the button of an action. */
+/** The Tab stop of the bar, and the key of its child: the button of the menu, or the button of an action. Never the same, whatever the `id`. */
 const MORE = 'more';
 const stopOf = (action: ActionBarAction) => `action:${action.id}`;
 
@@ -254,7 +254,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     const emphasis = action.emphasis === 'primary' && index !== primary ? 'secondary' : (action.emphasis ?? 'secondary');
     return (
       <Button
-        key={action.id}
+        key={stopOf(action)}
         variant={action.tone === 'danger' ? 'danger' : VARIANT[emphasis]}
         leadingIcon={action.icon}
         disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
@@ -271,10 +271,10 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
 
   return (
     <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, className)}>
-      {line.map(button)}
-      {hasMenu ? (
+      {/* One list: an action that gets to the other side of the menu (another primary) is moved, not mounted again, and keeps the focus. */}
+      {[...line.map(button), hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
-        <Menu modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
+        <Menu key={MORE} modal={false} onOpenChange={(open) => open && presentation && setOpensAs(presentation())}>
           <MenuTrigger asChild {...tabStop(MORE)}>
             {moreName ? (
               <Button size="icon-md" aria-label={moreName(hidden.length)} className={cn(BUTTON, 'shrink-0')} {...{ [OVERFLOW_MORE]: '' }}>
@@ -292,8 +292,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
             {items(dangers)}
           </MenuContent>
         </Menu>
-      ) : null}
-      {last.map(button)}
+      ) : null, ...last.map(button)]}
     </div>
   );
 });

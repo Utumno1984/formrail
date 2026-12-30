@@ -49,22 +49,21 @@ function splitsOf({ widths, more, gap }: Omit<OverflowMeasure, 'room'>, { order,
   return splits.filter(({ out }, index) => out <= max || index === splits.length - 1);
 }
 
-/** The items that go into the menu: as few groups as it takes for the rest, and the trigger, to fit. */
-export function splitToFit({ room, ...measure }: OverflowMeasure, rules: OverflowRules): number[] {
+/** The items that go into the menu, `least` or more: as few groups as it takes for the rest, and the trigger, to fit. */
+export function splitToFit({ room, ...measure }: OverflowMeasure, rules: OverflowRules, least = 0): number[] {
   const splits = splitsOf(measure, rules);
-  return (splits.find(({ width }) => width <= room + TOLERANCE) ?? splits.at(-1)!).inMenu;
+  return (splits.find(({ inMenu, width }) => inMenu.length >= least && width <= room + TOLERANCE) ?? splits.at(-1)!).inMenu;
 }
 
 /**
  * The same with `slack`: an item is on the line only with that much room to spare, unless it was there `before`, so that
- * a room that changes by less (a scrollbar that comes and goes) never sends the split back and forth. With no split
- * before, the room to spare is asked for as well: the split of a width is the same on a new page and after a resize.
+ * a room that changes by less (a scrollbar that comes and goes) never sends the split back and forth. The split before
+ * counts only while its line fits. With none, the room to spare is asked for as well: a new page is split like one that
+ * got to its width from a narrower one; one that got there from a wider one can have an item more on the line.
  */
 export function splitWithSlack(measure: OverflowMeasure, rules: OverflowRules, slack: number, before?: readonly number[]): readonly number[] {
   const wary = splitToFit({ ...measure, room: measure.room - slack }, rules);
-  if (!before || wary.length <= before.length) return wary;
-  const tight = splitToFit(measure, rules);
-  return tight.length > before.length ? tight : before;
+  return !before || wary.length <= before.length ? wary : splitToFit(measure, rules, before.length);
 }
 
 /**
@@ -163,7 +162,9 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   pinned?: boolean;
   /**
    * The element whose width is the room of the line, instead of the container's: for a container as wide as its content.
-   * Looked up from the container once, when the line is mounted. With `null`, the container's.
+   * Looked up from the container once, when the line is mounted: it has to be there as long as the line is. It has to
+   * be higher in the page than the container (fewer ancestors): a split made in answer to the resize of a sibling is
+   * reported by the browser as a "ResizeObserver loop" error. With `null`, the container's.
    */
   roomOf?: (container: HTMLElement) => Element | null;
   /** Room to spare, in px, for an item to come back to the line (see `splitWithSlack`). */

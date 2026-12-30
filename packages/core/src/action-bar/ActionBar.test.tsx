@@ -214,6 +214,12 @@ describe('ActionBar: measuring', () => {
     expect(onLine()).toEqual(['aaaa', 'More']);
   });
 
+  it('a width of 0 is a width: everything goes into the menu', () => {
+    render(<Bar />);
+    page.resizeTo(0);
+    expect(onLine()).toEqual(['More']);
+  });
+
   it('a resize that changes nothing renders nothing, nor does an array that is new at every render', () => {
     const onRender = vi.fn();
     const view = () => (
@@ -419,6 +425,26 @@ describe('ActionBar: focus', () => {
     key('ArrowRight');
     expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
     expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it.each([
+    ['the focused primary is no longer the primary', [action('aaaa', { emphasis: 'primary' }), action('bbbb')], [action('aaaa'), action('bbbb'), action('pppp', { emphasis: 'primary' })], ['aaaa', 'bbbb', 'pppp']],
+    ['the focused action becomes the primary', [action('aaaa'), action('bbbb')], [action('aaaa', { emphasis: 'primary' }), action('bbbb')], ['bbbb', 'aaaa']],
+  ])('another primary: the focused button moves on the line and keeps the focus; %s', (_, before, after, line) => {
+    const { rerender } = render(<Bar actions={before} />);
+    const button = screen.getByRole('button', { name: 'aaaa' });
+    act(() => button.focus());
+    rerender(<Bar actions={after} />);
+    expect(onLine()).toEqual(line);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toBe(button);
+    expect(button).toHaveFocus();
+  });
+
+  it('an action may have any id, the one of the button of the menu included', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(<Bar actions={[action('more'), action('bbbb'), action('cccc')]} maxVisible={1} />);
+    expect(onLine()).toEqual(['more', 'More']);
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('a focused menu item that comes back to the line keeps the focus there; one that stays in the menu keeps it there', async () => {
@@ -689,13 +715,16 @@ describe('ActionBar: focus', () => {
 
 // What the header of a page asks for (`ActionBarInternalProps`): the bar is as wide as its content, its room is another element's.
 describe('ActionBar: with a room of its own and a pinned action', () => {
-  const roomOf = (bar: HTMLElement) => bar.parentElement!.querySelector('[data-room]');
+  // Higher in the page than the bar, as `roomOf` asks.
+  const roomOf = (bar: HTMLElement) => bar.parentElement!.previousElementSibling;
   const dots = <svg><text>dots</text></svg>;
   const Header = (props: Partial<ActionBarProps & ActionBarInternalProps>) => (
-    <div>
-      <Bar moreIcon={dots} {...{ pinned: true, roomOf, slack: 8, moreName: (count: number) => `More, ${count}` }} {...props} />
+    <>
       <i data-room="" />
-    </div>
+      <div>
+        <Bar moreIcon={dots} {...{ pinned: true, roomOf, slack: 8, moreName: (count: number) => `More, ${count}` }} {...props} />
+      </div>
+    </>
   );
   const danger = (id: string, rest: Partial<ActionBarAction> = {}) => action(id, { tone: 'danger', ...rest });
   const trigger = () => screen.getByRole('button', { name: /^More, / });
@@ -866,6 +895,39 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     await settled();
     expect(onLine()).toEqual(room === 128 ? ['dddd', 'dots', 'bbbb'] : ['xxxx', 'dddd', 'cccc', 'bbbb']);
     expect(kept()).toBe(true);
+  });
+
+  it.each([['menu', true], ['panel', false]])('a focused menu item that becomes the pinned action, with only disabled ones left in the menu: the focus goes to its button, from a panel once it is closed (%s)', async (_, wide) => {
+    vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+    page.resizeTo(1);
+    const actions = [action('aaaa', { priority: 2 }), action('bbbb', { priority: 1 }), action('xxxx', { disabled: true }), action('yyyy', { disabled: true })];
+    const { rerender } = render(<Header actions={actions} />);
+    act(() => trigger().focus());
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    rerender(<Header actions={actions.slice(1)} />);
+    await settled();
+    if (!wide) {
+      // A panel keeps the focus inside until it is closed.
+      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+      await userEvent.keyboard('{Escape}');
+      await settled();
+    }
+    expect(onLine()).toEqual(['dots', 'bbbb']);
+    expect(trigger()).toHaveFocus();
+  });
+
+  it.each([
+    ['no room for it: to the button of the menu', 60, 'aaaa', [...three(), action('pppp', { emphasis: 'primary' })], ['dots', 'pppp'], 'dots'],
+    ['room for all: it stays', 1000, 'aaaa', [...three(), action('pppp', { emphasis: 'primary' })], ['aaaa', 'bbbb', 'cccc', 'pppp'], 'aaaa'],
+    ['the focused one becomes the pinned: it stays', 1000, 'cccc', [action('cccc'), action('dddd')], ['dddd', 'cccc'], 'cccc'],
+  ])('another action is pinned while a button has the focus; %s', (_, room, focused, next, line, kept) => {
+    page.resizeTo(room);
+    const { rerender } = render(<Header />);
+    act(() => screen.getByRole('button', { name: focused }).focus());
+    rerender(<Header actions={next} />);
+    expect(onLine()).toEqual(line);
+    expect(screen.getAllByRole('button').find((button) => button.textContent === kept)).toHaveFocus();
   });
 
   it('on a server: the pinned action and the button of the menu', () => {
