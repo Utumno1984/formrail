@@ -527,6 +527,13 @@ describe('ActionBar: focus', () => {
     });
 
     describe('the bar takes no focus it did not have', () => {
+      // A browser sends no event when a button loses the focus because it is disabled or hidden.
+      const loseSilently = (name: string) => {
+        window.addEventListener('focusout', (event) => event.stopImmediatePropagation(), { capture: true, once: true });
+        act(() => button(name).blur());
+        expect(document.body).toHaveFocus();
+      };
+
       it('lost before the change', () => {
         const { rerender } = render(<Bar actions={before} />);
         act(() => button('pppp').focus());
@@ -562,6 +569,25 @@ describe('ActionBar: focus', () => {
         const { rerender } = render(view(false));
         act(() => button('aaaa').focus());
         rerender(view(true));
+        expect(document.body).toHaveFocus();
+      });
+
+      it('lost before the change with no event', () => {
+        const { rerender } = render(<Bar actions={before} />);
+        act(() => button('pppp').focus());
+        loseSilently('pppp');
+        rerender(<Bar actions={after} />);
+        expect(document.body).toHaveFocus();
+      });
+
+      it('lost with no event before the bar is hidden and shown again, with the same buttons', () => {
+        const bar = <Bar actions={before} />;
+        const view = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{bar}</Activity>;
+        const { rerender } = render(view('visible'));
+        act(() => button('pppp').focus());
+        loseSilently('pppp');
+        rerender(view('hidden'));
+        rerender(view('visible'));
         expect(document.body).toHaveFocus();
       });
 
