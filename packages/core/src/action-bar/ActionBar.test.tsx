@@ -494,6 +494,20 @@ describe('ActionBar: focus', () => {
       expect(screen.getByRole('textbox')).toHaveFocus();
     });
 
+    it('a focus the same change drops from a button that can keep it is not given back, and the button stays enabled', () => {
+      const view = (changed: boolean) => (
+        <>
+          {changed ? <i ref={() => aaaa().blur()} /> : null}
+          <Bar actions={changed ? [action('pppp'), action('aaaa'), action('ssss', { emphasis: 'primary' })] : before} />
+        </>
+      );
+      const { rerender } = render(view(false));
+      act(() => aaaa().focus());
+      rerender(view(true));
+      expect(document.body).toHaveFocus();
+      expect(aaaa()).toBeEnabled();
+    });
+
     it('a button outside the bar that loses the focus in the same way is left alone', () => {
       const view = (changed: boolean) => (
         <>
