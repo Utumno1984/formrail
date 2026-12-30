@@ -88,7 +88,7 @@ export interface SheetContentProps extends ModalContentBaseProps {
    * on the backdrop also keeps the focus on the element that has it (it does not fall back to `body`).
    */
   dismissible?: boolean;
-  /** Receives the focus on close when the opener is gone or disabled (or there never was one). */
+  /** Receives the focus on close when the opener is gone, disabled or in an `inert` part of the page (or there never was one). */
   returnFocusRef?: RefObject<HTMLElement | null>;
   /**
    * The sheet's own close button, for the panels that render no `SheetClose`. A touch screen has no Escape key, and
