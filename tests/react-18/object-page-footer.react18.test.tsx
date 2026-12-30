@@ -58,7 +58,7 @@ describe('ObjectPageFooter on React 18', () => {
   it('moves the focus to the header title when it hides with the focus on Salva', () => {
     const { container, root, render } = mount(true);
     render(true);
-    (container.querySelector('button') as HTMLButtonElement).focus();
+    ([...container.querySelectorAll('button')].find((button) => button.textContent === 'Salva') as HTMLButtonElement).focus();
     render(false);
     expect(document.activeElement).toBe(container.querySelector('h1'));
     expect(document.activeElement).not.toBe(document.body);

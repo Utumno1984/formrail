@@ -86,7 +86,7 @@ describe('SalesOrderRecordPage (#520)', () => {
   it('the header shows the number, the customer, the status and the saved total', async () => {
     const { store } = setup();
     const order = stored(store, CONFIRMED);
-    const header = (await screen.findByRole('heading', { level: 1 })).parentElement!.parentElement!;
+    const header = (await screen.findByRole('heading', { level: 1 })).closest<HTMLElement>('.rop-op-header')!;
     expect(within(header).getByRole('heading', { level: 1 })).toHaveTextContent(order.number);
     expect(header).toHaveTextContent(order.customerName);
     expect(header).toHaveTextContent('Confirmed');

@@ -263,7 +263,7 @@ test.describe('Showcase/Record editing, customers: archived', () => {
     await expect(name).toBeEnabled();
     await expect(name).toBeFocused();
     await expect(page.getByRole('button', { name: 'Restore' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 1 }).locator('xpath=../..')).toContainText('Active');
+    await expect(page.locator('.rop-op-header-identity')).toContainText('Active');
     expect((await storedCustomer(page, 'cus-11'))?.status).toBe('active');
     await expect(bar(page)).toBeHidden();
     await name.fill('Schwertling Power Systems AG');

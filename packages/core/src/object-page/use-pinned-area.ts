@@ -37,19 +37,19 @@ const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : 
  * condensed header alone, the bar alone (0: there is none). The first one within the cap wins. Only sizes decide, never
  * the scroll position. `scroller` is the height the user can see: no more than the window, without the part under the
  * virtual keyboard. `condensed` is the height of the condensed header (left out: not measured, it is not an option).
- * On a `phone` a header that the condensed form makes shorter is never pinned whole, however tall the window is (by more
- * than a pixel: the two heights are sums of fractions).
+ * A header that the condensed form makes shorter by more than `gain` is never pinned whole, however tall the window is (a
+ * phone; left out, or `Infinity`: the cap alone decides).
  */
 export function pickArrangement(
   header: number,
   bar: number,
   scroller: number,
   condensed = Infinity,
-  phone = false,
+  gain?: number,
 ): 'both' | 'condensed-both' | 'header' | 'condensed' | 'bar' {
   const cap = scroller * PINNED_SHARE;
   if (header <= 0) return 'bar';
-  if (phone && condensed + 1 < header) header = Infinity;
+  if (condensed + gain! < header) header = Infinity;
   if (header + bar <= cap) return 'both';
   if (condensed + bar <= cap) return 'condensed-both';
   if (header <= cap) return 'header';
@@ -222,18 +222,17 @@ export function usePinnedArea(
       let height = 0;
       if (header) {
         const identity = header.firstElementChild!;
-        const [titleRow, subtitle] = Array.from(identity.children);
+        const [titleRow, subtitle] = identity.children;
         // The sizes of a condensed header are the remembered ones, unless it is natural again or has another width.
         const fresh = place || !isCondensed() || header.clientWidth !== natural.current?.[0];
         if (fresh) {
           header.removeAttribute(CONDENSED_ATTR);
           const style = getComputedStyle(header);
-          // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter is the
-          // gap above the subtitle.
+          // The header's own spacing scale, read from its top padding (1rem): half of it stays pinned, a quarter (`inset / 2`)
+          // is the gap above the subtitle.
           const inset = (parseFloat(style.paddingTop) || 0) / 2;
-          const gap = inset / 2;
           const title = heightOf(titleRow);
-          const sizes = { title, subtitle: subtitle ? heightOf(subtitle) + gap : 0, actions: heightOf(actions), gap };
+          const sizes = { title, subtitle: subtitle ? heightOf(subtitle) + inset / 2 : 0, actions: heightOf(actions), gap: inset / 2 };
           // Below the title, the actions add their height to the header's; beside it, they do not.
           const content = heightOf(header) - 2 * inset - (parseFloat(style.paddingBottom) || 0);
           const { away: scrolls, room } = headerSplit(sizes, content < heightOf(identity) + sizes.actions - 0.5);
@@ -264,8 +263,10 @@ export function usePinnedArea(
           header.setAttribute(CONDENSED_ATTR, 'row');
           // The row of actions has half the padding of its own, for the focus lines.
           row = Math.max(heightOf(titleRow), heightOf(actions) - inset);
-          // Between half the padding above and as much below.
-          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone);
+          // Between half the padding above and as much below. On a phone the room that actions with nothing to see still
+          // add (4px above the title, a gap of 12px when they go under it: the padding, 1rem) is not worth the size of the
+          // title and its status; a pixel more, as the heights are sums of fractions. A second line is more than that.
+          arrangement = pickArrangement(whole, barHeight, visible, row + 2 * inset, phone ? 1 + 2 * inset : Infinity);
           if (arrangement.startsWith('condensed')) headerHeight = row + 2 * inset;
           else row = 0;
         }

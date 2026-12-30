@@ -515,7 +515,7 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
     await twoFrames(page);
     const s = await look(page);
     expect(place(s)).toBe('under');
-    const own = await header(page).locator('button').evaluateAll((all) =>
+    const own = await header(page).locator('> :nth-child(2) button').evaluateAll((all) =>
       all.map((el) => {
         const copy = document.body.appendChild(el.cloneNode(true) as HTMLElement);
         copy.style.cssText = 'position: absolute; width: max-content';
@@ -744,7 +744,7 @@ test.describe('Object Page: the header of a phone (#1185)', () => {
 
   test('an action lower than the title is level with it in the condensed row @engines', async ({ page }) => {
     await open(page, 375, 667, `title:${words(6)}`);
-    await header(page).locator('button').evaluate((el) => (el.style.cssText = 'height: 16px; min-height: 0; padding-block: 0; font-size: 10px; line-height: 1'));
+    await header(page).locator('> :nth-child(2) button').evaluate((el) => (el.style.cssText = 'height: 16px; min-height: 0; padding-block: 0; font-size: 10px; line-height: 1'));
     await twoFrames(page);
     await condense(page);
     const s = await look(page);

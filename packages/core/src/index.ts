@@ -156,7 +156,7 @@ export type {
 export { ObjectPage } from './object-page/ObjectPage';
 export type { ObjectPageProps } from './object-page/ObjectPage';
 export { ObjectPageHeader } from './object-page/ObjectPageHeader';
-export type { ObjectPageHeaderProps } from './object-page/ObjectPageHeader';
+export type { ObjectPageHeaderBack, ObjectPageHeaderProps } from './object-page/ObjectPageHeader';
 export { ObjectPageFooter } from './object-page/ObjectPageFooter';
 export type { ObjectPageFooterProps, ObjectPageFooterTone } from './object-page/ObjectPageFooter';
 export { ObjectPageSection } from './object-page/ObjectPageSection';

@@ -93,7 +93,7 @@ test.describe('Showcase/Record editing, orders: RecordPage QA (migrated from Sho
     await open(page);
     const status = page.getByRole('combobox', { name: 'Status' });
     const original = ((await status.textContent()) ?? '').trim();
-    const badge = (text: string): Locator => page.locator('h1').locator('..').getByText(text, { exact: true });
+    const badge = (text: string): Locator => page.locator('.rop-op-header-row').getByText(text, { exact: true });
     await expect(badge(original)).toHaveCount(1);
     await status.click();
     const options = page.getByRole('option');

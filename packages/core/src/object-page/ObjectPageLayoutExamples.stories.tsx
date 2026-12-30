@@ -105,7 +105,7 @@ const MANAGERS = ['emp-1', 'emp-2', 'emp-3', 'emp-4', 'emp-5', 'emp-6'].map((id)
  * Employee record: three sections (Personal, Job, Address), the manager held as an id and shown as a name, and an
  * Address section the Controls can drop. The save bar and the dirty guard are the ones of every Object Page.
  * Controls: `showAddress`. The play function edits the job title: the save bar appears with nothing moving, the
- * guard asks before "Back to list", "Keep editing" returns the focus to the button and "Leave without saving"
+ * guard asks before "Back to list", "Keep editing" returns the focus to the arrow and "Leave without saving"
  * runs the exit once.
  */
 export const UseCaseHrEmployee: StoryObj<HrArgs> = {
@@ -154,11 +154,7 @@ export const UseCaseHrEmployee: StoryObj<HrArgs> = {
               title={`Employee ${EMPLOYEE.code}`}
               subtitle={EMPLOYEE.fullName}
               status={<StatusBadge tone={EMPLOYEE_STATUS_TONE[EMPLOYEE.status]}>{EMPLOYEE_STATUS_LABEL[EMPLOYEE.status]}</StatusBadge>}
-              actions={
-                <Button variant="secondary" onClick={() => guard(onLeave)}>
-                  Back to list
-                </Button>
-              }
+              back={{ label: 'Back to list', onNavigate: () => guard(onLeave) }}
             />
             <ObjectPageSection id="personal" title="Personal">
               <div style={{ display: 'grid', maxWidth: 420 }}>
@@ -239,7 +235,7 @@ const COURSE = getCourse('crs-7')!;
  * Course record: an Overview section, a Modules section that is a list (one field per module, in teaching order)
  * and a Pricing section with one price per currency (yen have no decimals). Controls: `pricing` (all four prices, or only euro or
  * yen). The play function edits the title of the first module: the save bar appears with nothing
- * moving, the guard asks before "Back to list", "Keep editing" returns the focus to the button and "Leave without
+ * moving, the guard asks before "Back to list", "Keep editing" returns the focus to the arrow and "Leave without
  * saving" runs the exit once.
  */
 export const UseCaseElearningCourse: StoryObj<CourseArgs> = {
@@ -282,11 +278,7 @@ export const UseCaseElearningCourse: StoryObj<CourseArgs> = {
               title={`Course ${COURSE.code}`}
               subtitle={COURSE.title}
               status={<StatusBadge tone={COURSE_STATUS_TONE[COURSE.status]}>{COURSE_STATUS_LABEL[COURSE.status]}</StatusBadge>}
-              actions={
-                <Button variant="secondary" onClick={() => guard(onLeave)}>
-                  Back to list
-                </Button>
-              }
+              back={{ label: 'Back to list', onNavigate: () => guard(onLeave) }}
             />
             <ObjectPageSection id="overview" title="Overview">
               <div style={{ display: 'grid', maxWidth: 520 }}>
@@ -427,11 +419,7 @@ export const UseCaseErpPurchaseOrder: StoryObj<PurchaseOrderArgs> = {
               title={`Purchase order ${ORDER.number}`}
               subtitle={SUPPLIER_NAME}
               status={<StatusBadge tone={PURCHASE_ORDER_STATUS_TONE[ORDER.status]}>{PURCHASE_ORDER_STATUS_LABEL[ORDER.status]}</StatusBadge>}
-              actions={
-                <Button variant="secondary" onClick={() => guard(onLeave)}>
-                  Back to list
-                </Button>
-              }
+              back={{ label: 'Back to list', onNavigate: () => guard(onLeave) }}
             />
             <ObjectPageSection id="header" title="Header">
               <div style={{ display: 'grid', maxWidth: 420 }}>

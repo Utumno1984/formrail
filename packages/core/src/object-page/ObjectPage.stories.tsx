@@ -24,6 +24,11 @@ interface PlaygroundArgs {
   showActions: boolean;
   showStatus: boolean;
   showDecisions: boolean;
+  /** `back.label`; empty: no way back. */
+  backLabel: string;
+  /** `back.href`; empty: a button. */
+  backHref: string;
+  onNavigate: () => void;
   onEdit: () => void;
   onApprove: () => void;
   onReject: () => void;
@@ -44,6 +49,9 @@ const meta: Meta<PlaygroundArgs> = {
     showActions: storyControl({ control: 'boolean', description: 'Gives the header `actions` (an "Edit" button).' }),
     showStatus: storyControl({ control: 'boolean', description: 'Gives the header a status badge.' }),
     showDecisions: storyControl({ control: 'boolean', description: 'Gives the page an `ObjectPageFooter` with the decisions on the record (Reject / Approve).' }),
+    backLabel: storyControl({ control: 'text', description: 'Prop `back.label` of `ObjectPageHeader`: the name of the arrow before the title (empty: no arrow).' }),
+    backHref: storyControl({ control: 'text', description: 'Prop `back.href`: with it the arrow is a link, empty it is a button.' }),
+    onNavigate: storyControl({ control: false, description: 'Prop `back.onNavigate`: a plain click on the arrow.' }),
     onEdit: storyControl({ control: false, description: 'The header\'s "Edit" button.' }),
     onApprove: storyControl({ control: false, description: 'The footer\'s "Approve" button.' }),
     onReject: storyControl({ control: false, description: 'The footer\'s "Reject" button.' }),
@@ -56,6 +64,9 @@ const meta: Meta<PlaygroundArgs> = {
     showActions: true,
     showStatus: true,
     showDecisions: true,
+    backLabel: '',
+    backHref: '',
+    onNavigate: fn(),
     onEdit: fn(),
     onApprove: fn(),
     onReject: fn(),
@@ -119,17 +130,18 @@ export const Example: Story = {
  * Demo code: "Show code" prints this story's demo wrapper with the live Controls, not code to paste (see
  * the example at the top of the page).
  *
- * Controls: heading level, number of sections (1-8), title, subtitle, status, header action and decisions. The play
+ * Controls: heading level, number of sections (1-8), title, subtitle, way back, status, header action and decisions. The play
  * function checks the heading hierarchy and the name of every region, focuses the field of the last
  * section and checks that it ends up inside the visible area of the (only) scroller, then clicks the
  * action of the header and a decision of the footer (Actions panel).
  */
 export const Playground: Story = {
   tags: ['playground'],
-  render: ({ headingLevel, sectionCount, title, subtitle, showActions, showStatus, showDecisions, onEdit, onApprove, onReject }) => (
+  render: ({ headingLevel, sectionCount, title, subtitle, showActions, showStatus, showDecisions, backLabel, backHref, onNavigate, onEdit, onApprove, onReject }) => (
     <div style={FRAME}>
       <ObjectPage headingLevel={headingLevel}>
         <ObjectPageHeader
+          back={backLabel ? { label: backLabel, href: backHref, onNavigate } : undefined}
           title={title}
           subtitle={subtitle}
           status={showStatus ? statusBadge : undefined}
@@ -212,6 +224,75 @@ export const Overview: Story = {
       </ObjectPage>
     </div>
   ),
+};
+
+const LONG_RECORD = `Record ${RECORD.code}: a long name that wraps over several lines of a phone, kept whole beside the arrow`;
+
+interface WayBackArgs {
+  title: string;
+  subtitle: string;
+  backLabel: string;
+  backHref: string;
+  onNavigate: () => void;
+  onEdit: () => void;
+}
+const wayBack = {
+  args: { title: `Record ${RECORD.code}`, backLabel: 'Back to list', onNavigate: fn(), onEdit: fn() },
+  parameters: { controls: { include: ['title', 'subtitle', 'backLabel', 'backHref', 'onNavigate', 'onEdit'] } },
+  render: ({ title, subtitle, backLabel, backHref, onNavigate, onEdit }: WayBackArgs) => (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={title}
+          subtitle={subtitle}
+          status={statusBadge}
+          back={backLabel ? { label: backLabel, href: backHref, onNavigate } : undefined}
+          actions={
+            <Button variant="secondary" onClick={onEdit}>
+              Edit
+            </Button>
+          }
+        />
+        <Sections count={6} />
+      </ObjectPage>
+    </div>
+  ),
+} as const;
+
+/**
+ * The way back to the list the record was opened from: an arrow before the title, at every width. It takes no room among the
+ * actions. Without `href` it is a button; type a `backHref` and it is a real link, which opens in a new tab with Ctrl or
+ * Cmd. The play function presses it: `onNavigate` in the Actions panel, once.
+ */
+export const WayBack: Story = {
+  tags: ['visual'],
+  ...wayBack,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const arrow = canvas.getByRole(args.backHref ? 'link' : 'button', { name: args.backLabel });
+    await userEvent.click(arrow);
+    await expect(args.onNavigate).toHaveBeenCalledTimes(1);
+    arrow.blur();
+  },
+};
+
+/**
+ * The same page with a long title, scrolled: on a phone the header is one row, with the arrow always in view. A click on the
+ * title (the "Scroll to top" control behind it) goes back to the top.
+ */
+export const WayBackScrolled: Story = {
+  tags: ['visual'],
+  ...wayBack,
+  args: { ...wayBack.args, title: LONG_RECORD },
+  play: async ({ canvasElement }) => {
+    const scroller = canvasElement.querySelector('[data-object-page-scroller]') as HTMLElement;
+    scroller.scrollTop = 600;
+    await waitFor(() => expect(scroller.firstElementChild).toHaveAttribute('data-object-page-pinned'));
+    if (window.matchMedia('(width < 40rem)').matches) {
+      await waitFor(() => expect(scroller.firstElementChild).toHaveAttribute('data-object-page-condensed', ''));
+    }
+    await expect(within(canvasElement).getByRole('button', { name: 'Back to list' })).toBeVisible();
+  },
 };
 
 /**

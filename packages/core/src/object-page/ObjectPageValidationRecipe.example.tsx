@@ -46,11 +46,7 @@ export function InvoiceEditor({ onBack }: { onBack: () => void }) {
       <ObjectPage>
         <ObjectPageHeader
           title="Invoice INV-0142"
-          actions={
-            <Button variant="secondary" onClick={() => guard(onBack)}>
-              Back to list
-            </Button>
-          }
+          back={{ label: 'Back to list', onNavigate: () => guard(onBack) }}
         />
         {/* Shown while dirty or invalid; the summary ("2 fields need attention") sits in the bar itself. */}
         <ObjectPageFooter
