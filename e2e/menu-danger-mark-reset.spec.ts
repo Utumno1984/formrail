@@ -55,20 +55,24 @@ async function expectSameWithReset(page: Page, item: Locator) {
 
 const relabel = (item: Locator, text: string) =>
   item.evaluate((el, value) => {
-    const node = [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!;
-    node.nodeValue = value;
+    document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()!.nodeValue = value;
   }, text);
 
-async function open(page: Page, story: string, viewport: typeof WIDE, rtl: boolean, tap = false) {
+/** These stories open their menu themselves (`defaultOpen` or their play function). */
+async function open(page: Page, story: string, viewport: typeof WIDE, { rtl = false, tap = false } = {}) {
   await page.setViewportSize(viewport);
   await gotoStory(page, story);
-  const trigger = page.getByRole('button', { name: 'More actions' });
-  // The play function of some of these stories opens the menu itself.
   const menu = page.getByRole('menu');
-  if (rtl) await page.evaluate(() => (document.documentElement.dir = 'rtl'));
-  if (!(await menu.isVisible())) await (tap ? trigger.tap() : trigger.click());
   await expect(menu).toBeVisible();
+  if (tap) {
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await page.getByRole('button', { name: 'More actions' }).tap();
+    await expect(menu).toBeVisible();
+  }
   await settle(menu);
+  // The menu takes its direction from its `dir` prop, not from the page: set on the menu itself.
+  if (rtl) await menu.evaluate((el) => el.setAttribute('dir', 'rtl'));
   return menu.getByRole('menuitem', { name: /^Delete/ });
 }
 
@@ -84,8 +88,7 @@ test.describe('Menu: the bin of a destructive item under a border-box page reset
     for (const rtl of [false, true]) {
       for (const long of [false, true]) {
         test(`${name}, ${rtl ? 'RTL' : 'LTR'}, ${long ? 'long' : 'short'} label`, async ({ page }) => {
-          const item = await open(page, story, viewport, rtl);
-          await expect(page.getByRole('menu')).toHaveAttribute('dir', rtl ? 'rtl' : 'ltr');
+          const item = await open(page, story, viewport, { rtl });
           if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
           else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
           if (long) {
@@ -106,7 +109,7 @@ const rowMenu = (name: string, viewport: typeof WIDE, tap: boolean) =>
   test(name, async ({ page }) => {
     await page.setViewportSize(viewport);
     await gotoStory(page, 'internal-rowactionsgesturefixture--random');
-    const trigger = page.getByRole('button', { name: /actions/i }).first();
+    const trigger = page.getByRole('button', { name: /^Actions for / }).first();
     await (tap ? trigger.tap() : trigger.click());
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
@@ -134,7 +137,7 @@ test.describe('Menu: the bin under a border-box page reset, touch @touch', () =>
   rowMenu('row actions: opened by a tap', PHONE, true);
   for (const { name, story, viewport } of SURFACES) {
     test(`${name}: opened by a tap`, async ({ page }) => {
-      await expectSameWithReset(page, await open(page, story, viewport, false, true));
+      await expectSameWithReset(page, await open(page, story, viewport, { tap: true }));
     });
   }
 });
