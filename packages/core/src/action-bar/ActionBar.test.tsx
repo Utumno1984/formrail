@@ -743,7 +743,7 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
 
   it('with no such element, the room is the one of the bar', () => {
     page = stubLineLayout('[role="toolbar"]', 100);
-    render(<Bar {...{ roomOf: () => null, slack: 8 }} />);
+    render(<Bar labels={{ more: 'More' }} {...{ roomOf: () => null, slack: 8 }} />);
     expect(onLine()).toEqual(['aaaa', 'More']);
     page.resizeTo(128);
     expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
