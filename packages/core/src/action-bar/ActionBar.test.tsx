@@ -772,7 +772,7 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     page.resizeTo(1);
     const view = (form: 'menu' | 'sheet') => <Header presentation={() => form} />;
     const panel = () => screen.getByRole('menu').getAttribute('data-presentation') === 'sheet';
-    const tall = () => screen.getAllByRole('menuitem', { name: /bbbb|cccc/ }).map((item) => item.classList.contains('min-h-8') && item.classList.contains('box-content'));
+    const tall = () => screen.getAllByRole('menuitem', { name: /bbbb|cccc/ }).map((item) => item.classList.contains('min-h-8') && item.classList.contains('box-content!'));
     const { rerender } = render(view('sheet'));
     act(() => trigger().focus());
     await userEvent.keyboard('{Enter}{ArrowDown}');

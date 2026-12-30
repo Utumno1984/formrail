@@ -115,8 +115,8 @@ const BAR = 'flex w-full min-w-0 flex-nowrap items-center gap-2';
 // One line each, whatever the room: a label that does not fit is in the menu, never wrapped nor cut.
 const BUTTON = 'max-w-none whitespace-nowrap pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const MENU = 'max-w-[min(20rem,calc(var(--radix-dropdown-menu-content-available-width)-10px))]';
-// 32px and the padding of the item, with or without a global `border-box`; under a finger the panel asks for more.
-const TALL_ROW = 'box-content min-h-8';
+// 32px and the padding of the item, important against a global `border-box` (no reset is assumed); under a finger the panel asks for more.
+const TALL_ROW = 'box-content! min-h-8';
 const MENU_LABEL = 'min-w-0 [overflow-wrap:anywhere]';
 
 const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', secondary: 'secondary', tertiary: 'ghost' };
