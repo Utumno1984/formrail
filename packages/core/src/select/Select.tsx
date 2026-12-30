@@ -244,12 +244,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // until then it is on `body`, and a key pressed there is lost (#1212: Escape, then ArrowDown at once).
   const trigger = useRef<HTMLButtonElement>(null);
   const triggerRef = useMemo(() => composeRefs(ref, trigger), [ref]);
-  const shownRef = useRef(shown);
-  shownRef.current = shown;
-  const returnFocus = useCallback(() => {
-    // Still shown: the whole Select is going away, not its list.
-    if (!shownRef.current) trigger.current?.focus({ preventScroll: true });
-  }, []);
+  const returnFocus = useCallback(() => trigger.current?.focus({ preventScroll: true }), []);
 
   // The single path to the consumer: only while a user gesture is being handled (see `arm`), and
   // only for an enabled option. Anything else Radix reports (form reset, native select) is dropped.
