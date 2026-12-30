@@ -483,7 +483,7 @@ describe('ActionBar: focus', () => {
     it('a focus the same change puts elsewhere stays there', () => {
       const view = (changed: boolean) => (
         <>
-          {changed ? <input autoFocus aria-label="Name" /> : null}
+          {changed ? <input ref={(input) => input?.focus()} aria-label="Name" /> : null}
           <Bar actions={changed ? after : before} />
         </>
       );
