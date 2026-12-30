@@ -8,7 +8,7 @@ export interface UseReturnFocusOptions {
    * the user moves meanwhile, with a pointer, is kept: the return leaves it there.
    */
   exiting?: boolean;
-  /** Receives the focus when the opener is gone or disabled at close time. */
+  /** Receives the focus when the opener is gone, disabled or in an `inert` part of the page at close time. */
   fallbackRef?: RefObject<HTMLElement | null>;
   /**
    * Checked when the focus is about to be returned: when it answers `true` the focus is left where
@@ -56,8 +56,11 @@ function isOpenerCandidate(node: unknown): node is HTMLElement {
   return node instanceof HTMLElement && node !== document.body;
 }
 
+// Asked before the focus is given, not read from `document.activeElement` after `focus()`: an element that has the focus
+// and becomes `inert` or disabled in the commit that closes is still the active one in the frame of the return, and the
+// browser takes the focus from it right after. `:disabled` counts a disabled `fieldset` (not its first legend).
 function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
-  return !!el && el.isConnected && !el.matches(':disabled');
+  return !!el && el.isConnected && !el.matches(':disabled') && !el.closest('[inert]');
 }
 
 /**
@@ -75,17 +78,20 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   has unmounted. Closing and reopening within that frame cancels the return.
  *
  * Declared limits:
- * - If the remembered element was unmounted or is `disabled` at close time, the focus goes to
- *   `fallbackRef` (same checks); without a usable fallback, an element unmounted with a menu or with the selection
- *   bar of a List Report leaves it to the trigger of that menu, or to the table. Else nothing is focused and nothing
- *   throws: the focus is never moved to an arbitrary node.
+ * - If the remembered element was unmounted, is `disabled` or is in an `inert` part of the page (or `inert` itself: a bar
+ *   that is hidden) at close time, the focus goes to `fallbackRef` (same checks); without a usable fallback, an element
+ *   unmounted with a menu or with the selection bar of a List Report leaves it to the trigger of that menu, or to the
+ *   table. Else nothing is focused and nothing throws: the focus is never moved to an arbitrary node.
+ * - An element that is in the page but not rendered (`display: none`, `hidden`, `visibility: hidden`), or behind a native
+ *   modal `<dialog>`, passes those checks and does not take the focus: the fallback is not used
+ *   and nothing is focused.
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
  * - An element focused while a return is pending (from the close to the frame that returns the focus) is not
  *   recorded as the opener: it was focused by someone else (the deferred return of another overlay, such as a menu
  *   whose item opened this one), so the return still goes to the opener captured at opening, or to `fallbackRef`
- *   when that one is gone or disabled. With no opener captured, the fallback (else nothing) as above. Unless the
+ *   when that one cannot take it. With no opener captured, the fallback (else nothing) as above. Unless the
  *   user pressed a pointer or a key since the close: then the element the user focused is the opener, and the frame
  *   leaves the focus there (a click into a field right after the close is not undone).
  * - The content must be unmounted by the next frame after `open` becomes false; an exit animation

@@ -69,8 +69,8 @@ export interface DialogContentProps extends ModalContentBaseProps {
    */
   dismissible?: boolean;
   /**
-   * Receives the focus on close when the opener is gone or disabled (or there never was one). Needed
-   * for a chain where one dialog closes and another opens in the same handler ("Continue" ->
+   * Receives the focus on close when the opener is gone, disabled or in an `inert` part of the page (or there never was
+   * one). Needed for a chain where one dialog closes and another opens in the same handler ("Continue" ->
    * confirmation): the second one's opener is a button of the first, which unmounts, so without it
    * the focus is not returned anywhere when the second closes.
    */

@@ -451,6 +451,26 @@ test.describe('Object Page: decisions in the footer (#1201)', () => {
     await expect(title).toBeFocused();
   });
 
+  // Safari gives the focus to the nearest ancestor that takes it, the bar, and not to the pressed button: the bar is then
+  // the opener. It is `inert` once the decision is taken.
+  test('a press that focuses the bar: the focus comes back to it after "Cancel", and goes to the title once decided @engines', async ({ page }) => {
+    await ready(page);
+    const press = async () => {
+      await footer(page).focus();
+      await button(page, 'Approve').evaluate((el) => (el as HTMLButtonElement).click());
+      await expect(question(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    };
+    await press();
+    await question(page).getByRole('button', { name: 'Cancel' }).click();
+    await expect(question(page)).toHaveCount(0);
+    await expect(footer(page)).toBeFocused();
+    await press();
+    await question(page).getByRole('button', { name: 'Approve record' }).click();
+    await expect(header(page).getByRole('status')).toHaveText('Approved');
+    await expect(footer(page)).toHaveAttribute('inert', '');
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  });
+
   test('a second press where the decision was, while the question closes, asks nothing more @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await ready(page);
