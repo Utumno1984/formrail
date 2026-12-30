@@ -680,8 +680,8 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   actions before it. The visual order matches the DOM order, so the Tab order is predictable (maintainer decision,
   2026-11-28).
 - **Footer or header of a record page.** The footer (`ObjectPageFooter`) holds the actions that close the work on the
-  record: Approve and Reject, Save and Cancel, Submit. The header (`actions` of `ObjectPageHeader`) holds the way back,
-  Edit and the other actions on the record. One set at a time: while the record is being edited the footer holds Save
+  record: Approve and Reject, Save and Cancel, Submit. The way back is the arrow before the title (`back`
+  of `ObjectPageHeader`), never one of the actions; the header's `actions` hold Edit and the other actions on the record. One set at a time: while the record is being edited the footer holds Save
   and Cancel, and the decisions come back afterwards in the same room. At most one primary action across the header and
   the footer. A single light action, such as Edit, does not justify a fixed bar. On a page
   without decisions, when Edit opens another page there is no footer; when Edit changes the record in place, the footer

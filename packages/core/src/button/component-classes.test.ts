@@ -76,37 +76,73 @@ const expected: Record<string, string> = {
     'data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid ' +
     'not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
-    'not-print:data-object-page-condensed:items-stretch',
+    'not-print:data-object-page-condensed:items-stretch ' +
+    '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)]',
   'rop-op-header-identity':
-    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
-    'not-print:[&:is([data-object-page-condensed]_*):only-child]:col-span-full',
+    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
+    'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
+    'sm:[&:has(>*>.rop-op-header-lead)]:basis-88',
   'rop-op-header-row':
-    'max-sm:[&:is(:not(:only-child)>*)]:pt-1 max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
-    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky ' +
-    '[&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky ' +
-    'print:static! [&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 [&:is([data-object-page-pinned]>*>*)]:before:-top-4 ' +
+    'max-sm:pt-(--rop-object-page-header-lead,0px) max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
+    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
+    '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
+    '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
-    'not-print:[&:is([data-object-page-condensed]_*)>:first-child]:truncate',
+    'sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
+    'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8',
   'rop-op-header-title':
-    'max-sm:[&:is(h1)]:text-rop-title-md max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm',
+    'max-sm:[&:is(h1)]:text-rop-title-md ' +
+    'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:truncate ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none ' +
+    'not-print:[&:is([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:pointer-events-auto ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*,:has(>:not(svg,img,br,wbr)))]:indent-8 ' +
+    'max-sm:not-print:[&:is(.rop-op-header-lead>*):has(>:not(svg,img,br,wbr)):not([data-object-page-condensed]_*)]:ps-9 ' +
+    'max-sm:[&:is(.rop-op-header-lead>*):not([data-object-page-condensed]_*)_:is(a,button,input,select,textarea,summary,[tabindex])]:relative',
+  'rop-op-header-lead':
+    'relative box-content -m-1 flex min-w-0 p-1 not-print:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:items-center ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
+  'rop-op-header-back':
+    'pointer-events-auto absolute -start-9 max-sm:[&:not([data-object-page-condensed]_*)]:-start-1 top-0.5 m-0 ' +
+    'flex size-9 cursor-pointer items-center justify-center rounded-rop-md border-0 bg-transparent p-0 ' +
+    'text-rop-text no-underline active:bg-rop-surface-pressed after:absolute after:-inset-1 ' +
+    'max-sm:[&:not([data-object-page-condensed]_*)]:after:top-[calc(-0.25rem-var(--rop-object-page-header-lead,0px))] ' +
+    'max-sm:[&:not([data-object-page-condensed]_*)]:after:bottom-[calc(-0.25rem+var(--rop-object-page-header-lead,0px))] max-sm:top-0 ' +
+    '[&:has(+h2)]:top-0 [&:has(+:is(h3,h4))]:-top-0.5 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:inset-y-0 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:my-auto [&>svg]:size-5 ' +
+    '[&:is([dir=rtl]_*):not([dir=rtl]_[dir=ltr]_*)>svg]:[transform:scaleX(-1)] print:hidden ' +
+    'motion-safe:[transition-property:background-color] ' +
+    'motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
+    'motion-safe:ease-[var(--motion-rop-feedback-easing)]',
+  'rop-op-header-top':
+    'absolute -inset-y-2 -start-1 end-0 -z-rop-sticky m-0 cursor-pointer rounded-rop-sm border-0 ' +
+    'bg-transparent p-0 [.rop-op-header-lead~&]:start-7 ' +
+    'not-print:[&:is([data-object-page-condensed]_*,:focus)]:block!',
   'rop-op-header-status':
     "not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only " +
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate',
+    'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':
-    "max-sm:max-w-full max-sm:[&:not(:has(*))]:-me-80! max-sm:before:block max-sm:before:w-48 max-sm:before:max-w-full max-sm:before:content-[''] " +
-    'max-sm:[&:not(:has(*))]:before:w-128 ' +
+    'max-sm:max-w-full max-sm:[&:not(:has(*))]:-me-80! max-sm:before:block max-sm:before:w-48 ' +
+    "max-sm:before:max-w-full max-sm:before:content-[''] max-sm:[&:not(:has(*))]:before:w-128 " +
     'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:top-0',
+    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 ' +
+    'sm:not-print:[&:is(:has(>.rop-op-header-lead)+*)]:ms-8!',
   'rop-op-header-actions':
-    'flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
+    'empty:hidden flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
     'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +
     'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky ' +
     '[&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
@@ -119,7 +155,9 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0',
+    'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)>*]:min-w-min ' +
+    'not-print:[&:is([data-object-page-condensed]_*)>*]:[overflow-wrap:break-word]',
   'rop-op-footer-actions':
     'box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 ' +
     'max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0 ' +

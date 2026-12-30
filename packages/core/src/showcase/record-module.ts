@@ -100,7 +100,7 @@ export interface RecordModuleForm<T extends { id: string }, V extends object> {
    */
   Sections: ComponentType<RecordSectionsProps<T, V>>;
   /**
-   * #523: more header actions of the module's own, after the shell's ("Back to list", "Delete") and before those of
+   * #523: more header actions of the module's own, after the shell's ("Delete") and before those of
    * an add-on. Rendered on the page of an existing record only. Absent: none.
    */
   HeaderActions?: ComponentType<RecordHeaderActionsProps<T, V>>;

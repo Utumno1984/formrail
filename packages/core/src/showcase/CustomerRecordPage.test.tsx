@@ -45,7 +45,7 @@ describe('CustomerRecordPage (#523)', () => {
     const customer = stored(store, ACTIVE);
     const title = await screen.findByRole('heading', { level: 1 });
     expect(title).toHaveTextContent(customer.code);
-    const header = title.parentElement!.parentElement!;
+    const header = title.closest<HTMLElement>('.rop-op-header')!;
     expect(header).toHaveTextContent(`${customer.name} · Italy`);
     expect(header).toHaveTextContent('Active');
     // The header shows the SAVED name: typing changes nothing there until Save.
@@ -234,7 +234,7 @@ describe('Save (#523)', () => {
     expect(after.website).toBe(before.website);
     expect(onSaved).toHaveBeenCalledWith(after);
     // The header shows what was saved; the form is clean against it (the credit limit text is the server's).
-    expect(screen.getByRole('heading', { level: 1 }).parentElement!.parentElement!).toHaveTextContent('Renamed Coatings S.r.l. · Germany');
+    expect(screen.getByRole('heading', { level: 1 }).closest('.rop-op-header')!).toHaveTextContent('Renamed Coatings S.r.l. · Germany');
     expect(textbox('Credit limit (GBP)')).toHaveValue('1234.50');
   }, 60_000);
 

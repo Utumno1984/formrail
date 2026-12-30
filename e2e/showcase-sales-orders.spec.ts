@@ -376,7 +376,7 @@ test.describe('Showcase/Record editing: the order page', () => {
     await expect(price).toHaveValue(/^\d+$/);
     await expect(page.locator('[data-line-total]').first()).toHaveText(/^¥[\d,]+$/);
     await expect(total(page)).toHaveText(/^¥[\d,]+$/);
-    await expect(page.getByRole('heading', { level: 1 }).locator('xpath=../..')).toContainText('¥');
+    await expect(page.locator('.rop-op-header-identity')).toContainText('¥');
     await price.fill('99.5');
     await bar(page).getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText(/no decimals/)).toBeVisible();

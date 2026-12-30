@@ -440,7 +440,7 @@ for (const [width, height] of [[1280, 300], [768, 500], [375, 600]] as const) {
         await scroller.evaluate((el) => void (el.scrollTop = 1_000_000));
         await expect(header).toHaveAttribute('data-object-page-condensed', '');
       }
-      const read = await againstBefore(header, 'h1 + * [class*="outline-rop-"]');
+      const read = await againstBefore(header, '.rop-op-header-status [class*="outline-rop-"]');
       // The condensed row of a phone leaves the status to assistive technology: there is no contour to see.
       const shown = !(form === 'condensed' && width === 375);
       expect(read, form).toMatchObject({ height: 20, old: 18, whole: shown });

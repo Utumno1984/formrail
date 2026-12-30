@@ -1,4 +1,4 @@
-import { FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_DEEP, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
+import { FOCUS_RING_CONTENT, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RING_INSET_DEEP, FOCUS_RING_INSET_OVER_CHILD } from '../internal/focus-ring';
 // Class names of the Object Page layout, kept apart from its logic. Full literals on purpose, and no
 // bare utility name in a comment (the CSS build scans the sources, comments included).
 
@@ -146,6 +146,12 @@ export const headerTitleRowClass = 'rop-op-header-row flex min-w-0 flex-wrap ite
 // A very long title wraps (it is the identity of the object); only the condensed row cuts it, for the eye.
 // On a phone a level 1 title is 20px instead of 24px, and any title 16px in the condensed row: two fixed sizes.
 export const headerTitleClass = 'rop-op-header-title min-w-0 [overflow-wrap:anywhere]';
+// With a way back: the arrow and the title are one part of the title row, still its first child, so the page measures the
+// title as it does without the arrow.
+export const headerLeadClass = 'rop-op-header-lead';
+// Under the pointer it is as a ghost button.
+export const headerBackClass = /* @__PURE__ */ (() => 'rop-op-header-back rop-btn-ghost ' + FOCUS_RING_CONTENT)();
+export const headerTopClass = /* @__PURE__ */ (() => 'rop-op-header-top ' + FOCUS_RING_INSET)();
 export const headerStatusClass = 'rop-op-header-status';
 // The title takes the focus when the footer hides with the focus inside it (programmatic, so the
 // focus indicator shows only after a keyboard gesture). 4px of room around it for the line, cancelled by the negative

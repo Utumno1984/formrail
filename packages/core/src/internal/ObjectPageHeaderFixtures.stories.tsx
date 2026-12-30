@@ -137,10 +137,19 @@ interface PhoneArgs {
   subtitle: string;
   /** The `className` of the header. */
   className: string;
-  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'three' | 'four' | 'divided' | 'image' | 'many';
+  actions: 'none' | 'icon' | 'one' | 'edit' | 'approve' | 'two' | 'three' | 'four' | 'divided' | 'image' | 'many' | 'nothing' | 'silent' | 'hollow' | 'hidden' | 'gone';
   status: boolean;
   /** Why the icon-only action is unavailable; empty when it is available. */
   reason: string;
+  /** The name of the way back; empty: none. */
+  back: string;
+  /** Where it leads; empty: a button. */
+  href: string;
+  /** A link at the end of the title. */
+  link: boolean;
+  /** Empty: the direction of the document. */
+  dir: '' | 'rtl';
+  onNavigate: () => void;
 }
 
 const more = (reason: string) => (
@@ -152,6 +161,7 @@ const more = (reason: string) => (
     </svg>
   </Button>
 );
+const Nothing = () => null;
 const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> => ({
   none: undefined,
   icon: more(reason),
@@ -202,17 +212,32 @@ const phoneActions = (reason: string): Record<PhoneArgs['actions'], ReactNode> =
       {more(reason)}
     </>
   ),
+  nothing: <Nothing />,
+  // Nothing to see: a status for assistive technology alone, an empty element, an action hidden in the two ways.
+  silent: <span role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Saved</span>,
+  hollow: <span />,
+  hidden: <button hidden>Edit</button>,
+  gone: <Button style={{ display: 'none' }}>Edit</Button>,
 });
 
 /** The size of the title and the place of the actions: the test chooses the level, the title and the actions. */
 export const Phone: StoryObj<PhoneArgs> = {
-  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '' },
-  render: ({ headingLevel, title, subtitle, className, actions, status, reason }) => (
-    <div style={{ height: '100dvh' }}>
+  args: { headingLevel: 1, title: 'SO-2026-14207', subtitle: 'Riverside warehouse', className: '', actions: 'one', status: false, reason: '', back: '', href: '', link: false, dir: '', onNavigate: fn() },
+  render: ({ headingLevel, title, subtitle, className, actions, status, reason, back, href, link, dir, onNavigate }) => (
+    <div dir={dir || undefined} style={{ height: '100dvh' }}>
       <ObjectPage headingLevel={headingLevel}>
         <ObjectPageHeader
           className={className}
-          title={title}
+          back={back ? { label: back, href, onNavigate } : undefined}
+          title={
+            link ? (
+              <>
+                {title} <a href="#details">Details</a>
+              </>
+            ) : (
+              title
+            )
+          }
           subtitle={subtitle}
           status={status ? 'Waiting for approval' : undefined}
           actions={phoneActions(reason)[actions]}

@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { Button } from '../button/Button';
 import { DescriptionList, DescriptionListItem } from '../description-list/DescriptionList';
 import { RECORD_CATEGORY_LABEL, RECORD_STATUS_LABEL, RECORD_STATUS_TONE, formatDate, formatMoney, makeRecords, type DemoRecord } from '../internal/demo-data';
 import { pickFilter } from '../internal/story-filter';
@@ -1009,11 +1008,7 @@ function RecordDetails({ record, onBack }: { record: DemoRecord; onBack: () => v
           title={`Record ${record.code}`}
           subtitle={record.name}
           status={<StatusBadge tone={RECORD_STATUS_TONE[record.status]}>{RECORD_STATUS_LABEL[record.status]}</StatusBadge>}
-          actions={
-            <Button variant="secondary" onClick={onBack}>
-              Back to list
-            </Button>
-          }
+          back={{ label: 'Back to list', onNavigate: onBack }}
         />
         <ObjectPageSection id="general" title="General">
           <DescriptionList>
