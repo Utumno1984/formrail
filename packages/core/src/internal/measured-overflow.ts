@@ -217,7 +217,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       const unseen = spare > 0 && all.room <= 0;
       const inMenu = unseen ? first : all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
       refocus.current = keepFocus(container, menuRef.current, inMenu, main, fixed);
-      full.current = unseen ? null : { key, measure: all, inMenu };
+      full.current = { key, measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });
     } else {
@@ -232,15 +232,15 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
   const update = useCallback(() => {
     const container = containerRef.current;
     const before = settled.current;
-    if (!before || !container) return;
+    const last = full.current;
+    if (!before || !last || !container) return;
     const now = measure(container, given.current);
     const { slack: spare, rules: current } = input.current;
     if (spare > 0 && now.room <= 0) return;
     settled.current = now;
     // The same widths in the same room, or in a room that calls for the same split: nothing to render. Compared
     // with what the page measured after the split, so a container whose width follows the split ends here too.
-    const last = full.current;
-    if (last && sameList(now.widths, before.widths) && Math.abs(now.more - before.more) <= TOLERANCE) {
+    if (sameList(now.widths, before.widths) && Math.abs(now.more - before.more) <= TOLERANCE) {
       if (now.room === before.room) return;
       if (sameList(splitWithSlack({ ...last.measure, room: now.room }, current, spare, last.inMenu), last.inMenu)) return;
     }

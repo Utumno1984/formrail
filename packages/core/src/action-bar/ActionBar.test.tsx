@@ -434,6 +434,16 @@ describe('ActionBar: focus', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('with no room, the primary is in the menu too; focused there, it keeps the focus back on the line', async () => {
+    page.resizeTo(0);
+    render(<Bar actions={[action('pppp', { emphasis: 'primary' }), ...three()]} />);
+    expect(onLine()).toEqual(['More']);
+    act(() => more().focus());
+    await userEvent.keyboard('{Enter}{End}');
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+  });
+
   // On a phone the menu is a panel, whose focus trap takes back a focus that moves out of it while it is there.
   describe.each([['menu', true], ['panel', false]])('the menu goes away while it is open (%s)', (_, wide) => {
     beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} })));
@@ -680,11 +690,7 @@ describe('ActionBar: focus', () => {
 // What the header of a page asks for (`ActionBarInternalProps`): the bar is as wide as its content, its room is another element's.
 describe('ActionBar: with a room of its own and a pinned action', () => {
   const roomOf = (bar: HTMLElement) => bar.parentElement!.querySelector('[data-room]');
-  const dots = (
-    <svg>
-      <text>dots</text>
-    </svg>
-  );
+  const dots = <svg><text>dots</text></svg>;
   const Header = (props: Partial<ActionBarProps & ActionBarInternalProps>) => (
     <div>
       <Bar moreIcon={dots} {...{ pinned: true, roomOf, slack: 8, moreName: (count: number) => `More, ${count}` }} {...props} />
@@ -710,6 +716,28 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     expect(onLine()).toEqual(['dots', 'aaaa']);
     page.resizeTo(128);
     expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+  });
+
+  it('an action whose room is still there stays when another one leaves, and a resize that changes nothing renders nothing', () => {
+    const onRender = vi.fn();
+    page.resizeTo(168);
+    render(
+      <Profiler id="bar" onRender={onRender}>
+        <Header actions={[action('aaaa'), action('bbbb'), action('cccc', { label: 'cccccccc' })]} />
+      </Profiler>,
+    );
+    page.resizeTo(125);
+    expect(onLine()).toEqual(['bbbb', 'dots', 'aaaa']);
+    onRender.mockClear();
+    page.resizeTo(167);
+    expect(onRender).not.toHaveBeenCalled();
+  });
+
+  it('other actions are split as on a new page: with the room to spare', () => {
+    page.resizeTo(123);
+    const { rerender } = render(<Header actions={three().slice(0, 2)} />);
+    rerender(<Header />);
+    expect(onLine()).toEqual(['dots', 'aaaa']);
   });
 
   it('with no such element, the room is the one of the bar', () => {
@@ -743,17 +771,15 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     expect(onLine()).toEqual(['aaaa']);
   });
 
-  it('two actions: both when they fit, else one and a menu of one', () => {
+  it('two actions: both when they fit, else one and a menu of one; all destructive: the menu alone', () => {
     page.resizeTo(88);
-    render(<Header actions={[action('aaaa'), action('bbbb')]} />);
+    const { rerender } = render(<Header actions={[action('aaaa'), action('bbbb')]} />);
     expect(onLine()).toEqual(['bbbb', 'aaaa']);
     page.resizeTo(79);
     expect(onLine()).toEqual(['dots', 'aaaa']);
     expect(trigger()).toHaveAccessibleName('More, 1');
-  });
-
-  it('two or more actions, all destructive: the menu alone', () => {
-    render(<Header actions={[danger('dddd'), danger('eeee', { priority: 1 })]} />);
+    page.resizeTo(1000);
+    rerender(<Header actions={[danger('dddd'), danger('eeee', { priority: 1 })]} />);
     expect(onLine()).toEqual(['dots']);
     expect(trigger()).toHaveAccessibleName('More, 2');
   });
@@ -762,9 +788,9 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     page.resizeTo(1);
     const { rerender } = render(<Header presentation={() => 'sheet'} />);
     expect(trigger()).toHaveAccessibleName('More, 2');
-    rerender(<Header presentation={() => 'sheet'} actions={[...three(), action('dddd')]} />);
-    expect(trigger()).toHaveAccessibleName('More, 3');
     await userEvent.click(trigger());
+    rerender(<Header presentation={() => 'sheet'} actions={[...three(), action('dddd')]} />);
+    expect(document.querySelector('[data-rop-overflow-more]')).toHaveAttribute('aria-label', 'More, 3');
     expect(screen.getByRole('menu')).toHaveAccessibleName('More');
   });
 
@@ -830,14 +856,15 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     ['the menu goes: to another action', 1000, () => document.activeElement === screen.getByRole('button', { name: 'cccc' })],
   ])('a focused menu item that becomes the pinned action does not take the focus to the line; %s', async (_, room, kept) => {
     page.resizeTo(1);
-    const { rerender } = render(<Header />);
+    const actions = [action('aaaa', { priority: 2 }), action('xxxx', { disabled: true }), action('bbbb', { priority: 1 }), action('cccc')];
+    const { rerender } = render(<Header actions={actions} />);
     act(() => trigger().focus());
     await userEvent.keyboard('{Enter}');
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     page.layout.room = room;
-    rerender(<Header actions={three().slice(1)} />);
+    rerender(<Header actions={actions.slice(1)} />);
     await settled();
-    expect(onLine()).toEqual([room === 1 ? 'dots' : 'cccc', 'bbbb']);
+    expect(onLine()).toEqual([...(room === 1 ? ['dots'] : ['xxxx', 'cccc']), 'bbbb']);
     expect(kept()).toBe(true);
   });
 
