@@ -51,6 +51,8 @@ describe('splitWithSlack', () => {
     expect([split(327), split(328)]).toEqual([[2], []]);
     expect(split(277, [1, 2])).toEqual([1, 2]);
     expect(split(278, [1, 2])).toEqual([2]);
+    // Nor when it is hardly wider than the trigger: 272 with it, 270 without.
+    expect(splitWithSlack(line(275, { widths: [100, 100, 52] }), { order }, 8, [2])).toEqual([2]);
   });
 
   it('an item on the line stays there down to the last pixel', () => {

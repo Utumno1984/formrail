@@ -705,7 +705,9 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
   });
 
   it('the room is the one of the given element, and an action comes back with 8px to spare', () => {
+    const observe = vi.spyOn(ResizeObserver.prototype, 'observe');
     render(<Header />);
+    expect(observe).toHaveBeenCalledWith(document.querySelector('[data-room]'));
     expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
     page.resizeTo(120);
     expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
@@ -850,11 +852,11 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
 
   // The pinned action is gone, and the focused one of the menu takes its place.
   it.each([
-    ['the menu stays: to another item of it', 1, () => document.activeElement === screen.getByRole('menuitem', { name: 'cccc' })],
+    ['the menu stays: to an item that stays too', 128, () => document.activeElement === screen.getByRole('menuitem', { name: 'cccc' })],
     ['the menu goes: to another action', 1000, () => document.activeElement === screen.getByRole('button', { name: 'cccc' })],
   ])('a focused menu item that becomes the pinned action does not take the focus to the line; %s', async (_, room, kept) => {
     page.resizeTo(1);
-    const actions = [action('aaaa', { priority: 2 }), action('xxxx', { disabled: true }), action('bbbb', { priority: 1 }), action('cccc')];
+    const actions = [action('aaaa', { priority: 2 }), action('xxxx', { disabled: true }), action('bbbb', { priority: 1 }), action('dddd', { priority: 0.5 }), action('cccc')];
     const { rerender } = render(<Header actions={actions} />);
     act(() => trigger().focus());
     await userEvent.keyboard('{Enter}');
@@ -862,7 +864,7 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     page.layout.room = room;
     rerender(<Header actions={actions.slice(1)} />);
     await settled();
-    expect(onLine()).toEqual([...(room === 1 ? ['dots'] : ['xxxx', 'cccc']), 'bbbb']);
+    expect(onLine()).toEqual(room === 128 ? ['dddd', 'dots', 'bbbb'] : ['xxxx', 'dddd', 'cccc', 'bbbb']);
     expect(kept()).toBe(true);
   });
 

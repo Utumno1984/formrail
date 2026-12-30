@@ -213,9 +213,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
         all = measure(container, given.current);
       }
       const before = full.current?.key === key ? full.current.inMenu : undefined;
-      // Not on the page: with `slack` a split made for no room would outlast it. Measured when there is some.
-      const unseen = spare > 0 && all.room <= 0;
-      const inMenu = unseen ? first : all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
+      const inMenu = all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
       refocus.current = keepFocus(container, menuRef.current, inMenu, main, fixed);
       full.current = { key, measure: all, inMenu };
       settled.current = null;
@@ -236,6 +234,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     if (!before || !last || !container) return;
     const now = measure(container, given.current);
     const { slack: spare, rules: current } = input.current;
+    // Off the page: with `slack` a split made for no room would outlast it.
     if (spare > 0 && now.room <= 0) return;
     settled.current = now;
     // The same widths in the same room, or in a room that calls for the same split: nothing to render. Compared
