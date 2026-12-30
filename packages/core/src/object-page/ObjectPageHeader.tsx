@@ -47,8 +47,9 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
   /**
    * The way back to where the page was opened from (a list): an arrow before the title, at every width, always in view
    * while the header is pinned. It takes no room among the `actions`. Below 640px a long title of text, with or without
-   * icons, wraps under it; one with any other element in it (a link, a block) stays beside it on every line, and may take one
-   * line more. Give it from the first render: when it comes or goes the title is mounted again.
+   * icons in the line of the text, wraps under it; a title with any other element in it (a link, a block) stays beside it on
+   * every line, and may take one line more. An `svg` or an `img` that a reset turns into a block is drawn over the arrow: set
+   * it back in the line. Give it from the first render: when it comes or goes the title is mounted again.
    */
   back?: ObjectPageHeaderBack | undefined;
   /**
