@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -26,6 +27,7 @@ import {
 import { textOf } from '../internal/react-nodes';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
+import { composeRefs } from '../utils/compose-refs';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { itemFocusProps } from '../internal/item-focus';
 import { findTypeaheadMatch } from './typeahead';
@@ -102,10 +104,23 @@ const TYPEAHEAD_RESET_MS = 1000;
 
 // Rendered after the items, inside the list: its effect runs after theirs (siblings in order, in the
 // same commit), i.e. once Radix's collection has every item and its own typeahead can find them.
-function ItemsRegistered({ flag }: { flag: { current: boolean } }): null {
+// `onOpenListRemoved` runs when the open list has left the page (Radix renders it again, detached, while
+// closed): as a cleanup, in the same task as the removal when a key closes it, and after the cleanups of the
+// Radix layers around it (the focus trap, the `aria-hidden` on the trigger).
+function ItemsRegistered({
+  flag,
+  open,
+  onOpenListRemoved,
+}: {
+  flag: { current: boolean };
+  open: boolean;
+  onOpenListRemoved: () => void;
+}): null {
+  const mountedOpen = useRef(open).current;
   useEffect(() => {
     flag.current = true;
-  }, [flag]);
+    return mountedOpen ? onOpenListRemoved : undefined;
+  }, [flag, mountedOpen, onOpenListRemoved]);
   return null;
 }
 
@@ -225,6 +240,17 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // `forced`/`locked`: the list never opens, whatever asks (the trigger keeps the focus).
   const shown = blocked ? false : open;
 
+  // The focus goes back to the trigger in the task that removes the list. Radix gives it back in a timer:
+  // until then it is on `body`, and a key pressed there is lost (#1212: Escape, then ArrowDown at once).
+  const trigger = useRef<HTMLButtonElement>(null);
+  const triggerRef = useMemo(() => composeRefs(ref, trigger), [ref]);
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
+  const returnFocus = useCallback(() => {
+    // Still shown: the whole Select is going away, not its list.
+    if (!shownRef.current) trigger.current?.focus({ preventScroll: true });
+  }, []);
+
   // The single path to the consumer: only while a user gesture is being handled (see `arm`), and
   // only for an enabled option. Anything else Radix reports (form reset, native select) is dropped.
   const handleValueChange = (next: string) => {
@@ -283,7 +309,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
     >
       <RadixSelect.Trigger
         {...rest}
-        ref={ref}
+        ref={triggerRef}
         id={fieldProps.id}
         aria-describedby={fieldProps['aria-describedby']}
         aria-labelledby={fieldProps['aria-labelledby']}
@@ -342,6 +368,16 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
               gestureProps.onKeyDownCapture();
               itemFocusProps.onKeyDownCapture(event);
             }}
+            // Enter on an option closes the list and the trigger has the focus before the key is over: its
+            // default action would be a click on the trigger, which opens the list again.
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+            // Radix's own return, later: only for a focus lost since (a press outside the list takes it from
+            // the trigger). Else the user is already elsewhere: in the list opened again, or on the next field.
+            onCloseAutoFocus={(event) => {
+              if (document.activeElement !== document.body) event.preventDefault();
+            }}
             position="popper"
             sideOffset={4}
             collisionPadding={8}
@@ -376,7 +412,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
                   </RadixSelect.Item>
                 ) : null,
               )}
-              <ItemsRegistered flag={itemsRegistered} />
+              <ItemsRegistered flag={itemsRegistered} open={shown} onOpenListRemoved={returnFocus} />
             </RadixSelect.Viewport>
           </RadixSelect.Content>
         </RadixSelect.Portal>
