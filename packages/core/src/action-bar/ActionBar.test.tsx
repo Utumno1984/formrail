@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
 import { resetDesignWarnings } from '../internal/design-warn';
 import { LEAST_ROOM } from '../internal/measured-overflow';
-import { ActionBar, type ActionBarAction, type ActionBarProps } from './ActionBar';
+import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from './ActionBar';
 
 const action = (id: string, rest: Partial<ActionBarAction> = {}): ActionBarAction => ({ id, label: id, onSelect: () => {}, ...rest });
 // 10px per letter, no gap: aaaa 40, bbbb 40, cccc 40, More 40.
@@ -674,5 +674,176 @@ describe('ActionBar: focus', () => {
     page.resizeTo(10);
     page.resizeTo(1000);
     expect(other).toHaveFocus();
+  });
+});
+
+// What the header of a page asks for (`ActionBarInternalProps`): the bar is as wide as its content, its room is another element's.
+describe('ActionBar: with a room of its own and a pinned action', () => {
+  const roomOf = (bar: HTMLElement) => bar.parentElement!.querySelector('[data-room]');
+  const dots = (
+    <svg>
+      <text>dots</text>
+    </svg>
+  );
+  const Header = (props: Partial<ActionBarProps & ActionBarInternalProps>) => (
+    <div>
+      <Bar moreIcon={dots} {...{ pinned: true, roomOf, slack: 8, moreName: (count: number) => `More, ${count}` }} {...props} />
+      <i data-room="" />
+    </div>
+  );
+  const danger = (id: string, rest: Partial<ActionBarAction> = {}) => action(id, { tone: 'danger', ...rest });
+  const trigger = () => screen.getByRole('button', { name: /^More, / });
+  const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    page = stubLineLayout('[data-room]', 1000);
+  });
+
+  it('the room is the one of the given element, and an action comes back with 8px to spare', () => {
+    render(<Header />);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+    page.resizeTo(120);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+    page.resizeTo(119);
+    expect(onLine()).toEqual(['dots', 'aaaa']);
+    page.resizeTo(127);
+    expect(onLine()).toEqual(['dots', 'aaaa']);
+    page.resizeTo(128);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+  });
+
+  it('with no such element, the room is the one of the bar', () => {
+    vi.restoreAllMocks();
+    page = stubLineLayout('[role="toolbar"]', 100);
+    render(<Bar {...{ roomOf: () => null, slack: 8 }} />);
+    expect(onLine()).toEqual(['aaaa', 'More']);
+    page.resizeTo(128);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+  });
+
+  it.each([
+    ['the primary', [action('aaaa'), action('pppp', { emphasis: 'primary', priority: -9 }), action('cccc', { priority: 9 })], 'pppp'],
+    ['a primary said to be in the menu', [action('aaaa'), action('pppp', { emphasis: 'primary', overflow: 'always' })], 'pppp'],
+    ['with none, the highest priority', [action('aaaa'), action('bbbb', { priority: 2 }), danger('dddd', { priority: 9 })], 'bbbb'],
+    ['of equal ones, the first', [danger('dddd'), action('aaaa'), action('bbbb')], 'aaaa'],
+    ['never one that asks to be in the menu', [action('aaaa', { overflow: 'always', priority: 9 }), action('bbbb')], 'bbbb'],
+  ])('one action never goes into the menu, whatever the room: %s', async (_, actions, pinned) => {
+    page.resizeTo(1);
+    render(<Header actions={actions} />);
+    expect(onLine()).toEqual(['dots', pinned]);
+    await userEvent.click(trigger());
+    expect(inMenu()).not.toContain(pinned);
+  });
+
+  it('a single action never goes into the menu, a destructive one or one that asks for it included', () => {
+    page.resizeTo(1);
+    const { rerender } = render(<Header actions={[danger('dddd')]} />);
+    expect(onLine()).toEqual(['dddd']);
+    rerender(<Header actions={[action('aaaa', { overflow: 'always' })]} />);
+    expect(onLine()).toEqual(['aaaa']);
+  });
+
+  it('two actions: both when they fit, else one and a menu of one', () => {
+    page.resizeTo(88);
+    render(<Header actions={[action('aaaa'), action('bbbb')]} />);
+    expect(onLine()).toEqual(['bbbb', 'aaaa']);
+    page.resizeTo(79);
+    expect(onLine()).toEqual(['dots', 'aaaa']);
+    expect(trigger()).toHaveAccessibleName('More, 1');
+  });
+
+  it('two or more actions, all destructive: the menu alone', () => {
+    render(<Header actions={[danger('dddd'), danger('eeee', { priority: 1 })]} />);
+    expect(onLine()).toEqual(['dots']);
+    expect(trigger()).toHaveAccessibleName('More, 2');
+  });
+
+  it('the name follows the number of actions in the menu; the title of the panel does not have it', async () => {
+    page.resizeTo(1);
+    const { rerender } = render(<Header presentation={() => 'sheet'} />);
+    expect(trigger()).toHaveAccessibleName('More, 2');
+    rerender(<Header presentation={() => 'sheet'} actions={[...three(), action('dddd')]} />);
+    expect(trigger()).toHaveAccessibleName('More, 3');
+    await userEvent.click(trigger());
+    expect(screen.getByRole('menu')).toHaveAccessibleName('More');
+  });
+
+  it('what the menu opens as is asked at each opening, and kept while it is open; the rows of a panel are tall', async () => {
+    page.resizeTo(1);
+    const view = (form: 'menu' | 'sheet') => <Header presentation={() => form} />;
+    const panel = () => screen.getByRole('menu').getAttribute('data-presentation') === 'sheet';
+    const tall = () => screen.getAllByRole('menuitem', { name: /bbbb|cccc/ }).map((item) => item.classList.contains('min-h-8') && item.classList.contains('box-content'));
+    const { rerender } = render(view('sheet'));
+    act(() => trigger().focus());
+    await userEvent.keyboard('{Enter}{ArrowDown}');
+    const item = screen.getByRole('menuitem', { name: 'cccc' });
+    expect(panel()).toBe(true);
+    expect(tall()).toEqual([true, true]);
+    rerender(view('menu'));
+    page.notify();
+    expect(panel()).toBe(true);
+    expect(screen.getByRole('menuitem', { name: 'cccc' })).toBe(item);
+    expect(item).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(trigger()).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(panel()).toBe(false);
+    expect(tall()).toEqual([false, false]);
+  });
+
+  it('100 renders with equal data measure nothing', () => {
+    const { rerender } = render(<Header />);
+    const measured = vi.mocked(Element.prototype.getBoundingClientRect);
+    measured.mockClear();
+    for (let i = 0; i < 100; i += 1) rerender(<Header actions={three()} />);
+    expect(measured).not.toHaveBeenCalled();
+  });
+
+  it('no room (a page that is hidden): the split is kept, and made when there is some', () => {
+    page.resizeTo(0);
+    const { rerender } = render(<Header />);
+    expect(onLine()).toEqual(['dots', 'aaaa']);
+    page.resizeTo(128);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+    page.resizeTo(0);
+    page.resizeTo(121);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'aaaa']);
+    page.resizeTo(0);
+    rerender(<Header actions={[...three(), action('dddd')]} />);
+    page.resizeTo(1000);
+    expect(onLine()).toEqual(['bbbb', 'cccc', 'dddd', 'aaaa']);
+  });
+
+  it('the focus of an action that goes into the menu goes to its button; back on the line, to the last one but the pinned', () => {
+    render(<Header />);
+    act(() => screen.getByRole('button', { name: 'cccc' }).focus());
+    page.resizeTo(1);
+    expect(trigger()).toHaveFocus();
+    page.resizeTo(1000);
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
+  });
+
+  // The pinned action is gone, and the focused one of the menu takes its place.
+  it.each([
+    ['the menu stays: to another item of it', 1, () => document.activeElement === screen.getByRole('menuitem', { name: 'cccc' })],
+    ['the menu goes: to another action', 1000, () => document.activeElement === screen.getByRole('button', { name: 'cccc' })],
+  ])('a focused menu item that becomes the pinned action does not take the focus to the line; %s', async (_, room, kept) => {
+    page.resizeTo(1);
+    const { rerender } = render(<Header />);
+    act(() => trigger().focus());
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    page.layout.room = room;
+    rerender(<Header actions={three().slice(1)} />);
+    await settled();
+    expect(onLine()).toEqual([room === 1 ? 'dots' : 'cccc', 'bbbb']);
+    expect(kept()).toBe(true);
+  });
+
+  it('on a server: the pinned action and the button of the menu', () => {
+    const box = document.createElement('div');
+    box.innerHTML = renderToString(<Header />);
+    expect([...box.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['More, 2', 'aaaa']);
   });
 });

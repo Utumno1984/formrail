@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leastRoom, splitToFit } from './measured-overflow';
+import { leastRoom, splitToFit, splitWithSlack } from './measured-overflow';
 
 const line = (room: number, rest: Partial<Parameters<typeof splitToFit>[0]> = {}) => ({ widths: [100, 100, 100], more: 50, gap: 10, room, ...rest });
 const order = [[2], [1], [0]];
@@ -38,6 +38,43 @@ describe('splitToFit', () => {
     expect(splitToFit(line(1000), { order, max: 3 })).toEqual([]);
     // More than that never go: as few as the rules allow.
     expect(splitToFit(line(1000), { order: [[2]], max: 1 })).toEqual([2]);
+  });
+});
+
+describe('splitWithSlack', () => {
+  // 320 for the three items, 270 for two and the trigger, 160 for one and the trigger.
+  const split = (room: number, before?: readonly number[]) => splitWithSlack(line(room), { order }, 8, before);
+
+  it('an item comes back with 8px to spare, not with 7', () => {
+    expect(split(327, [2])).toEqual([2]);
+    expect(split(328, [2])).toEqual([]);
+    expect(split(277, [1, 2])).toEqual([1, 2]);
+    expect(split(278, [1, 2])).toEqual([2]);
+  });
+
+  it('an item on the line stays there down to the last pixel', () => {
+    expect(split(320, [])).toEqual([]);
+    expect(split(319, [])).toEqual([2]);
+    expect(split(270, [])).toEqual([2]);
+    expect(split(269, [])).toEqual([1, 2]);
+  });
+
+  it('with no split before, the room to spare is asked for', () => {
+    expect(split(327)).toEqual([2]);
+    expect(split(328)).toEqual([]);
+  });
+
+  it('at every width, a room that shrinks and comes back by less than 8px settles after one change', () => {
+    for (let room = 150; room <= 340; room += 1) {
+      const narrow = split(room - 7, split(room));
+      expect(split(room - 7, split(room, narrow))).toEqual(narrow);
+    }
+  });
+
+  it('with no slack, the split that fits, whatever was before', () => {
+    for (const before of [undefined, [], [2], [1, 2], [0, 1, 2]]) {
+      for (const room of [50, 160, 269, 270, 319, 320]) expect(splitWithSlack(line(room), { order }, 0, before)).toEqual(splitToFit(line(room), { order }));
+    }
   });
 });
 
