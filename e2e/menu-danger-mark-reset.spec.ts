@@ -42,12 +42,16 @@ const measure = (item: Locator) =>
     };
   });
 
-/** Measures the item as the library ships it, then with the reset, and checks that nothing moved. */
-async function expectSameWithReset(page: Page, item: Locator) {
+/**
+ * Measures the item as the library ships it, then with the reset, and checks that nothing moved. `ownHeight: false`
+ * leaves the height of the item out: under a finger the rows of the bottom panel are `min-h-9` plus their padding,
+ * and the reset takes the padding inside that minimum (48px becomes 36px), whatever is at the end of the row.
+ */
+async function expectSameWithReset(page: Page, item: Locator, { ownHeight = true } = {}) {
   const plain = await measure(item);
   await page.addStyleTag({ content: RESET });
   const reset = await measure(item);
-  expect(reset).toEqual(plain);
+  expect(reset).toEqual(ownHeight ? plain : { ...plain, itemHeight: reset.itemHeight });
   expect(reset).toMatchObject({ width: 16, height: 16, fromEnd: 12 });
   expect(reset.fromText).toBeGreaterThanOrEqual(12);
   return reset;
@@ -78,7 +82,7 @@ async function open(page: Page, story: string, viewport: typeof WIDE, { rtl = fa
 
 const SURFACES = [
   { name: 'Menu, anchored', story: 'overlays-menu--open-with-groups', viewport: WIDE, panel: false },
-  { name: 'Menu, bottom panel', story: 'overlays-menu--open-with-groups', viewport: PHONE, panel: true },
+  { name: 'Menu, bottom panel', story: 'overlays-menu--bottom-panel', viewport: PHONE, panel: true },
   { name: 'ActionBar menu, anchored', story: 'primitives-actionbar--menu-open', viewport: WIDE, panel: false },
   { name: 'ActionBar menu, bottom panel', story: 'primitives-actionbar--menu-open', viewport: PHONE, panel: true },
 ];
@@ -92,7 +96,8 @@ test.describe('Menu: the bin of a destructive item under a border-box page reset
           if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
           else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
           if (long) {
-            await page.addStyleTag({ content: '[role="menu"] { max-width: 240px !important; }' });
+            // Its own `box-sizing`, so that the reset does not change what the 240px include.
+            await page.addStyleTag({ content: '[role="menu"] { box-sizing: border-box !important; max-width: 240px !important; }' });
             await relabel(item, LONG);
           }
           const { lines } = await expectSameWithReset(page, item);
@@ -104,15 +109,22 @@ test.describe('Menu: the bin of a destructive item under a border-box page reset
   }
 });
 
-// A row action has an icon of its own, so it takes no bin: the whole mark, its room included, stays out.
+// A row action has an icon of its own, so it takes no bin: the whole mark, its room included, stays out. In the
+// narrow form of the fixture every action of the row is in the menu, which is anchored at every width.
 const rowMenu = (name: string, viewport: typeof WIDE, tap: boolean) =>
   test(name, async ({ page }) => {
     await page.setViewportSize(viewport);
     await gotoStory(page, 'internal-rowactionsgesturefixture--random');
+    await page.waitForFunction(() => '__rowActionsFixture' in window);
+    await page.evaluate(() =>
+      (window as unknown as { __rowActionsFixture: { setWide: (wide: boolean) => void } }).__rowActionsFixture.setWide(false),
+    );
+    await expect(page.getByRole('button', { name: 'Remove ORD-101' })).toHaveCount(0);
     const trigger = page.getByRole('button', { name: /^Actions for / }).first();
     await (tap ? trigger.tap() : trigger.click());
     const menu = page.getByRole('menu');
     await expect(menu).toBeVisible();
+    await expect(menu).not.toHaveAttribute('data-presentation');
     await settle(menu);
     const item = menu.getByRole('menuitem', { name: 'Remove' });
     const icons = () =>
@@ -129,15 +141,18 @@ const rowMenu = (name: string, viewport: typeof WIDE, tap: boolean) =>
   });
 
 test.describe('Menu: a destructive row action under a border-box page reset @engines', () => {
-  rowMenu('anchored menu', WIDE, false);
-  rowMenu('bottom panel', PHONE, false);
+  rowMenu('wide screen', WIDE, false);
+  rowMenu('narrow screen', PHONE, false);
 });
 
 test.describe('Menu: the bin under a border-box page reset, touch @touch', () => {
   rowMenu('row actions: opened by a tap', PHONE, true);
-  for (const { name, story, viewport } of SURFACES) {
+  for (const { name, story, viewport, panel } of SURFACES) {
     test(`${name}: opened by a tap`, async ({ page }) => {
-      await expectSameWithReset(page, await open(page, story, viewport, { tap: true }));
+      const item = await open(page, story, viewport, { tap: true });
+      if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
+      else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
+      await expectSameWithReset(page, item, { ownHeight: !panel });
     });
   }
 });
