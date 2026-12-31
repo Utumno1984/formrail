@@ -337,7 +337,7 @@ export interface ModalContentBaseProps extends Omit<RadixContentProps, 'children
    * Called once the panel has closed and left the DOM (after its exit animation). It does not
    * control the focus: the component returns it itself, to the element that had it before opening
    * (else `returnFocusRef`, else the trigger). So `event.preventDefault()` has no effect. A focus moved
-   * from here can be overridden by that return: closed by a key with no exit animation the focus is already
+   * from here can be overridden by that return: closed by a key or by the click of a mouse, with no exit animation, the focus is already
    * back when this is called, else the return comes with the next animation frame, before or after this call.
    * The exception: after a click into another element during the exit animation, the focus is left there.
    * Not called when the panel is reopened before its exit animation ends.

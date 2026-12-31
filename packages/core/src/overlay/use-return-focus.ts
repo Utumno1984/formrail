@@ -74,12 +74,13 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   before the children of the newly opened overlay can focus anything, so an `autoFocus` field
  *   inside the content (children's effects run before the parent's) never overwrites it.
  *   When `opener` returns an element at that moment, that element is the opener instead.
- * - On `open: true -> false` inside the handling of a key (Escape, or Enter on an item), the focus returns in the same
- *   task, in a microtask: after the content has unmounted, and before another key can be handled, which would be lost
- *   on `body`. The key must have nothing left to do on the element that takes the focus: Escape, or a key whose default
- *   was prevented (the default of an Enter would press the button the focus returns to).
+ * - On `open: true -> false` inside the handling of a key (Escape, or Enter on an item) or of the click of a mouse, the
+ *   focus returns in the same task, in a microtask: after the content has unmounted, and before another key can be
+ *   handled, which would be lost on `body`. The key must have nothing left to do on the element that takes the focus:
+ *   Escape, or a key whose default was prevented (the default of an Enter would press the button the focus returns to).
  * - Any other close returns it in the next animation frame, also after the content has unmounted. A press outside
- *   closes on `pointerdown`: its `mousedown`, still to come, would take the focus away again.
+ *   closes on `pointerdown`: its `mousedown`, still to come, would take the focus away again. A tap waits for the frame
+ *   too: a focus given inside the gesture can open the virtual keyboard.
  * - Closing and reopening before the return cancels it.
  *
  * Declared limits:
@@ -114,7 +115,7 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   unmounts, not a genuine new focus target) — see `pendingReturnRef` below.
  * - Only the main document is observed: an opener inside an iframe or in an encapsulated DOM tree
  *   (web component) is not supported (the document never sees the inner element as the `focusin`
- *   target). A key handled in an iframe closes as anything that is not a key: in the next frame.
+ *   target). A key or a click handled in an iframe is not seen either: the focus returns in the next frame.
  *
  * Wrappers use this instead of Radix's own `onCloseAutoFocus` (call `preventDefault()` there).
  */
@@ -213,25 +214,28 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
     };
   }, [exiting]);
 
-  // The key being handled, until its task ends. On `window`, before Radix's listener on `document`: React can render
-  // the close in the microtask between the two. Not `window.event`: Firefox has none in a microtask. A press right after
-  // a key is a press.
-  const keyRef = useRef<KeyboardEvent | null>(null);
+  // The key or the click of a mouse being handled, until its task ends. On `window`, before Radix's listener on
+  // `document`: React can render the close in the microtask between the two. Not `window.event`: Firefox has none in a
+  // microtask. A press right after a key is a press.
+  const gestureRef = useRef<KeyboardEvent | MouseEvent | null>(null);
   useLayoutEffect(() => {
     if (!open) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      keyRef.current = event;
+    const onGesture = (event: KeyboardEvent | MouseEvent) => {
+      if (event.type === 'click' && (event as PointerEvent).pointerType !== 'mouse') return;
+      gestureRef.current = event;
       setTimeout(() => {
-        keyRef.current = null;
+        gestureRef.current = null;
       });
     };
     const onPointerDown = () => {
-      keyRef.current = null;
+      gestureRef.current = null;
     };
-    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onGesture, true);
+    window.addEventListener('click', onGesture, true);
     window.addEventListener('pointerdown', onPointerDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keydown', onGesture, true);
+      window.removeEventListener('click', onGesture, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
     };
   }, [open]);
@@ -252,12 +256,12 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
     const inNextFrame = () => {
       frame = requestAnimationFrame(giveBack);
     };
-    const key = keyRef.current;
-    if (key) {
+    const gesture = gestureRef.current;
+    if (gesture) {
       // Read in the microtask, once every listener of the key has run.
       queueMicrotask(() => {
         if (cancelled) return;
-        if (key.defaultPrevented || key.key === 'Escape') giveBack();
+        if (gesture.type === 'click' || gesture.defaultPrevented || (gesture as KeyboardEvent).key === 'Escape') giveBack();
         else inNextFrame();
       });
     } else inNextFrame();

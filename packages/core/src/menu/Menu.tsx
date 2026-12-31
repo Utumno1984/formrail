@@ -363,7 +363,7 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
    * Called once the menu has closed and left the DOM. It does not control the focus: the menu
    * returns it itself: to the trigger when the menu was opened from it (pointer or keyboard), else
    * to the element that had it before opening (when Tab closed the menu, the focus moves on to the
-   * next element instead). So `event.preventDefault()` has no effect. Closed by a key, the focus is
+   * next element instead). So `event.preventDefault()` has no effect. Closed by a key or by the click of a mouse, the focus is
    * already back when this is called, and a focus moved from here stays; closed in another way, it can
    * race with that return, which comes with the next animation frame.
    */
