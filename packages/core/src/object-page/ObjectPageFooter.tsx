@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '../button/Button';
 import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
+import { contentBox } from '../internal/content-box';
 import { internalIcons } from '../internal/icons';
 import { hasContent, textOf } from '../internal/react-nodes';
 import { TruncatedText } from '../truncated-text/TruncatedText';
@@ -447,7 +448,7 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
           </SheetFooter>
         </SheetContent>
       </Sheet>
-      <div data-object-page-footer-actions="" className={footerActionsClass}>
+      <div data-object-page-footer-actions="" className={footerActionsClass} style={contentBox}>
         {children}
       </div>
     </div>,

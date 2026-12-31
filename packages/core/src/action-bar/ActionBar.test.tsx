@@ -7,6 +7,7 @@ import { stubLineLayout } from '../../test/helpers/line-layout';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
 import { LEAST_ROOM } from '../internal/measured-overflow';
+import { setFocusHeir } from '../overlay/use-return-focus';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from './ActionBar';
 
 const action = (id: string, rest: Partial<ActionBarAction> = {}): ActionBarAction => ({ id, label: id, onSelect: () => {}, ...rest });
@@ -17,6 +18,12 @@ const Bar = (props: Partial<ActionBarProps>) => <ActionBar aria-label="Tools" ac
 const onLine = () => [...screen.getByRole('toolbar').querySelectorAll('button')].map((button) => button.textContent);
 const inMenu = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
 const more = () => screen.getByRole('button', { name: 'More' });
+const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+const close = async () => {
+  await userEvent.keyboard('{Escape}');
+  await settled();
+  expect(screen.queryByRole('menu')).toBeNull();
+};
 
 let page: ReturnType<typeof stubLineLayout>;
 beforeEach(() => {
@@ -428,9 +435,14 @@ describe('ActionBar: focus', () => {
     page.resizeTo(1000);
     const bar = screen.getByRole('toolbar');
     expect(bar).toHaveFocus();
+    // Still there: Firefox does not focus an element that loses it while the focus moves (it says so from the one it leaves).
+    fireEvent.focusOut(screen.getByRole('button', { name: 'pppp' }), { relatedTarget: bar });
+    expect(bar).toHaveAttribute('tabindex', '-1');
+    const removed = vi.spyOn(bar, 'removeEventListener');
     key('ArrowRight');
     expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
     expect(bar).not.toHaveAttribute('tabindex');
+    expect(removed).toHaveBeenCalledWith('focusout', expect.any(Function));
   });
 
   describe('another primary', () => {
@@ -627,7 +639,7 @@ describe('ActionBar: focus', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  it('a focused menu item that comes back to the line keeps the focus there; one that stays in the menu keeps it there', async () => {
+  it('a focused menu item keeps the focus when the line gets wider; closed, the focus goes to the line when nothing is left in the menu', async () => {
     page.resizeTo(10);
     render(<Bar />);
     act(() => more().focus());
@@ -636,38 +648,43 @@ describe('ActionBar: focus', () => {
     page.resizeTo(100);
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     page.resizeTo(1000);
-    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
-    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    expect(onLine()).toEqual(['More']);
+    await close();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc']);
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
   });
 
-  it('with no room, the primary is in the menu too; focused there, it keeps the focus back on the line', async () => {
+  it('with no room, the primary is in the menu too; focused there, it does not take the focus to the line', async () => {
     page.resizeTo(0);
     render(<Bar actions={[action('pppp', { emphasis: 'primary' }), ...three()]} />);
     expect(onLine()).toEqual(['More']);
     act(() => more().focus());
     await userEvent.keyboard('{Enter}{End}');
     page.resizeTo(1000);
-    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'pppp' })).toHaveFocus();
+    await close();
+    expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
   });
 
   // On a phone the menu is a panel, whose focus trap takes back a focus that moves out of it while it is there.
-  describe.each([['menu', true], ['panel', false]])('the menu goes away while it is open (%s)', (_, wide) => {
+  describe.each([['menu', true], ['panel', false]])('nothing is left for the menu while it is open (%s)', (_, wide) => {
     beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} })));
     const open = async (keys = '') => {
       act(() => more().focus());
       await userEvent.keyboard(`{Enter}${keys}`);
       expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
     };
-    const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
 
-    it('the bar gets wider: the focus follows the focused action to the line', async () => {
+    it('the bar gets wider: the focus stays, then goes to the line', async () => {
       page.resizeTo(10);
       render(<Bar />);
       await open('{ArrowDown}');
       page.resizeTo(1000);
       await settled();
-      expect(screen.queryByRole('menu')).toBeNull();
-      expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
+      expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+      await close();
+      expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
     });
 
     it('fewer actions, the focused one gone: the focus goes to the one that is left', async () => {
@@ -676,7 +693,8 @@ describe('ActionBar: focus', () => {
       await open('{ArrowDown}');
       rerender(<Bar actions={three().slice(0, 1)} />);
       await settled();
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+      await close();
       expect(screen.getByRole('button', { name: 'aaaa' })).toHaveFocus();
     });
 
@@ -687,6 +705,8 @@ describe('ActionBar: focus', () => {
       await open();
       rerender(<Bar actions={[primary]} />);
       await settled();
+      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+      await close();
       expect(screen.getByRole('toolbar')).toHaveFocus();
     });
   });
@@ -703,7 +723,8 @@ describe('ActionBar: focus', () => {
       act(() => more().focus());
       if (opened) await userEvent.keyboard('{Enter}');
       page.resizeTo(1000);
-      await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+      if (opened) await close();
+      await settled();
       expect(onLine()).toContain((document.activeElement as HTMLElement).textContent);
       act(() => (document.activeElement as HTMLElement).blur());
     };
@@ -760,6 +781,7 @@ describe('ActionBar: focus', () => {
     act(() => more().focus());
     await userEvent.keyboard('{Enter}');
     rerender(<Page count={1} />);
+    await settled();
     expect(onLine()).toEqual(['aaaa']);
     expect(screen.getByRole('textbox')).toHaveFocus();
     // Nor later: the move nobody needed is not kept for when the bar is shown again.
@@ -770,7 +792,7 @@ describe('ActionBar: focus', () => {
   });
 
   // The page answers a change with a second one from a layout effect: two measures with no commit between them.
-  it('a second change before the menu is gone does not drop the focus that was to be given back', async () => {
+  it('two changes in a row while the menu is open: the focus stays, then goes to the button of the menu', async () => {
     page.resizeTo(10);
     const Page = ({ wide }: { wide: boolean }) => {
       const [kept, setKept] = useState(false);
@@ -787,7 +809,10 @@ describe('ActionBar: focus', () => {
     await userEvent.keyboard('{Enter}{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     rerender(<Page wide />);
-    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    await close();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    expect(more()).toHaveFocus();
   });
 
   it.each([['menu', true], ['panel', false]])('the focused action gone with a second change: the focus goes to one that is left (%s)', async (_, wide) => {
@@ -806,11 +831,12 @@ describe('ActionBar: focus', () => {
     await userEvent.keyboard('{Enter}{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     rerender(<Page grown />);
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+    await settled();
+    expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
+    await close();
     expect(screen.getByRole('button', { name: 'cccc' })).toHaveFocus();
   });
 
-  // The action that has just taken the focus back to the line goes into the menu with the second change.
   it.each(['bbbb', 'cccc'])('%s back into the menu with a second change: the focus goes to the button of the menu', async (back) => {
     page.resizeTo(10);
     const Page = ({ grown }: { grown: boolean }) => {
@@ -827,7 +853,8 @@ describe('ActionBar: focus', () => {
     await userEvent.keyboard(back === 'bbbb' ? '{Enter}{ArrowDown}' : '{Enter}{ArrowDown}{ArrowDown}');
     expect(screen.getByRole('menuitem', { name: back })).toHaveFocus();
     rerender(<Page grown />);
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
+    expect(screen.getByRole('menuitem', { name: back })).toHaveFocus();
+    await close();
     expect(more()).toHaveFocus();
   });
 
@@ -893,6 +920,427 @@ describe('ActionBar: focus', () => {
   });
 });
 
+// The split is held, by `id`, from the opening of the menu until the focus is back from it.
+describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while the menu is open (%s)', (_, wide) => {
+  beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} })));
+  const open = async (keys = '') => {
+    act(() => more().focus());
+    await userEvent.keyboard(`{Enter}${keys}`);
+  };
+  const item = (name: string) => screen.getByRole('menuitem', { name });
+  const items = () => inMenu().filter(Boolean);
+  const inside = () => screen.getByRole('menu').contains(document.activeElement);
+  const five = () => ['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'].map((id) => action(id));
+  const primary = (id: string) => action(id, { emphasis: 'primary' });
+  const drawnAsPrimary = () => [...screen.getByRole('toolbar', { hidden: true }).querySelectorAll('button.bg-rop-primary')].map((el) => el.textContent);
+  /** The buttons of the line, also behind a panel. */
+  const line = () => [...screen.getByRole('toolbar', { hidden: true }).querySelectorAll('button')].map((el) => el.textContent);
+
+  it.each([['', false], [' (StrictMode)', true]])('actions added, taken away and renamed, at the first opening and at the second%s', async (_mode, reactStrictMode) => {
+    page.resizeTo(120);
+    const { rerender } = render(<Bar actions={five()} />, { reactStrictMode });
+    for (let opening = 0; opening < 2; opening += 1) {
+      expect(line()).toEqual(['aaaa', 'bbbb', 'More']);
+      await open('{ArrowDown}');
+      const focused = item('dddd');
+      expect(focused).toHaveFocus();
+      const steps: [ActionBarAction[], string[], string[]][] = [
+        [[action('xxxx'), ...five()], ['aaaa', 'bbbb', 'More'], ['xxxx', 'cccc', 'dddd', 'eeee']],
+        [five().slice(1), ['bbbb', 'More'], ['cccc', 'dddd', 'eeee']],
+        [five().slice(3), ['More'], ['dddd', 'eeee']],
+        [five().map((a) => ({ ...a, label: `${a.id}!` })), ['aaaa!', 'bbbb!', 'More'], ['cccc!', 'dddd!', 'eeee!']],
+        [five().reverse(), ['bbbb', 'aaaa', 'More'], ['eeee', 'dddd', 'cccc']],
+      ];
+      for (const [actions, expected, menu] of steps) {
+        rerender(<Bar actions={actions} />);
+        await settled();
+        expect(line()).toEqual(expected);
+        expect(items()).toEqual(menu);
+        expect(focused).toHaveFocus();
+      }
+      await close();
+      expect(line()).toEqual(['eeee', 'dddd', 'More']);
+      expect(more()).toHaveFocus();
+      rerender(<Bar actions={five()} />);
+    }
+  });
+
+  it.each([
+    ['an action of the line', ['aaaa', 'bbbb', 'More'], 'aaaa', undefined, ['bbbb', 'More', 'aaaa']],
+    ['an action of the menu', ['aaaa', 'bbbb', 'More'], 'dddd', undefined, ['aaaa', 'More', 'dddd']],
+    ['another one than the primary', ['aaaa', 'More', 'eeee'], 'aaaa', 'eeee', ['bbbb', 'More', 'aaaa']],
+    ['none any more', ['aaaa', 'More', 'eeee'], undefined, 'eeee', ['aaaa', 'bbbb', 'More']],
+  ])('the primary becomes %s: nothing moves until the menu is closed', async (_case, before, next, first, after) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    page.resizeTo(120);
+    const having = (id?: string) => five().map((a) => (a.id === id ? primary(id) : a));
+    const { rerender } = render(<Bar actions={having(first)} />);
+    await open('{ArrowDown}');
+    const focused = document.activeElement;
+    rerender(<Bar actions={having(next)} />);
+    await settled();
+    expect(line()).toEqual(before);
+    expect(focused).toHaveFocus();
+    // Drawn as what it is, where it is.
+    expect(drawnAsPrimary()).toEqual(before.filter((name) => name === next));
+    await close();
+    expect(line()).toEqual(after);
+    expect(more()).toHaveFocus();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('the focused item goes away: the focus stays in the menu, and nothing runs', async () => {
+    const onSelect = vi.fn();
+    const all = five().map((a) => ({ ...a, onSelect }));
+    page.resizeTo(120);
+    const { rerender } = render(<Bar actions={all} />);
+    await open('{ArrowDown}');
+    rerender(<Bar actions={all.filter(({ id }) => id !== 'dddd')} />);
+    expect(inside()).toBe(true);
+    await settled();
+    expect(inside()).toBe(true);
+    // Once more, from the item that has it now.
+    await userEvent.keyboard('{Home}{ArrowDown}');
+    expect(item('eeee')).toHaveFocus();
+    rerender(<Bar actions={all.slice(0, 4)} />);
+    expect(inside()).toBe(true);
+    await close();
+    expect(more()).toHaveFocus();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('every item goes away: the menu closes and the focus goes to the line; a new one gets a closed menu', async () => {
+    page.resizeTo(120);
+    const { rerender } = render(<Bar actions={five()} />);
+    await open();
+    rerender(<Bar actions={five().slice(0, 2)} />);
+    await settled();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onLine()).toEqual(['aaaa', 'bbbb']);
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveFocus();
+    rerender(<Bar actions={five()} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('the bar gets narrower: the line is kept, cut at the end of the bar, and split again when the menu closes', async () => {
+    page.resizeTo(120);
+    render(<Bar actions={five()} />);
+    expect(screen.getByRole('toolbar')).not.toHaveClass('overflow-x-clip');
+    await open();
+    page.resizeTo(10);
+    expect(line()).toEqual(['aaaa', 'bbbb', 'More']);
+    expect(item('cccc')).toHaveFocus();
+    expect(screen.getByRole('toolbar', { hidden: true })).toHaveClass('overflow-x-clip');
+    await close();
+    expect(onLine()).toEqual(['More']);
+    expect(more()).toHaveFocus();
+    expect(screen.getByRole('toolbar')).not.toHaveClass('overflow-x-clip');
+  });
+
+  it('opened again before the focus is back: the line is still the one of the first opening', async () => {
+    page.resizeTo(120);
+    render(<Bar actions={five()} />);
+    await open();
+    page.resizeTo(1000);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'More', hidden: true }), { key: 'ArrowUp' });
+    await settled();
+    expect(line()).toEqual(['aaaa', 'bbbb', 'More']);
+    expect(inside()).toBe(true);
+    await close();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
+    expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
+  });
+
+  it.each<[string, boolean, string, number, boolean?]>([
+    ['the button of the menu is gone: the focus goes to the bar', false, 'aaaa', 1000],
+    // As the selection bar of the List Report does.
+    ['the bar is gone: the focus goes where the part of the page around it says', true, 'Heir', 1000],
+    // The search went round for ever when the bar answered with this same button.
+    ['the bar is gone with the button of the menu, its Tab stop: the same', true, 'Heir', 120],
+    ['the bar is gone, opened from the line: the same', true, 'Heir', 120, true],
+  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to, room, fromLine = false) => {
+    page.resizeTo(120);
+    const Page = ({ gone = false }) => {
+      const [asks, setAsks] = useState(false);
+      return (
+        <>
+          <button>Heir</button>
+          {gone ? null : (
+            <div ref={(el) => void (el && setFocusHeir(el, () => [screen.getByText('Heir')]))}>
+              <Bar actions={five().map((a) => ({ ...a, onSelect: () => setAsks(true) }))} />
+            </div>
+          )}
+          <Dialog open={asks} onOpenChange={setAsks}>
+            <DialogContent aria-describedby={undefined}>
+              <DialogTitle>Sure?</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </>
+      );
+    };
+    const { rerender } = render(<Page />);
+    if (fromLine) act(() => screen.getByRole('button', { name: 'aaaa' }).focus());
+    else await open();
+    page.resizeTo(room);
+    await userEvent.keyboard('{Enter}');
+    await settled();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    rerender(<Page gone={barGoes} />);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    if (!barGoes) expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
+    expect(screen.getByRole('button', { name: to })).toHaveFocus();
+  });
+
+  const PageWithDialog = ({ actions, children }: { actions: ActionBarAction[]; children?: ReactNode }) => {
+    const [asks, setAsks] = useState(false);
+    return (
+      <>
+        <Bar actions={actions.map((a) => ({ ...a, onSelect: () => (a.onSelect(), setAsks(true)) }))} />
+        {children}
+        <Dialog open={asks} onOpenChange={setAsks}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Sure?</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  };
+  it.each([
+    ['only the primary is left: the bar has it, then the primary with an arrow key', [primary('pppp')]],
+    ['only a disabled action is left, with the primary', [action('aaaa', { disabled: true }), primary('pppp')]],
+    ['only disabled actions are left: the bar has it', [action('aaaa', { disabled: true }), action('pppp', { disabled: true })]],
+  ])('a dialog opened from the menu, closed when %s', async (_case, left) => {
+    page.resizeTo(80);
+    const { rerender } = render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    expect(line()).toEqual(['More', 'pppp']);
+    await open('{Enter}');
+    await settled();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    rerender(<PageWithDialog actions={left} />);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveFocus();
+    expect(bar).toHaveAttribute('tabindex', '-1');
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    if (left.every(({ disabled }) => disabled)) return;
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it('a dialog opened from a menu opened by a press, with the primary as the Tab stop, closed when everything fits: the focus goes to another action', async () => {
+    page.resizeTo(80);
+    render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    act(() => screen.getByRole('button', { name: 'pppp' }).focus());
+    await userEvent.click(more());
+    await userEvent.click(item('bbbb'));
+    await settled();
+    page.resizeTo(1000);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee', 'pppp']);
+    expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
+  });
+
+  it.each<[string, string, string, string[], () => ActionBarAction[]]>([
+    ['the action is in the menu', 'bbbb', 'More', ['aaaa', 'More'], five],
+    ['the action took itself away', 'bbbb', 'More', ['aaaa', 'More'], () => five().filter(({ id }) => id !== 'bbbb')],
+    ['the action is gone with the menu', 'bbbb', 'aaaa', ['aaaa'], () => five().slice(0, 1)],
+  ])('a dialog opened from the line, closed when %s', async (_case, from, to, left, actions) => {
+    page.resizeTo(120);
+    const { rerender } = render(<PageWithDialog actions={five()} />);
+    act(() => screen.getByRole('button', { name: from }).focus());
+    await userEvent.keyboard('{Enter}');
+    page.resizeTo(80);
+    rerender(<PageWithDialog actions={actions()} />);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(onLine()).toEqual(left);
+    expect(screen.getByRole('button', { name: to })).toHaveFocus();
+  });
+
+  it('a dialog closed when the bar cannot take the focus leaves no Tab stop on it', async () => {
+    page.resizeTo(80);
+    const { rerender } = render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    await open('{Enter}');
+    await settled();
+    rerender(<PageWithDialog actions={[primary('pppp')]} />);
+    const bar = screen.getByRole('toolbar', { hidden: true });
+    // What a browser does with an element that is not rendered.
+    bar.focus = () => {};
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.body).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it('Escape: the line is split again in the frame that gives the focus back', async () => {
+    page.resizeTo(120);
+    render(<Bar actions={five()} />);
+    await open();
+    page.resizeTo(1000);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    // Registered after the one of the bar: the same frame.
+    const seen = await new Promise((resolve) => requestAnimationFrame(() => resolve([line(), document.activeElement?.textContent])));
+    expect(seen).toEqual([['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 'eeee']);
+    await settled();
+  });
+
+  it('a resize and other actions at once, then the actions of before: the resize counts when the menu closes', async () => {
+    page.resizeTo(120);
+    const { rerender } = render(<Bar actions={five()} />);
+    await open();
+    page.layout.room = 1000;
+    rerender(<Bar actions={five().slice(1)} />);
+    page.notify();
+    rerender(<Bar actions={five()} />);
+    await close();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
+  });
+
+  it('the menu closed with nothing changed measures nothing', async () => {
+    page.resizeTo(120);
+    render(<Bar actions={five()} />);
+    await open();
+    const seen = new Set<string>();
+    const observer = new MutationObserver(() => seen.add(line().join()));
+    observer.observe(screen.getByRole('toolbar', { hidden: true }), { childList: true });
+    await close();
+    observer.disconnect();
+    expect([...seen]).toEqual([]);
+  });
+});
+
+describe('ActionBar: a press on the line closes the menu', () => {
+  const frozen = ['aaaa', 'More', 'pppp'];
+  const fresh = ['aaaa', 'bbbb', 'cccc', 'pppp'];
+  const button = (name: string) => screen.getByRole('button', { name });
+  const start = async (props: Partial<ActionBarProps> = {}) => {
+    page.resizeTo(120);
+    render(<Bar actions={[...three(), action('pppp', { emphasis: 'primary' })]} {...props} />);
+    await userEvent.click(more());
+    page.resizeTo(1000);
+    await settled();
+    expect(onLine()).toEqual(frozen);
+  };
+  const press = async (name: string, init = {}) => {
+    fireEvent.pointerDown(button(name), { button: 0, buttons: 1, ...init });
+    expect(screen.queryByRole('menu')).toBeNull();
+    await settled();
+  };
+  const waited = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  it.each(['mouse', 'touch', 'pen'])('nothing moves until the click, which runs the action once (%s)', async (pointerType) => {
+    const onSelect = vi.fn();
+    const onPointerDownCapture = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect })], onPointerDownCapture });
+    onPointerDownCapture.mockClear();
+    const pressed = button('pppp');
+    await press('pppp', { pointerType });
+    expect(onPointerDownCapture).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(pressed, { buttons: 1 });
+    await waited(500);
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(pressed, { pointerType });
+    // The click of a finger can come some frames later.
+    await waited(100);
+    expect(onLine()).toEqual(frozen);
+    fireEvent.click(pressed);
+    await settled();
+    expect(onLine()).toEqual(fresh);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('on the button of the menu too: it stays until its click', async () => {
+    await start();
+    await press('More');
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(more());
+    fireEvent.click(more());
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['released outside the bar', () => fireEvent.pointerUp(document.body)],
+    ['cancelled', () => fireEvent.pointerCancel(document.body)],
+    ['released where the page does not see it, then the pointer moves', () => fireEvent.pointerMove(document.body)],
+    ['released with another button still down', () => fireEvent.pointerMove(document.body, { buttons: 2 })],
+    ['cut by another window, then the page has the focus again', () => fireEvent.focus(window)],
+  ])('%s, with no click: the line is split again', async (_, end) => {
+    await start();
+    await press('aaaa');
+    // Longer than the wait for the click: it starts at the end of the press. A focus that moves is not one.
+    fireEvent.focus(button('aaaa'));
+    await waited(500);
+    expect(onLine()).toEqual(frozen);
+    end();
+    await waited(500);
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['with another button', () => fireEvent.pointerDown(button('aaaa'), { button: 2, buttons: 2 })],
+    ['outside the bar', () => fireEvent.pointerDown(document.body, { button: 0, buttons: 1 })],
+  ])('a press %s waits for nothing', async (_, down) => {
+    await start();
+    down();
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('the menu opened again and closed by a key during the press: no wait is left', async () => {
+    await start();
+    await press('aaaa');
+    fireEvent.keyDown(more(), { key: 'ArrowUp' });
+    await settled();
+    await close();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['the wait for a click', () => (fireEvent.pointerUp(document.body), fireEvent.pointerMove(document.body))],
+    ['a click', () => (fireEvent.click(button('aaaa')), fireEvent.click(button('aaaa')))],
+  ])('the menu opened again right after %s: nothing moves while it is open', async (_, end) => {
+    await start();
+    await press('aaaa');
+    end();
+    fireEvent.keyDown(more(), { key: 'ArrowUp' });
+    await waited(500);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(onLine()).toEqual(frozen);
+    await close();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('a press in the menu waits for nothing', async () => {
+    await start();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'bbbb' }));
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('the bar gone during the press: nothing is left listening', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const remove = vi.fn();
+    const add = window.addEventListener.bind(window);
+    await start();
+    vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: unknown, options: unknown) => {
+      (options as AddEventListenerOptions)?.signal?.addEventListener('abort', () => remove(type));
+      add(type, listener as EventListener, options as AddEventListenerOptions);
+    });
+    await press('aaaa');
+    cleanup();
+    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointermove', 'pointerup']);
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
 // What the header of a page asks for (`ActionBarInternalProps`): the bar is as wide as its content, its room is another element's.
 describe('ActionBar: with a room of its own and a pinned action', () => {
   // Higher in the page than the bar, as `roomOf` asks.
@@ -908,7 +1356,6 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
   );
   const danger = (id: string, rest: Partial<ActionBarAction> = {}) => action(id, { tone: 'danger', ...rest });
   const trigger = () => screen.getByRole('button', { name: /^More, / });
-  const settled = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 20))));
   beforeEach(() => {
     page = stubLineLayout('[data-room]', 1000);
   });
@@ -1069,7 +1516,7 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
 
   // The pinned action is gone, and the focused one of the menu takes its place.
   it.each([
-    ['the menu stays: to an item that stays too', 128, () => document.activeElement === screen.getByRole('menuitem', { name: 'cccc' })],
+    ['the menu stays: to its button', 128, () => document.activeElement === trigger()],
     ['the menu goes: to another action', 1000, () => document.activeElement === screen.getByRole('button', { name: 'cccc' })],
   ])('a focused menu item that becomes the pinned action does not take the focus to the line; %s', async (_, room, kept) => {
     page.resizeTo(1);
@@ -1080,12 +1527,13 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     page.layout.room = room;
     rerender(<Header actions={actions.slice(1)} />);
-    await settled();
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    await close();
     expect(onLine()).toEqual(room === 128 ? ['dddd', 'dots', 'bbbb'] : ['xxxx', 'dddd', 'cccc', 'bbbb']);
     expect(kept()).toBe(true);
   });
 
-  it.each([['menu', true], ['panel', false]])('a focused menu item that becomes the pinned action, with only disabled ones left in the menu: the focus goes to its button, from a panel once it is closed (%s)', async (_, wide) => {
+  it.each([['menu', true], ['panel', false]])('a focused menu item that becomes the pinned action, with only disabled ones left in the menu: the focus goes to its button once it is closed (%s)', async (_, wide) => {
     vi.stubGlobal('matchMedia', () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
     page.resizeTo(1);
     const actions = [action('aaaa', { priority: 2 }), action('bbbb', { priority: 1 }), action('xxxx', { disabled: true }), action('yyyy', { disabled: true })];
@@ -1095,12 +1543,8 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
     rerender(<Header actions={actions.slice(1)} />);
     await settled();
-    if (!wide) {
-      // A panel keeps the focus inside until it is closed.
-      expect(screen.getByRole('menu').contains(document.activeElement)).toBe(true);
-      await userEvent.keyboard('{Escape}');
-      await settled();
-    }
+    expect(screen.getByRole('menuitem', { name: 'bbbb' })).toHaveFocus();
+    await close();
     expect(onLine()).toEqual(['dots', 'bbbb']);
     expect(trigger()).toHaveFocus();
   });
