@@ -1157,6 +1157,48 @@ describe('Calendar: months, years and Today', () => {
     expect(cell('March 2026, Mar')).toBeInTheDocument();
   });
 
+  // jsdom has no layout: the width of a month's cell and of its text are given.
+  describe('a month name wider than its cell', () => {
+    const widths = (cell: number, text: (month: string) => number) => {
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.matches('[data-value]') ? cell : 0;
+      });
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.parentElement?.parentElement?.matches('[data-value]') ? text(this.textContent!) : 0;
+      });
+    };
+    afterEach(() => vi.restoreAllMocks());
+    const rows = () => within(grid()).getAllByRole('row').map((row) => within(row).getAllByRole('gridcell').length);
+
+    it('one is enough for 2 columns: the focus stays on the current month, and the arrows step by 2', async () => {
+      widths(93, (month) => (month === 'Aug' ? 92 : 40));
+      setup();
+      await click('Choose month, March, Mar');
+      expect(rows()).toEqual([2, 2, 2, 2, 2, 2]);
+      expect(cell('March 2026, Mar')).toHaveFocus();
+      press('ArrowDown');
+      expect(cell('May 2026')).toHaveFocus();
+      press('ArrowUp');
+      expect(cell('March 2026, Mar')).toHaveFocus();
+    });
+
+    it('with 1px on each side there are 3 columns, and the arrows step by 3', async () => {
+      widths(93, () => 91);
+      setup();
+      await click('Choose month, March, Mar');
+      expect(rows()).toEqual([3, 3, 3, 3]);
+      press('ArrowDown');
+      expect(cell('June 2026, Jun')).toHaveFocus();
+    });
+
+    it('the years keep their 4 columns', async () => {
+      widths(70, () => 90);
+      setup();
+      await click('Choose year, 2026');
+      expect(rows()).toEqual([4, 4, 4, 4, 4, 4]);
+    });
+  });
+
   it('the year comes first where the locale writes it first', () => {
     setup({ locale: 'ja-JP' });
     const names = screen.getAllByRole('button').map((b) => b.textContent);
@@ -1186,31 +1228,61 @@ describe('Calendar: months, years and Today', () => {
     expect(onValueChange).toHaveBeenLastCalledWith('2026-05-15');
   });
 
-  it('two taps: the second one within 500 ms of the choice selects nothing, a later one does; a mouse is not timed', async () => {
+  // A click as a pointer of that type makes it: `pointerdown`, then `click` at a time and a place.
+  const at = (el: Element, timeStamp: number, pointerType: string, detail = 1, [clientX, clientY] = [100, 100]) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX, clientY });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    const down = new MouseEvent('pointerdown', { bubbles: true });
+    Object.defineProperty(down, 'pointerType', { value: pointerType });
+    fireEvent(el, down);
+    fireEvent(el, event);
+  };
+
+  it.each(['touch', 'pen'])('two taps of a %s: the second one within 500 ms of the choice selects nothing, a later one does; a mouse is not timed', async (type) => {
     const { onValueChange } = setup();
-    const at = (el: Element, timeStamp: number, pointerType: string, detail = 1) => {
-      const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail });
-      Object.defineProperty(event, 'timeStamp', { value: timeStamp });
-      const down = new MouseEvent('pointerdown', { bubbles: true });
-      Object.defineProperty(down, 'pointerType', { value: pointerType });
-      fireEvent(el, down);
-      fireEvent(el, event);
-    };
     await click('Choose month, March, Mar');
-    at(cell('May 2026'), 1000, 'touch');
-    at(document.querySelector(dayCell)!, 1499, 'touch');
+    at(cell('May 2026'), 1000, type);
+    at(document.querySelector(dayCell)!, 1499, type);
     expect(onValueChange).not.toHaveBeenCalled();
-    at(document.querySelector(dayCell)!, 1500, 'touch');
+    at(document.querySelector(dayCell)!, 1500, type);
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-05-14');
-    // A click made by a script or an assistive technology (`detail` 0) is never the end of a double tap.
+    // A click made by a script or an assistive technology (`detail` 0, or no coordinates) is never the end of a double tap.
     await click('Choose month, May');
-    at(cell('May 2026'), 1600, 'touch');
-    at(day('Friday, May 15, 2026'), 1700, 'touch', 0);
+    at(cell('May 2026'), 1600, type);
+    at(day('Friday, May 15, 2026'), 1700, type, 0);
     expect(onValueChange).toHaveBeenLastCalledWith('2026-05-15');
+    await click('Choose month, May');
+    at(cell('May 2026'), 1800, type, 1, [10, 10]);
+    at(day('Saturday, May 16, 2026'), 1900, type, 1, [0, 0]);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-16');
+    // One coordinate at 0 is a place like any other: at the edge of the page.
+    await click('Choose month, May');
+    at(cell('May 2026'), 1920, type, 1, [10, 10]);
+    at(day('Sunday, May 17, 2026'), 1940, type, 1, [0, 10]);
+    at(day('Sunday, May 17, 2026'), 1960, type, 1, [10, 0]);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-16');
     await click('Choose month, May');
     at(cell('June 2026, Jun'), 2000, 'mouse');
     at(day('Thursday, June 11, 2026'), 2100, 'mouse');
     expect(onValueChange).toHaveBeenLastCalledWith('2026-06-11');
+  });
+
+  it.each([
+    [124, 100, false],
+    [76, 100, false],
+    [100, 124, false],
+    [100, 76, false],
+    [124, 124, false],
+    [125, 100, true],
+    [75, 100, true],
+    [100, 125, true],
+    [100, 75, true],
+  ])('a tap at once after the choice at 100,100, at %i,%i: a day is selected: %s', async (x, y, selects) => {
+    const { onValueChange } = setup();
+    await click('Choose month, March, Mar');
+    at(cell('May 2026'), 1000, 'touch');
+    at(document.querySelector(dayCell)!, 1100, 'touch', 1, [x, y]);
+    expect(onValueChange.mock.calls).toEqual(selects ? [['2026-05-14']] : []);
   });
 
   it('a choice followed at once by a click on another day (as in a test) selects it; so does a key', async () => {
@@ -1274,14 +1346,17 @@ describe('Calendar: months, years and Today', () => {
 
     it.each(['2026-01', '2026-03', '2026-09'])('%s: a month of another year than the title says it, the others do not', async (month) => {
       setup({ locale, defaultMonth: month, labels: TITLE });
+      // Read by selector, not by role: a role query walks the whole calendar, and there are 36 of them in a case.
+      const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+      const year = () => find('button[id$="-years"]').textContent!;
       for (let i = 0; i < 12; i++) {
-        const before = shownYear()!;
-        act(() => screen.getByRole('button', { name: /^choose the month/ }).click());
-        const target = cells()[i]!;
+        const before = year();
+        act(() => find('button[id$="-months"]').click());
+        const target = document.querySelectorAll('[data-value]')[i]!;
         const [said, name] = [target.textContent!, target.getAttribute('aria-label')!];
         expect(name).toContain(said);
         act(() => target.click());
-        const after = shownYear()!;
+        const after = year();
         expect(said.split(' ').includes(after)).toBe(after !== before);
         cleanup();
         setup({ locale, defaultMonth: month, labels: TITLE });

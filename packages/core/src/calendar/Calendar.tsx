@@ -49,7 +49,7 @@ import {
 } from './date-math';
 import { createCalendarFormatters, getWeekStartsOn, resolveLocale } from './locale';
 import { FOCUS_RING_INSET } from '../internal/focus-ring';
-import { CalendarPanel, useIsomorphicLayoutEffect, type PanelItem } from './CalendarPanel';
+import { CalendarPanel, useIsomorphicLayoutEffect, type ChoiceClick, type PanelItem } from './CalendarPanel';
 
 export type { IsoDate, IsoMonth, Weekday } from './date-math';
 
@@ -226,10 +226,12 @@ const DAY_TODAY_UNSELECTED_DISABLED =
   'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
 /**
- * Two taps closer than this (ms) are a double tap, the usual double-click time of the systems. Only for touch, where Firefox
- * and Safari count each tap as a single click (`detail` 1); for a mouse, `detail` tells.
+ * Two taps closer than this (ms) are a double tap, the usual double-click time of the systems. Only for touch and pen, where
+ * Firefox and Safari count each tap as a single click (`detail` 1); for a mouse, `detail` tells.
  */
 const DOUBLE_TAP_MS = 500;
+/** ... and at most this far apart on each axis (CSS px): a tap farther away is a tap of its own, on the day under it. */
+const DOUBLE_TAP_PX = 24;
 
 const ARROWS = { month: 'M10 3 5 8l5 5', year: 'M8 3 3 8l5 5m5-10L8 8l5 5' };
 
@@ -520,22 +522,32 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   // The month a year leads to: the same month, or the nearest one `min`/`max` allow.
   const monthInYear = (value: number) => clampMonth(formatIsoMonth(value, monthNumber), limits);
   // A double click on a month or a year is one choice, but its second click falls on the day that has come under the
-  // pointer: it neither selects it nor takes the focus. `chosenAt` lasts until the next click of its own.
-  const chosenAt = useRef<number | null>(null);
-  const touch = useRef(false);
-  const isEndOfChoice = ({ detail, timeStamp }: MouseEvent) =>
-    chosenAt.current !== null && (touch.current ? detail > 0 && timeStamp - chosenAt.current < DOUBLE_TAP_MS : detail > 1);
-  const choose = (value: number, clickedAt: number | null) => {
-    chosenAt.current = clickedAt;
+  // pointer: it neither selects it nor takes the focus. `chosenBy` is the click that chose, until the next click of its own.
+  const chosenBy = useRef<ChoiceClick | null>(null);
+  const timed = useRef(false);
+  const isEndOfChoice = ({ detail, timeStamp, clientX, clientY }: MouseEvent) => {
+    const first = chosenBy.current;
+    if (!first) return false;
+    if (!timed.current) return detail > 1;
+    // A click without coordinates is made by a script or an assistive technology, not by a second tap.
+    if (detail === 0 || (clientX === 0 && clientY === 0)) return false;
+    return (
+      timeStamp - first.timeStamp < DOUBLE_TAP_MS &&
+      Math.abs(clientX - first.clientX) <= DOUBLE_TAP_PX &&
+      Math.abs(clientY - first.clientY) <= DOUBLE_TAP_PX
+    );
+  };
+  const choose = (value: number, click: ChoiceClick | null) => {
+    chosenBy.current = click;
     setView('days');
     goToMonth(view === 'months' ? formatIsoMonth(year, value) : monthInYear(value));
   };
-  const moveInPanel = (from: number, index: number, key: GridNavigationKey, isRtl: boolean): number => {
+  const moveInPanel = (from: number, index: number, key: GridNavigationKey, isRtl: boolean, columns: number): number => {
     if (view === 'months') {
-      const to = from + getPanelStep(index, key, 3, isRtl);
+      const to = from + getPanelStep(index, key, columns, isRtl);
       return to < 1 || to > 12 ? from : to;
     }
-    const to = from + (key === 'PageUp' ? -YEARS_PER_PAGE : key === 'PageDown' ? YEARS_PER_PAGE : getPanelStep(index, key, 4, isRtl));
+    const to = from + (key === 'PageUp' ? -YEARS_PER_PAGE : key === 'PageDown' ? YEARS_PER_PAGE : getPanelStep(index, key, columns, isRtl));
     if (yearPageOf(to) === page) return to < MIN_YEAR || to > MAX_YEAR ? from : to;
     // Another page: the same place in the nearest one with an allowed year.
     const next = stepYearPage(page, to < from ? -1 : 1, limits);
@@ -587,7 +599,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const handleClick = (event: MouseEvent<HTMLTableElement>) => {
     // Prevented: the DatePicker around leaves it alone too.
     if (isEndOfChoice(event)) return event.preventDefault();
-    chosenAt.current = null;
+    chosenBy.current = null;
     const date = dateOf(event.target);
     if (date) select(date);
   };
@@ -681,7 +693,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       data-invalid={invalid || undefined}
       className={cn(ROOT, invalid && !disabled && 'border-rop-error', disabled && ROOT_DISABLED, readOnly && ROOT_READONLY, className)}
     >
-      <div className={BODY} onPointerDown={(event) => (touch.current = event.pointerType === 'touch')}>
+      <div className={BODY} onPointerDown={(event) => (timed.current = event.pointerType === 'touch' || event.pointerType === 'pen')}>
         <div className="flex flex-col gap-2 @container">
           <div ref={headerRef} className={cn(HEADER, formatters.longTitle && HEADER_LONG)}>
             {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}

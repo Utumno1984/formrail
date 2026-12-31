@@ -90,7 +90,10 @@ export interface CalendarFormatters {
   month: (month: IsoMonth) => string;
   /** The month (its short or full name) and the year, apart. */
   title: (month: IsoMonth, width: 'short' | 'long') => CalendarTitle;
-  /** Some short title of the locale may be too wide for the room between the arrows: the same answer for every month. */
+  /**
+   * Some short title of the locale may be too wide for the room between the arrows: the same answer for every month, not for
+   * every engine (their language data differs).
+   */
   longTitle: boolean;
   /**
    * Weekday name for a column header ("Mon"), 0 = Sunday: the locale's short name, or its narrow
@@ -127,7 +130,8 @@ const MAX_HEADER_LENGTH = 4;
 /**
  * Longest short title (month, space, year) kept between the arrows, in characters: 152px for the two buttons, of which 108px
  * for the text. Measured in three engines on 86 locales, with 10% to spare for a wider system font. Arabic, Indic and other
- * scripts have wider letters. An estimate, never a measure of the page: the server and the browser must agree.
+ * scripts have wider letters. An estimate from the month names, never a measure of the page. The names come from the engine's
+ * language data, which differs between engines (`et`, `vi`): a server and a browser may answer differently.
  */
 const MAX_INLINE_TITLE = 11;
 const WIDE_SCRIPT = /[\u0590-\u1dff]/;

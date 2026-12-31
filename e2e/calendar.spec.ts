@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { expectNoA11yViolations } from './helpers/a11y';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
@@ -493,6 +493,21 @@ test.describe('months, years and Today', () => {
         await expect(page.getByTestId('value')).toHaveText(under!);
       });
     }
+
+    test('a tap on a day far from the month just chosen selects it at once @engines', async ({ page }) => {
+      await page.clock.install({ time: new Date('2026-03-10T10:00:00') });
+      await gotoStory(page, STORY('manual'));
+      const point = await openAt(page, /^Choose month/, /^June/);
+      await page.clock.pauseAt(new Date('2026-03-10T11:00:00'));
+      await page.touchscreen.tap(...point);
+      await expect(title(page, /^Choose month/)).toHaveAttribute('aria-expanded', 'false');
+      const far = await page.locator('[data-iso="2026-06-27"]').boundingBox();
+      const to = [far!.x + far!.width / 2, far!.y + far!.height / 2] as const;
+      expect(Math.max(Math.abs(to[0] - point[0]), Math.abs(to[1] - point[1]))).toBeGreaterThan(24);
+      // The clock is paused: the two taps are 0 ms apart.
+      await page.touchscreen.tap(...to);
+      await expect(page.getByTestId('value')).toHaveText('2026-06-27');
+    });
   });
 
   for (const key of ['Enter', 'Space']) {
@@ -538,6 +553,67 @@ test.describe('months, years and Today', () => {
       }
     });
   }
+
+  // The text itself (a Range), not the box around it: every line of it inside its cell, 1px clear of the sides, so that it
+  // never touches the text of the next cell.
+  const spilling = (page: Page) =>
+    page.getByRole('gridcell').evaluateAll((cells) =>
+      cells.flatMap((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell.firstElementChild!);
+        const c = cell.getBoundingClientRect();
+        const out = Array.from(range.getClientRects()).some(
+          (r) => r.left < c.left + 1 || r.right > c.right - 1 || r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5,
+        );
+        return out ? [cell.textContent] : [];
+      }),
+    );
+  const LONG_NAMES = [
+    { size: 100, widths: [320, 412], locales: ['ar-SA', 'ar-SA-u-ca-islamic-umalqura', 'ar-EG-u-ca-islamic', 'ar-u-ca-islamic-civil'] },
+    { size: 200, widths: [320, 375], locales: ['vi-VN', 'fa-IR', 'en-US'] },
+    { size: 200, widths: [320, 375, 412, 1280], locales: ['ar-SA'] },
+  ];
+  for (const { size, widths, locales } of LONG_NAMES) {
+    for (const locale of locales) {
+      test(`${locale}, text at ${size}%: every month and year stays in its cell @engines`, async ({ page }) => {
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 800 });
+          await gotoStory(page, STORY('manual'), `locale:${locale};defaultMonth:2026-03`);
+          if (size !== 100) await page.addStyleTag({ content: `:root { font-size: ${size}%; }` });
+          const before = await box(page);
+          for (const view of ['months', 'years']) {
+            const opener = page.locator(`button[id$="-${view}"]`);
+            await opener.click();
+            await expect(page.getByRole('gridcell')).toHaveCount(view === 'months' ? 12 : 24);
+            await settleMotion(page);
+            expect(await spilling(page), `${view} at ${width}px`).toEqual([]);
+            expect(await box(page)).toEqual(before);
+            await opener.click();
+          }
+        }
+      });
+    }
+  }
+
+  // A word wider than a third of the room: 2 columns, and the keys follow the rows that are shown.
+  test(`ckb-IR, text at 200% on 320px: a word too wide for 3 columns has 2, and the arrows follow @engines`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoStory(page, STORY('manual'), 'locale:ckb-IR;defaultMonth:2026-03');
+    await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+    const opener = page.locator('button[id$="-months"]');
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('row')).toHaveCount(6);
+    await settleMotion(page);
+    expect(await spilling(page)).toEqual([]);
+    const focused = () => page.evaluate(() => Number((document.activeElement as HTMLElement).dataset.value));
+    const from = await focused();
+    expect(from).toBeGreaterThan(0);
+    await page.keyboard.press(from > 10 ? 'ArrowUp' : 'ArrowDown');
+    expect(await focused()).toBe(from > 10 ? from - 2 : from + 2);
+    await page.keyboard.press('Escape');
+    await expect(opener).toBeFocused();
+  });
 
   test('no axe violations with the months and the years open', async ({ page }) => {
     await gotoStory(page, STORY('months-and-years'));
