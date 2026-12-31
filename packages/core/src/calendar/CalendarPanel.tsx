@@ -29,7 +29,7 @@ interface CalendarPanelProps {
   /** Where a key moves the focus (the owner may turn the page), or the same value. */
   onMove: (from: number, index: number, key: GridNavigationKey, rtl: boolean) => number;
   onChoose: (value: number) => void;
-  classes: { cell: string; face: string; available: string; hover: string; unavailable: string; current: string };
+  classes: { cell: string; face: string; available: string; underPointer: string; unavailable: string; current: string };
 }
 
 /**
@@ -116,7 +116,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
                   className={cn(
                     classes.face,
                     'h-11 max-h-full w-18 max-w-full whitespace-nowrap',
-                    isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.hover,
+                    isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.underPointer,
                   )}
                 >
                   {item.text}

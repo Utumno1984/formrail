@@ -735,7 +735,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
                   cell: DAY_CELL,
                   face: DAY,
                   available: DAY_CELL_ACTIVE,
-                  hover: DAY_HOVER,
+                  underPointer: DAY_HOVER,
                   unavailable: DAY_UNAVAILABLE,
                   current: readOnly ? DAY_SELECTED_READONLY : DAY_SELECTED,
                 }}
