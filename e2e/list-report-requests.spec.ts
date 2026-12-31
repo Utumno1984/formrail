@@ -3,7 +3,6 @@ import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const FREE = 'floorplans-list-report--no-play';
 const ROW_ACTIONS = 'floorplans-list-report--row-actions-no-play';
-const PRO = 'pro-floorplans-virtual-list-report--default-no-play';
 
 const scroller = (page: Page) => page.locator('#storybook-root [tabindex="0"]:has(> table)').first();
 const countLine = (page: Page) => page.locator('#storybook-root [data-rop-count]');
@@ -59,17 +58,30 @@ test.describe('tabular figures (#1119)', () => {
 });
 
 // Playwright's Chromium hides the scrollbars: launched here without that switch, they take room, as on Windows.
-test.describe('the room of a classic scrollbar (#1120)', () => {
+test.describe('scrollbarGutter, with classic scrollbars (#1120)', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium has a switch for the scrollbars that take space');
 
-  async function classic(playwright: PlaywrightWorkerArgs['playwright'], baseURL: string, run: (page: Page, errors: string[]) => Promise<void>) {
+  const STABLE = 'scrollbarGutter:stable';
+  const TABLE = 'data-listreporttable--playground';
+  const FLOW = 'floorplans-list-report--flow-layout';
+
+  async function classic(
+    playwright: PlaywrightWorkerArgs['playwright'],
+    baseURL: string,
+    run: (page: Page) => Promise<void>,
+    context: { isMobile?: boolean; hasTouch?: boolean } = {},
+  ) {
     const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
     try {
-      const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
-      const errors: string[] = [];
-      page.on('pageerror', (error) => errors.push(error.message));
-      await run(page, errors);
-      expect(errors).toEqual([]);
+      const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 }, ...context });
+      // The `error` events of the window, a `ResizeObserver` loop included (`pageerror` does not see that one).
+      await page.addInitScript(() => {
+        const errors: string[] = [];
+        Object.assign(window, { ropErrors: errors });
+        window.addEventListener('error', (event) => errors.push(event.message));
+      });
+      await run(page);
+      expect(await page.evaluate(() => (window as unknown as { ropErrors: string[] }).ropErrors)).toEqual([]);
     } finally {
       await browser.close();
     }
@@ -91,62 +103,70 @@ test.describe('the room of a classic scrollbar (#1120)', () => {
     a.forEach((box, i) => box.forEach((value, j) => expect(Math.abs(value - b[i]![j]!), `column ${i}`).toBeLessThanOrEqual(0.5)));
   };
 
-  for (const { name, story, many, few } of [
-    { name: 'ListReport', story: FREE, many: 'dataset:200', few: 'dataset:3' },
-    { name: 'ListReport with row actions', story: ROW_ACTIONS, many: undefined, few: undefined },
-    { name: 'VirtualListReport', story: PRO, many: 'rowCount:1000', few: undefined },
-  ]) {
-    for (const dir of ['ltr', 'rtl']) {
-      test(`${name}, ${dir}: the header cells do not move between many rows and few`, async ({ playwright, baseURL }) => {
-        await classic(playwright, baseURL!, async (page) => {
-          const open = async (args: string | undefined) => {
-            await gotoStory(page, story, args);
-            await page.evaluate((value) => document.documentElement.setAttribute('dir', value), dir);
-            await expect(page.locator('#storybook-root tbody tr').first()).toBeVisible();
-          };
-          await open(many);
-          const full = await measure(page);
-          expect(full.overflows).toBe(true);
-          expect(full.room, 'the scrollbar takes room').toBeGreaterThan(0);
-          if (few === undefined) {
-            await page.getByRole('searchbox').fill('zzzz');
-            await page.getByRole('searchbox').press('Enter');
-            await expect(page.locator('#storybook-root [data-rop-state]')).toBeVisible();
-          } else {
-            await open(few);
-          }
-          const short = await measure(page);
-          expect(short.overflows).toBe(false);
-          expect(short.room).toBe(full.room);
-          sameColumns(short.headers, full.headers);
-        });
-      });
-    }
+  async function open(page: Page, story: string, args: string | undefined, dir = 'ltr') {
+    await gotoStory(page, story, args);
+    await page.evaluate((value) => document.documentElement.setAttribute('dir', value), dir);
+    await expect(page.locator('#storybook-root tbody tr').first()).toBeVisible();
   }
 
-  test('rows cleared by a search and back, in the same page: the header cells stay', async ({ playwright, baseURL }) => {
-    await classic(playwright, baseURL!, async (page) => {
-      await gotoStory(page, FREE);
-      const full = await measure(page);
-      const box = page.getByRole('searchbox', { name: 'Search' });
-      await box.fill('zzzz');
-      await box.press('Enter');
-      await expect(page.locator('#storybook-root [data-rop-state]')).toBeVisible();
-      const none = await measure(page);
-      sameColumns(none.headers, full.headers);
-      await box.fill('');
-      await box.press('Enter');
-      await expect(page.locator('#storybook-root [data-rop-state]')).toHaveCount(0);
-      sameColumns((await measure(page)).headers, full.headers);
-    });
-  });
+  /** Searches for nothing: the body shows the "no results" state. */
+  async function noResults(page: Page) {
+    const box = page.locator('#storybook-root').getByRole('searchbox');
+    await box.fill('zzzz');
+    await box.press('Enter');
+    await expect(page.locator('#storybook-root [data-rop-state]')).toBeVisible();
+  }
 
   for (const dir of ['ltr', 'rtl']) {
-    test(`${dir}: the actions column and the end shade stay inside the room left by the scrollbar`, async ({ playwright, baseURL }) => {
+    test(`${dir}, height from the parent: stable keeps the header cells where they are between 200 rows and 3`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await open(page, FREE, `dataset:200;${STABLE}`, dir);
+        const full = await measure(page);
+        expect(full.overflows).toBe(true);
+        expect(full.room, 'the scrollbar takes room').toBeGreaterThan(0);
+        await open(page, FREE, `dataset:3;${STABLE}`, dir);
+        const short = await measure(page);
+        expect(short.overflows).toBe(false);
+        expect(short.room).toBe(full.room);
+        sameColumns(short.headers, full.headers);
+      });
+    });
+
+    test(`${dir}, height from maxHeight: stable keeps the header cells where they are between 200 rows and 3`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await open(page, TABLE, `dataset:200 rows;${STABLE}`, dir);
+        const full = await measure(page);
+        expect(full.overflows).toBe(true);
+        expect(full.room).toBeGreaterThan(0);
+        await open(page, TABLE, `dataset:3 rows;${STABLE}`, dir);
+        const short = await measure(page);
+        expect(short.overflows).toBe(false);
+        expect(short.room).toBe(full.room);
+        sameColumns(short.headers, full.headers);
+      });
+    });
+
+    test(`${dir}, height from the max-height of a flex ancestor: stable keeps the header cells through a search`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await open(page, FREE, `flow:!true;dataset:200;${STABLE}`, dir);
+        await scroller(page).evaluate((el) => {
+          const parent = el.parentElement!.parentElement!;
+          Object.assign(parent.style, { display: 'flex', flexDirection: 'column', maxHeight: '500px' });
+        });
+        const full = await measure(page);
+        expect(full.overflows).toBe(true);
+        expect(full.room).toBeGreaterThan(0);
+        await noResults(page);
+        const none = await measure(page);
+        expect(none.overflows).toBe(false);
+        sameColumns(none.headers, full.headers);
+      });
+    });
+
+    test(`${dir}: with stable, the actions column and the end shade stay inside the room left by the scrollbar`, async ({ playwright, baseURL }) => {
       await classic(playwright, baseURL!, async (page) => {
         await page.setViewportSize({ width: 390, height: 700 });
-        await gotoStory(page, ROW_ACTIONS);
-        await page.evaluate((value) => document.documentElement.setAttribute('dir', value), dir);
+        await open(page, ROW_ACTIONS, STABLE, dir);
         const state = () =>
           scroller(page).evaluate((el) => {
             const left = el.getBoundingClientRect().left + el.clientLeft;
@@ -170,34 +190,53 @@ test.describe('the room of a classic scrollbar (#1120)', () => {
     });
   }
 
-  test('a report in the flow of the page keeps its whole width', async ({ playwright, baseURL }) => {
+  test('by default the room is taken only by a scrollbar that is there', async ({ playwright, baseURL }) => {
     await classic(playwright, baseURL!, async (page) => {
-      for (const args of ['flow:!true;dataset:3', 'flow:!true;dataset:200']) {
-        await gotoStory(page, FREE, args);
-        await expect(page.locator('#storybook-root tbody tr').first()).toBeVisible();
-        const flow = await measure(page);
-        expect(flow.room, args).toBe(0);
-        expect(flow.overflows, args).toBe(false);
-      }
+      await open(page, FREE, 'dataset:200');
+      expect((await measure(page)).room).toBeGreaterThan(0);
+      await open(page, FREE, 'dataset:3');
+      expect((await measure(page)).room).toBe(0);
     });
   });
-});
 
-test('scrollbars that take no space: a bounded report keeps its whole width, with rows to scroll and without (#1120)', async ({ page }) => {
-  for (const args of ['dataset:3', 'dataset:200']) {
-    await gotoStory(page, FREE, args);
-    await expect(page.locator('#storybook-root tbody tr').first()).toBeVisible();
-    // Where the scrollbars of the engine do take space, the previous tests apply.
-    const { room, bar } = await scroller(page).evaluate((el) => {
-      const probe = document.createElement('div');
-      probe.style.cssText = 'position:absolute;width:100px;height:100px;overflow-y:scroll';
-      document.body.append(probe);
-      const width = probe.offsetWidth - probe.clientWidth;
-      probe.remove();
-      return { room: (el as HTMLElement).offsetWidth - el.clientWidth, bar: width };
+  // Tables in the flow of the page whose container is taller than them, for one reason or another: by default nothing
+  // is reserved, and the columns are the same with rows and without.
+  const rootOf = `const root = document.querySelector('#storybook-root table').parentElement.parentElement;`;
+  for (const [name, layout] of [
+    ['in a grid cell beside a taller neighbour', `${rootOf}
+      const row = document.createElement('div');
+      row.style.cssText = 'display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px';
+      const side = document.createElement('aside');
+      side.style.height = '900px';
+      root.parentElement.append(row);
+      row.append(side, root);`],
+    ['with a min-height on its container', `${rootOf} root.style.minHeight = '600px';`],
+  ] as const) {
+    test(`by default, a report in the flow of the page ${name} keeps its whole width, with rows and without`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await open(page, FLOW, undefined);
+        await page.evaluate(layout);
+        const full = await measure(page);
+        expect(full.room).toBe(0);
+        await noResults(page);
+        const none = await measure(page);
+        expect(none.room).toBe(0);
+        sameColumns(none.headers, full.headers);
+      });
     });
-    expect(room, args).toBe(bar);
   }
+
+  test('stable reserves nothing where the scrollbars are drawn over the content', async ({ playwright, baseURL }) => {
+    await classic(
+      playwright,
+      baseURL!,
+      async (page) => {
+        await open(page, FREE, `dataset:3;${STABLE}`);
+        expect((await measure(page)).room).toBe(0);
+      },
+      { isMobile: true, hasTouch: true },
+    );
+  });
 });
 
 test.describe('LocalizedBar story (#710)', () => {

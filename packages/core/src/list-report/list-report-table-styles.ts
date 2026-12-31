@@ -17,16 +17,18 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // row less 7px (the cell of a one-line link, the box around a checkbox). It is the sum of that and of the header's real
 // height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate).
-// The room of a classic vertical scrollbar is kept while the container's height is bounded (`data-rop-scrollbar-room`, see
-// `useOverflowEdges`), so that the columns do not move when the scrollbar comes and goes.
 // The end-aligned cells and headers have digits of one width: the values of a numeric column stack, and an updated one
 // keeps its width. One rule here, not a class on every cell (the markup of a row has a budget), with no specificity, so
 // any class of the content wins.
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
 // a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto supports-[scrollbar-gutter:stable]:data-[rop-scrollbar-room]:[scrollbar-gutter:stable] [:where(&_:is(th,td).text-end)]:tabular-nums font-rop-sans text-rop-body text-rop-text ' +
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto [:where(&_:is(th,td).text-end)]:tabular-nums font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
+
+// `scrollbarGutter="stable"`: the room of a classic vertical scrollbar is kept with and without rows to scroll. Guarded
+// because the property is not Baseline Widely available: without it the room is not kept, and nothing else changes.
+export const stableGutterClass = 'supports-[scrollbar-gutter:stable]:[scrollbar-gutter:stable]';
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
 // cells included, under the focus line of the scroller.

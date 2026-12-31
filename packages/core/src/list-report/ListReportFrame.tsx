@@ -195,6 +195,7 @@ export interface ListReportFrameTableProps<Row> {
   onRetry: (() => void) | undefined;
   onClearFilters: () => void;
   loadingRowCount: number | undefined;
+  scrollbarGutter: 'auto' | 'stable' | undefined;
   labels: Partial<ListReportFrameLabels> | undefined;
   rowActions: ListReportRowActions<Row> | undefined;
   rowActionsInline: number | undefined;
@@ -259,6 +260,12 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * @default 5
    */
   loadingRowCount?: number;
+  /**
+   * Passed to `renderTable` as is. `stable` keeps the room of the vertical scrollbar of the table's container, so that
+   * the columns do not move when the rows come and go in a report of bounded height (see `ListReportTable`).
+   * @default 'auto'
+   */
+  scrollbarGutter?: 'auto' | 'stable';
   /** Texts of the table (passed as is) and of the count. */
   labels?: Partial<ListReportFrameLabels>;
   /**
@@ -395,6 +402,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     onRetry,
     onClearFilters,
     loadingRowCount,
+    scrollbarGutter,
     labels,
     filtersLabel,
     searchLabel,
@@ -728,6 +736,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         onRetry,
         onClearFilters: onClearFilters ?? clearFilters,
         loadingRowCount,
+        scrollbarGutter,
         labels,
         rowActions,
         rowActionsInline,

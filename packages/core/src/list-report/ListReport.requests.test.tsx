@@ -104,56 +104,26 @@ describe('ListReport: tabular figures in end-aligned columns (#1119)', () => {
   });
 });
 
-describe('ListReport: the scroller reserves its scrollbar (#1120)', () => {
-  const ATTR = 'data-rop-scrollbar-room';
+describe('ListReport: scrollbarGutter (#1120)', () => {
+  const CLASS = 'supports-[scrollbar-gutter:stable]:[scrollbar-gutter:stable]';
   const scroller = () => screen.getByRole('table').parentElement!;
-  /** Heights of the container and of its table, and the space a scrollbar takes (0: overlay or hidden scrollbars). */
-  const layout = ({ container, table, scrollbar }: { container: number; table: number; scrollbar: number }) => {
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(container);
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(table);
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100 - scrollbar);
-  };
 
-  it.each([
-    ['room to spare', 600, 300, true],
-    ['rows scrolled', 600, 900, true],
-    ['as tall as its table (flow of the page)', 300, 300, false],
-    ['a rounding pixel', 301, 300, false],
-    ['two pixels of room', 302, 300, true],
-  ])('%s: the room of the scrollbar is kept or not', (_name, container, table, kept) => {
-    layout({ container, table, scrollbar: 15 });
-    render(<Host />);
-    expect(scroller().hasAttribute(ATTR)).toBe(kept);
-    expect(scroller()).toHaveClass('supports-[scrollbar-gutter:stable]:data-[rop-scrollbar-room]:[scrollbar-gutter:stable]');
-  });
-
-  it('nothing is kept where scrollbars take no space, however the height is bounded', () => {
-    layout({ container: 600, table: 900, scrollbar: 0 });
-    render(<Host />);
-    expect(scroller().hasAttribute(ATTR)).toBe(false);
-  });
-
-  it('the element that measures the scrollbar does not stay in the page', () => {
-    layout({ container: 600, table: 900, scrollbar: 15 });
-    const append = vi.spyOn(document.body, 'append');
-    render(<Host />);
-    expect(append).toHaveBeenCalledTimes(1);
-    expect((append.mock.calls[0]![0] as HTMLElement).isConnected).toBe(false);
-  });
-
-  function Bounded({ maxHeight }: { maxHeight?: number | string }) {
+  function Bare({ gutter }: { gutter?: 'auto' | 'stable' }) {
     const table = useListReport<Row>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id });
-    return <ListReportTable table={table} aria-label="Invoices" maxHeight={maxHeight} />;
+    return <ListReportTable table={table} aria-label="Invoices" scrollbarGutter={gutter} />;
   }
 
   it.each([
-    ['400px, before the rows reach it', 400, true],
-    ['100% of a parent with no height', '100%', false],
-    ['none', undefined, false],
-  ])('maxHeight %s', (_name, maxHeight, kept) => {
-    layout({ container: 300, table: 300, scrollbar: 15 });
-    render(<Bounded maxHeight={maxHeight} />);
-    expect(scroller().hasAttribute(ATTR)).toBe(kept);
+    ['not given', undefined, false],
+    ['auto', 'auto' as const, false],
+    ['stable', 'stable' as const, true],
+  ])('%s: the scroller keeps the room of its scrollbar or not', (_name, gutter, kept) => {
+    for (const element of [<Host key="report" scrollbarGutter={gutter} />, <Bare key="table" gutter={gutter} />]) {
+      const view = render(element);
+      expect(scroller().classList.contains(CLASS)).toBe(kept);
+      // Nothing of the prop reaches the DOM.
+      expect(view.container.querySelector('[scrollbargutter], [scrollbarGutter]')).toBeNull();
+      view.unmount();
+    }
   });
 });

@@ -60,6 +60,7 @@ interface ShowcaseArgs {
   filterBarLabel?: string;
   filterBarLabelledBy?: string;
   showCount?: boolean;
+  scrollbarGutter?: 'auto' | 'stable';
   /** Fixture: the name of the tone of the error strip (`labels.errorTone`). */
   errorTone?: string;
   /** Fixture: a visible heading beside the button, for `filterBarLabelledBy` to name (id `localized-bar-name`). */
@@ -100,6 +101,7 @@ function Showcase({
   filterBarLabelledBy,
   demoBar,
   showCount,
+  scrollbarGutter,
   errorTone,
   barHeading,
 }: ShowcaseArgs) {
@@ -161,6 +163,7 @@ function Showcase({
           status={simulating ? 'loading' : status}
           onRetry={onRetry}
           showCount={showCount}
+          scrollbarGutter={scrollbarGutter}
           searchLabel={searchLabel}
           clearSearchLabel={clearSearchLabel}
           searchPlaceholder={searchPlaceholder}
@@ -224,6 +227,7 @@ const meta: Meta<ShowcaseArgs> = {
     filterBarLabel: { control: 'text' },
     filterBarLabelledBy: { control: 'text' },
     showCount: { control: 'boolean' },
+    scrollbarGutter: { control: 'radio', options: ['auto', 'stable'] },
     dataset: storyControl({
       control: 'select',
       options: [0, 3, 200, 1200, 5000, 10000],
@@ -260,6 +264,7 @@ const meta: Meta<ShowcaseArgs> = {
   args: {
     status: 'ready',
     showCount: true,
+    scrollbarGutter: 'auto',
     dataset: 200,
     locale: 'en-US',
     searchCommitDelay: 300,

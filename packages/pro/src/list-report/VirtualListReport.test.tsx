@@ -523,4 +523,13 @@ describe('VirtualListReport: props and texts of the frame (#710, #810, #811)', (
     render(<Forwarded status="error" labels={{ errorTone: 'Errore' }} />);
     expect(document.querySelector('[data-rop-state] .sr-only')?.textContent).toBe('Errore: ');
   });
+
+  it('forwards scrollbarGutter to the scroller of the virtualized table (#1120)', () => {
+    const CLASS = 'supports-[scrollbar-gutter:stable]:[scrollbar-gutter:stable]';
+    const { rerender } = render(<Forwarded />);
+    const scroller = () => screen.getByRole('table').parentElement!;
+    expect(scroller()).not.toHaveClass(CLASS);
+    rerender(<Forwarded scrollbarGutter="stable" />);
+    expect(scroller()).toHaveClass(CLASS);
+  });
 });

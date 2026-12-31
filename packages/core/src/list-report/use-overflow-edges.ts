@@ -8,27 +8,6 @@ export const OVERFLOW_START_ATTR = 'data-rop-overflow-start';
 export const OVERFLOW_END_ATTR = 'data-rop-overflow-end';
 
 /**
- * Attribute set on the scroll container while the room of its vertical scrollbar is kept: its height is bounded (a
- * `max-height` in px, room to spare, or rows scrolled), so a scrollbar can come and go, and scrollbars take space. A
- * table in the flow of the page is as tall as its rows, never scrolls vertically, and keeps its whole width.
- */
-export const SCROLLBAR_ROOM_ATTR = 'data-rop-scrollbar-room';
-
-/**
- * Whether a scrollbar takes space from its box. Asked to the browser, because `scrollbar-gutter` alone does not tell:
- * Chromium with its scrollbars hidden (`--hide-scrollbars`, the default of headless runs) still reserves the width of
- * one, and every table would be narrower by a scrollbar that never shows.
- */
-function scrollbarsTakeSpace(doc: Document): boolean {
-  const probe = doc.createElement('div');
-  probe.style.cssText = 'position:absolute;visibility:hidden;width:100px;height:100px;overflow-y:scroll';
-  doc.body.append(probe);
-  const takes = probe.offsetWidth > probe.clientWidth;
-  probe.remove();
-  return takes;
-}
-
-/**
  * Where the edge layer must draw its shades, in px, or `null` when nothing overflows sideways (no
  * layer at all). `height` is the scrollport's (`clientHeight`), or the table's when the table is
  * shorter than the scrollport: the shades end where the last row ends and never cover the empty room
@@ -68,8 +47,7 @@ function isAncestorOrSelf(node: Node, el: Element): boolean {
 }
 
 /**
- * Tracks which inline edges of the List Report's scroll container hide columns, and whether the room of
- * its vertical scrollbar is kept ({@link SCROLLBAR_ROOM_ATTR}). The state of the edges is written
+ * Tracks which inline edges of the List Report's scroll container hide columns. The state is written
  * on the container itself, as `data-rop-overflow-start` / `data-rop-overflow-end` (present or absent),
  * straight to the DOM: a scroll never renders anything, and an attribute is touched only when its
  * boolean changes. The geometry of the shades goes to `sink` (the edge layer's handle), only when the
@@ -166,19 +144,11 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
         dirs.observe(root, options);
       }
     }
-    // Layout heights, not rectangles: a container that enters with a scale would look bounded. A `max-height` in % is
-    // left to the heights: it bounds nothing in a parent without a height.
-    const isBounded = () => {
-      const table = el.querySelector<HTMLElement>(':scope > table');
-      return table !== null && (Math.abs(el.clientHeight - table.offsetHeight) > 1 || getComputedStyle(el).maxHeight.endsWith('px'));
-    };
-    let takesSpace: boolean | undefined;
     return {
       target: el,
       // The table is a child: its box changes with the columns and the rows.
       children: true,
       update: () => {
-        el.toggleAttribute(SCROLLBAR_ROOM_ATTR, isBounded() && (takesSpace ??= scrollbarsTakeSpace(el.ownerDocument)));
         lastLeft = el.scrollLeft;
         measure(true);
       },
@@ -187,7 +157,6 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
         dirs?.disconnect();
         el.removeAttribute(OVERFLOW_START_ATTR);
         el.removeAttribute(OVERFLOW_END_ATTR);
-        el.removeAttribute(SCROLLBAR_ROOM_ATTR);
       },
     };
   }, [containerRef, sinkRef]);
