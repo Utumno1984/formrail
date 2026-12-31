@@ -101,11 +101,29 @@ const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((value, index) => Math.abs(value - b[index]!) <= TOLERANCE);
 
 const FOCUSABLE = 'a[href],button:not(:disabled)';
+const focusable = (el: Element | null | undefined) => (el?.matches(FOCUSABLE) ? el : el?.querySelector(FOCUSABLE)) as HTMLElement | null | undefined;
+
+/**
+ * Who gets the focus of a trigger that is gone: the Tab stop of the line, else its last item that takes the focus, never
+ * `primary` (its index among the items on the line): an Enter would do what nobody asked for. With no such item, the line
+ * itself, which takes the focus from now until it loses it: focus it at once.
+ */
+export function heirOfTrigger(line: HTMLElement, primary: number): HTMLElement {
+  const others = [...line.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE)).flatMap((el, index) => (index === primary ? [] : (focusable(el) ?? [])));
+  const heir = others.find((el) => el.getAttribute('tabindex') === '0') ?? others.pop();
+  if (heir) return heir;
+  const reset = () => line.removeAttribute('tabindex');
+  line.tabIndex = -1;
+  line.addEventListener('focusout', reset, { once: true });
+  // Not focused after all: a line that is hidden, an overlay that gives the focus elsewhere.
+  queueMicrotask(() => document.activeElement !== line && reset());
+  return line;
+}
 
 /**
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
- * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
- * `primary`: when no other item takes it, it stays on the line itself.
+ * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away: see
+ * `heirOfTrigger`).
  *
  * The focus moves at once. With nothing left in the menu the move is also returned, to be made again if the focus is on
  * nothing when the menu is gone: a menu that is a panel has a focus trap, which takes back a focus that moves out of it.
@@ -118,21 +136,15 @@ function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: reado
   if (lost && !menu) return undefined;
   const items = [...container.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE));
   const trigger = container.querySelector(`[${OVERFLOW_MORE}]`);
-  const focusable = (el: Element | null | undefined) => (el?.matches(FOCUSABLE) ? el : el?.querySelector(FOCUSABLE)) as HTMLElement | null | undefined;
   const focus = (el: Element | null | undefined) => () => focusable(el)?.focus({ preventScroll: true });
   let move: (() => void) | undefined;
   if (lost || trigger?.contains(active) || menu?.contains(active)) {
     const index = active?.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
     if (index && !next.includes(Number(index))) move = focus(items[Number(index)]);
     else if (next.length === 0) {
-      const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
-      move = last
-        ? focus(last)
-        : () => {
-            container.tabIndex = -1;
-            container.focus({ preventScroll: true });
-            container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
-          };
+      const heir = heirOfTrigger(container, primary);
+      // The line takes the focus only right after it is asked.
+      move = () => (heir === container ? heirOfTrigger(container, primary) : heir).focus({ preventScroll: true });
     }
   } else if (next.some((index) => items[index]?.contains(active))) {
     move = focus(trigger);

@@ -8,6 +8,7 @@ import {
   useState,
   type HTMLAttributes,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactElement,
   type RefObject,
   type SVGProps,
@@ -18,7 +19,7 @@ import { Icon } from '../icon/Icon';
 import { designWarn } from '../internal/design-warn';
 import { presentReason } from '../internal/disabled-reason';
 import { moreIcon as dotsIcon } from '../internal/icons';
-import { OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/measured-overflow';
+import { heirOfTrigger, OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/measured-overflow';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
 import { setFocusHeir } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
@@ -134,6 +135,9 @@ const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', 
 const MORE = 'more';
 const stopOf = (action: ActionBarAction) => `action:${action.id}`;
 
+/** How long after the end of a press its click can come, in ms: under a finger some browsers wait for a second tap. */
+const CLICK_WAIT = 400;
+
 const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBarAction) => boolean) =>
   actions.flatMap((action, index) => (test(action) ? [index] : []));
 
@@ -247,33 +251,61 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const hidden = actions.map((action, index) => ({ action, index })).filter(({ index }) => hides(index));
   const hasMenu = measuring || !!frozen || hidden.length > 0;
 
+  // The press that closes the menu is on a button of the line, which stays under the pointer until its click.
+  const pressed = useRef(false);
   const onOpenChange = (opens: boolean) => {
     setOpen(opens);
     if (!opens) return;
+    pressed.current = false;
     // Opened again before the focus is back: still the same.
     setFrozen((before) => before ?? { line: onLine.map((index) => actions[index]!.id), primary: actions[primary]?.id });
     if (presentation) setOpensAs(presentation());
+  };
+  // A press in the menu gets here too, through React.
+  const onPress = (event: PointerEvent<HTMLDivElement>) => {
+    rest.onPointerDownCapture?.(event);
+    pressed.current = event.button === 0 && event.currentTarget.contains(event.target as Node);
   };
   const empty = open && hidden.length === 0;
   useIsomorphicLayoutEffect(() => {
     if (empty) setOpen(false);
   }, [empty]);
   // In the frame in which the menu gives the focus back, and after it (its effect comes first): the split finds the focus
-  // on the button of the menu, and moves it to the line if the button goes away.
+  // on the button of the menu, and moves it to the line if the button goes away. After a press on the line, in the frame
+  // after its click.
   useEffect(() => {
     if (open || !frozen) return undefined;
-    const frame = requestAnimationFrame(() => flushSync(() => setFrozen(null)));
-    return () => cancelAnimationFrame(frame);
+    let frame = 0;
+    let timer = 0;
+    const split = () => void (frame ||= requestAnimationFrame(() => flushSync(() => setFrozen(null))));
+    // Any sign that the pointer is up will do: a release can be missed (a system dialog, a drag). Then the click, if there is one.
+    const up = (event: Event) => {
+      if (!((event as MouseEvent).buttons & 1)) timer ||= window.setTimeout(split, CLICK_WAIT);
+    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    if (pressed.current) {
+      for (const type of ['pointerup', 'pointercancel', 'pointermove']) window.addEventListener(type, up, { capture: true, signal });
+      window.addEventListener('blur', up, { signal });
+      window.addEventListener('click', split, { capture: true, signal });
+    } else split();
+    return () => {
+      listeners.abort();
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
   }, [open, frozen]);
-  // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the Tab stop of the bar.
-  // With the bar gone too, never to what is in it (its Tab stop can be this very button): the part around it says where.
+  // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the line, as when that button
+  // goes away with the focus. With the bar gone too, never to what is in it (its Tab stop can be this very button): the part around it says where.
+  const primaryAt = useRef(0);
   const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
     const bar = trigger?.parentElement;
-    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? bar.querySelector<HTMLElement>('[tabindex="0"]') : bar]);
+    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? heirOfTrigger(bar, primaryAt.current) : bar]);
   }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);
   const last = onLine.filter((index) => index === primary);
+  primaryAt.current = line.length;
   const stopsOf = (indexes: number[]) =>
     indexes.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
   const stops = [...stopsOf(line), ...(hasMenu ? [MORE] : []), ...stopsOf(last)];
@@ -339,7 +371,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   };
 
   return (
-    <div {...rest} ref={composed} role="toolbar" aria-label={name} onKeyDown={moveFocus} className={cn(BAR, frozen && 'overflow-x-clip', className)}>
+    <div {...rest} ref={composed} role="toolbar" aria-label={name} onPointerDownCapture={onPress} onKeyDown={moveFocus} className={cn(BAR, frozen && 'overflow-x-clip', className)}>
       {/* Not one list with keys: React would move the buttons that keep their role too, and a moved button loses the focus. */}
       {line.map(button)}
       {hasMenu ? (

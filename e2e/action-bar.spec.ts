@@ -224,7 +224,84 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
       await page.keyboard.press('Escape');
       await expect(button(page, 'Duplicate')).toBeFocused();
     });
+
+    test(`the focus given back by a dialog never goes to the primary by itself (${width}px) @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, 'internal-actionbarfixture--changing');
+      const line = page.locator('[role="toolbar"] button');
+      const dialog = page.getByRole('dialog');
+      await change(page, all, 'Publish');
+      await expect(line).toHaveText(['Duplicate', 'More actions', 'Publish']);
+      // The primary is the Tab stop, the menu is opened by a press, the bar gets wider.
+      await button(page, 'Publish').focus();
+      await button(page, 'More actions').click();
+      await page.getByRole('menuitem', { name: 'Archive' }).click();
+      await expect(dialog).toBeVisible();
+      await page.getByTestId('container').evaluate((el) => (el.style.width = '560px'));
+      await expect(line).toHaveText(['Duplicate', 'Export', 'Archive', 'Share', 'Publish']);
+      await page.keyboard.press('Escape');
+      await expect(button(page, 'Share')).toBeFocused();
+      // Only the primary is left.
+      await page.getByTestId('container').evaluate((el) => (el.style.width = '330px'));
+      await expect(line).toHaveText(['Duplicate', 'More actions', 'Publish']);
+      await button(page, 'More actions').focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('menuitem', { name: 'Export' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toBeVisible();
+      await change(page, ['Publish'], 'Publish');
+      await expect(line).toHaveText(['Publish']);
+      await page.keyboard.press('Escape');
+      await expect(bar(page)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await page.keyboard.press('ArrowRight');
+      await expect(button(page, 'Publish')).toBeFocused();
+      await expect(bar(page)).not.toHaveAttribute('tabindex');
+    });
   }
+
+  // The room changes with the menu open, then a press on a button that the new split moves, or takes off the line.
+  const cases = {
+    wider: { from: 330, to: 560, name: 'Publish', before: ['Duplicate', 'More actions', 'Publish'], after: ['Duplicate', 'Export', 'Archive', 'Share', 'Publish'] },
+    narrower: { from: 420, to: 330, name: 'Export', before: ['Duplicate', 'Export', 'More actions', 'Publish'], after: ['Duplicate', 'More actions', 'Publish'] },
+  };
+  const press = async (page: Page, { from, to, name, before, after }: typeof cases.wider, how: (x: number, y: number) => Promise<void>) => {
+    await page.setViewportSize({ width: 1280, height: 700 });
+    await gotoStory(page, 'internal-actionbarfixture--changing');
+    const line = page.locator('[role="toolbar"] button');
+    await change(page, all, 'Publish');
+    await resize(page, from);
+    await expect(line).toHaveText(before);
+    await button(page, 'More actions').click();
+    await expect(page.getByRole('menu')).toBeVisible();
+    await resize(page, to);
+    await expect(line).toHaveText(before);
+    const box = (await button(page, name).boundingBox())!;
+    await how(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(line).toHaveText(after);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(bar(page).locator(':focus')).toHaveCount(1);
+  };
+
+  for (const [name, values] of Object.entries(cases)) {
+    // How long the button of the mouse is down: a click takes some frames.
+    for (const delay of [0, 60, 200]) {
+      test(`the bar gets ${name}, then a press of ${delay}ms on the line: the menu closes and the action runs @engines`, async ({ page }) => {
+        await press(page, values, (x, y) => page.mouse.click(x, y, { delay }));
+      });
+    }
+  }
+
+  test.describe('under a finger', () => {
+    test.use({ hasTouch: true });
+    test('the bar gets wider, then a tap on the line: the menu closes and the action runs @engines', async ({ page }) => {
+      await press(page, cases.wider, (x, y) => page.touchscreen.tap(x, y));
+    });
+  });
 });
 
 test.describe('Primitives/ActionBar under a finger', () => {

@@ -1087,6 +1087,85 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     expect(screen.getByRole('button', { name: to })).toHaveFocus();
   });
 
+  const PageWithDialog = ({ actions, children }: { actions: ActionBarAction[]; children?: ReactNode }) => {
+    const [asks, setAsks] = useState(false);
+    return (
+      <>
+        <Bar actions={actions.map((a) => ({ ...a, onSelect: () => (a.onSelect(), setAsks(true)) }))} />
+        {children}
+        <Dialog open={asks} onOpenChange={setAsks}>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>Sure?</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  };
+  it.each([
+    ['only the primary is left: the bar has it, then the primary with an arrow key', [primary('pppp')]],
+    ['only a disabled action is left, with the primary', [action('aaaa', { disabled: true }), primary('pppp')]],
+    ['only disabled actions are left: the bar has it', [action('aaaa', { disabled: true }), action('pppp', { disabled: true })]],
+  ])('a dialog opened from the menu, closed when %s', async (_case, left) => {
+    page.resizeTo(80);
+    const { rerender } = render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    expect(line()).toEqual(['More', 'pppp']);
+    await open('{Enter}');
+    await settled();
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    rerender(<PageWithDialog actions={left} />);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    const bar = screen.getByRole('toolbar');
+    expect(bar).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    if (left.every(({ disabled }) => disabled)) return;
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it('a dialog opened from a menu opened by a press, with the primary as the Tab stop, closed when everything fits: the focus goes to another action', async () => {
+    page.resizeTo(80);
+    render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    act(() => screen.getByRole('button', { name: 'pppp' }).focus());
+    await userEvent.click(more());
+    await userEvent.click(item('bbbb'));
+    await settled();
+    page.resizeTo(1000);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee', 'pppp']);
+    expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
+  });
+
+  it('a dialog closed when the bar cannot take the focus leaves no Tab stop on it', async () => {
+    page.resizeTo(80);
+    const { rerender } = render(<PageWithDialog actions={[...five(), primary('pppp')]} />);
+    await open('{Enter}');
+    await settled();
+    rerender(<PageWithDialog actions={[primary('pppp')]} />);
+    const bar = screen.getByRole('toolbar', { hidden: true });
+    // What a browser does with an element that is not rendered.
+    bar.focus = () => {};
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(document.body).toHaveFocus();
+    expect(bar).not.toHaveAttribute('tabindex');
+  });
+
+  it('Escape: the line is split again in the frame that gives the focus back', async () => {
+    page.resizeTo(120);
+    render(<Bar actions={five()} />);
+    await open();
+    page.resizeTo(1000);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    // Registered after the one of the bar: the same frame.
+    const seen = await new Promise((resolve) => requestAnimationFrame(() => resolve([line(), document.activeElement?.textContent])));
+    expect(seen).toEqual([['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 'eeee']);
+    await settled();
+  });
+
   it('a resize and other actions at once, then the actions of before: the resize counts when the menu closes', async () => {
     page.resizeTo(120);
     const { rerender } = render(<Bar actions={five()} />);
@@ -1109,6 +1188,115 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     await close();
     observer.disconnect();
     expect([...seen]).toEqual([]);
+  });
+});
+
+describe('ActionBar: a press on the line closes the menu', () => {
+  const frozen = ['aaaa', 'More', 'pppp'];
+  const fresh = ['aaaa', 'bbbb', 'cccc', 'pppp'];
+  const button = (name: string) => screen.getByRole('button', { name });
+  const start = async (props: Partial<ActionBarProps> = {}) => {
+    page.resizeTo(120);
+    render(<Bar actions={[...three(), action('pppp', { emphasis: 'primary' })]} {...props} />);
+    await userEvent.click(more());
+    page.resizeTo(1000);
+    await settled();
+    expect(onLine()).toEqual(frozen);
+  };
+  const press = async (name: string, init = {}) => {
+    fireEvent.pointerDown(button(name), { button: 0, buttons: 1, ...init });
+    expect(screen.queryByRole('menu')).toBeNull();
+    await settled();
+  };
+  const waited = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  it.each(['mouse', 'touch', 'pen'])('nothing moves until the click, which runs the action once (%s)', async (pointerType) => {
+    const onSelect = vi.fn();
+    const onPointerDownCapture = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect })], onPointerDownCapture });
+    onPointerDownCapture.mockClear();
+    const pressed = button('pppp');
+    await press('pppp', { pointerType });
+    expect(onPointerDownCapture).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(pressed, { buttons: 1 });
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(pressed, { pointerType });
+    // The click of a finger can come some frames later.
+    await waited(100);
+    expect(onLine()).toEqual(frozen);
+    fireEvent.click(pressed);
+    await settled();
+    expect(onLine()).toEqual(fresh);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('on the button of the menu too: it stays until its click', async () => {
+    await start();
+    await press('More');
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(more());
+    fireEvent.click(more());
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['released outside the bar', () => fireEvent.pointerUp(document.body)],
+    ['cancelled', () => fireEvent.pointerCancel(document.body)],
+    ['released where the page does not see it, then the pointer moves', () => fireEvent.pointerMove(document.body)],
+    ['released with another button still down', () => fireEvent.pointerMove(document.body, { buttons: 2 })],
+    ['cut by another window', () => fireEvent.blur(window)],
+  ])('%s, with no click: the line is split again', async (_, end) => {
+    await start();
+    await press('aaaa');
+    // Longer than the wait for the click: it starts at the end of the press. A focus that moves is not one.
+    fireEvent.blur(button('aaaa'));
+    await waited(500);
+    expect(onLine()).toEqual(frozen);
+    end();
+    await waited(500);
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['with another button', () => fireEvent.pointerDown(button('aaaa'), { button: 2, buttons: 2 })],
+    ['outside the bar', () => fireEvent.pointerDown(document.body, { button: 0, buttons: 1 })],
+  ])('a press %s waits for nothing', async (_, down) => {
+    await start();
+    down();
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('the menu opened again and closed by a key during the press: no wait is left', async () => {
+    await start();
+    await press('aaaa');
+    fireEvent.keyDown(more(), { key: 'ArrowUp' });
+    await settled();
+    await close();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('a press in the menu waits for nothing', async () => {
+    await start();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'bbbb' }));
+    await settled();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it('the bar gone during the press: nothing is left listening', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const remove = vi.fn();
+    const add = window.addEventListener.bind(window);
+    await start();
+    vi.spyOn(window, 'addEventListener').mockImplementation((type: string, listener: unknown, options: unknown) => {
+      (options as AddEventListenerOptions)?.signal?.addEventListener('abort', () => remove(type));
+      add(type, listener as EventListener, options as AddEventListenerOptions);
+    });
+    await press('aaaa');
+    cleanup();
+    expect(remove.mock.calls.flat().sort()).toEqual(['blur', 'click', 'pointercancel', 'pointermove', 'pointerup']);
+    expect(error).not.toHaveBeenCalled();
   });
 });
 
