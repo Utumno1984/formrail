@@ -65,8 +65,8 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  * - Every row has the height of `--rop-list-report-row-height`.
  * - With classic scrollbars (those that take room), a container whose height is bounded (`maxHeight`, or a height
  *   from its parent) keeps the room of the vertical scrollbar (`scrollbar-gutter: stable`), so the columns do not move
- *   when it comes and goes. In the flow of the page, where the table is as tall as its rows, nothing is reserved. A
- *   container bounded only by a CSS `max-height` of your own reserves it once its rows overflow: pass `maxHeight`.
+ *   when it comes and goes. In the flow of the page, where the table is as tall as its rows, nothing is reserved; a
+ *   scrollbar drawn over the content takes no room, and nothing is reserved for it either.
  * - States: `status="loading"` shows `loadingRowCount` skeleton rows (or keeps the rows it has),
  *   `"error"` replaces the body with an error strip, and a `ready` table without visible rows says
  *   whether there is no data at all or no result for the current filters. The header, the column

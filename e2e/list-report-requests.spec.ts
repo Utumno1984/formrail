@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type PlaywrightWorkerArgs } from '@playwright/test';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const FREE = 'floorplans-list-report--no-play';
@@ -62,7 +62,7 @@ test.describe('tabular figures (#1119)', () => {
 test.describe('the room of a classic scrollbar (#1120)', () => {
   test.skip(({ browserName }) => browserName !== 'chromium', 'only Chromium has a switch for the scrollbars that take space');
 
-  async function classic(playwright: typeof import('@playwright/test'), baseURL: string, run: (page: Page, errors: string[]) => Promise<void>) {
+  async function classic(playwright: PlaywrightWorkerArgs['playwright'], baseURL: string, run: (page: Page, errors: string[]) => Promise<void>) {
     const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
     try {
       const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
@@ -181,6 +181,23 @@ test.describe('the room of a classic scrollbar (#1120)', () => {
       }
     });
   });
+});
+
+test('scrollbars that take no space: a bounded report keeps its whole width, with rows to scroll and without (#1120)', async ({ page }) => {
+  for (const args of ['dataset:3', 'dataset:200']) {
+    await gotoStory(page, FREE, args);
+    await expect(page.locator('#storybook-root tbody tr').first()).toBeVisible();
+    // Where the scrollbars of the engine do take space, the previous tests apply.
+    const { room, bar } = await scroller(page).evaluate((el) => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:absolute;width:100px;height:100px;overflow-y:scroll';
+      document.body.append(probe);
+      const width = probe.offsetWidth - probe.clientWidth;
+      probe.remove();
+      return { room: (el as HTMLElement).offsetWidth - el.clientWidth, bar: width };
+    });
+    expect(room, args).toBe(bar);
+  }
 });
 
 test.describe('LocalizedBar story (#710)', () => {

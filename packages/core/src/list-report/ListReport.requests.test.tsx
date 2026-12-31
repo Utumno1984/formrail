@@ -88,19 +88,31 @@ describe('ListReport: tabular figures in end-aligned columns (#1119)', () => {
     ...Array.from(document.querySelectorAll(`tbody > tr > td:nth-child(${column + 1})`)),
   ];
 
-  it('header and cells of an end column have them, the others do not', () => {
+  // jsdom does not lay out the style sheet: the rule is on the container, and the e2e test reads the computed style.
+  it('one rule on the container reaches the header and the cells of an end column, and no other cell', () => {
     render(<Host />);
+    const scroller = screen.getByRole('table').parentElement!;
+    const variant = Array.from(scroller.classList).find((name) => name.endsWith(':tabular-nums'))!;
+    const selector = /^\[:where\(&_(.+)\)\]:tabular-nums$/.exec(variant)![1]!;
+    expect(Array.from(scroller.querySelectorAll(selector))).toEqual(cellsOf(2));
     expect(cellsOf(2)).toHaveLength(1 + ROWS.length);
-    for (const cell of cellsOf(2)) expect(cell).toHaveClass('tabular-nums', 'text-end');
-    for (const cell of [...cellsOf(0), ...cellsOf(1)]) expect(cell).not.toHaveClass('tabular-nums');
+  });
+
+  it('adds no class to the cells', () => {
+    render(<Host />);
+    for (const cell of cellsOf(2)) expect(cell).not.toHaveClass('tabular-nums');
   });
 });
 
 describe('ListReport: the scroller reserves its scrollbar (#1120)', () => {
+  const ATTR = 'data-rop-scrollbar-room';
   const scroller = () => screen.getByRole('table').parentElement!;
-  const heights = (clientHeight: number, tableHeight: number) => {
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(clientHeight);
-    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(tableHeight);
+  /** Heights of the container and of its table, and the space a scrollbar takes (0: overlay or hidden scrollbars). */
+  const layout = ({ container, table, scrollbar }: { container: number; table: number; scrollbar: number }) => {
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(container);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(table);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(100 - scrollbar);
   };
 
   it.each([
@@ -109,25 +121,39 @@ describe('ListReport: the scroller reserves its scrollbar (#1120)', () => {
     ['as tall as its table (flow of the page)', 300, 300, false],
     ['a rounding pixel', 301, 300, false],
     ['two pixels of room', 302, 300, true],
-  ])('%s: the room of the scrollbar is kept or not', (_name, clientHeight, tableHeight, bounded) => {
-    heights(clientHeight, tableHeight);
+  ])('%s: the room of the scrollbar is kept or not', (_name, container, table, kept) => {
+    layout({ container, table, scrollbar: 15 });
     render(<Host />);
-    expect(scroller().hasAttribute('data-rop-bounded')).toBe(bounded);
-    expect(scroller()).toHaveClass('supports-[scrollbar-gutter:stable]:data-[rop-bounded]:[scrollbar-gutter:stable]');
+    expect(scroller().hasAttribute(ATTR)).toBe(kept);
+    expect(scroller()).toHaveClass('supports-[scrollbar-gutter:stable]:data-[rop-scrollbar-room]:[scrollbar-gutter:stable]');
   });
-});
 
-describe('ListReportTable with maxHeight (#1120)', () => {
-  function Bounded({ maxHeight }: { maxHeight?: number }) {
+  it('nothing is kept where scrollbars take no space, however the height is bounded', () => {
+    layout({ container: 600, table: 900, scrollbar: 0 });
+    render(<Host />);
+    expect(scroller().hasAttribute(ATTR)).toBe(false);
+  });
+
+  it('the element that measures the scrollbar does not stay in the page', () => {
+    layout({ container: 600, table: 900, scrollbar: 15 });
+    const append = vi.spyOn(document.body, 'append');
+    render(<Host />);
+    expect(append).toHaveBeenCalledTimes(1);
+    expect((append.mock.calls[0]![0] as HTMLElement).isConnected).toBe(false);
+  });
+
+  function Bounded({ maxHeight }: { maxHeight?: number | string }) {
     const table = useListReport<Row>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id });
     return <ListReportTable table={table} aria-label="Invoices" maxHeight={maxHeight} />;
   }
 
-  it('keeps the room of the scrollbar from the start, and not without maxHeight', () => {
-    const { rerender } = render(<Bounded maxHeight={400} />);
-    const scroller = screen.getByRole('table').parentElement!;
-    expect(scroller.style.scrollbarGutter).toBe('stable');
-    rerender(<Bounded />);
-    expect(scroller.style.scrollbarGutter).toBe('');
+  it.each([
+    ['400px, before the rows reach it', 400, true],
+    ['100% of a parent with no height', '100%', false],
+    ['none', undefined, false],
+  ])('maxHeight %s', (_name, maxHeight, kept) => {
+    layout({ container: 300, table: 300, scrollbar: 15 });
+    render(<Bounded maxHeight={maxHeight} />);
+    expect(scroller().hasAttribute(ATTR)).toBe(kept);
   });
 });
