@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
+import { contentBox } from '../internal/content-box';
 import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
@@ -591,6 +592,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           openedBy.current = 'first';
         }}
         className={cn(CONTENT, overlayLayer.popover, className, panel && PANEL)}
+        style={{ ...contentBox, ...rest.style }}
       >
         <OpenFocus />
         <TouchOutsideGuard />
@@ -779,6 +781,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           onSelect?.(event);
         }}
         className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+        style={{ ...contentBox, ...rest.style }}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
@@ -935,6 +938,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             setOpen(false);
           }}
           className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+          style={{ ...contentBox, ...rest.style }}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>

@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { contentBox } from '../internal/content-box';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
 import { backIcon } from '../internal/icons';
 import { hasContent } from '../internal/react-nodes';
@@ -118,11 +119,11 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     elementRef.current?.parentElement?.scrollTo({ top: 0, behavior: 'instant' });
   };
   const header = (
-    <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)}>
+    <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)} style={{ ...contentBox, ...rest.style }}>
       <div className={headerIdentityClass}>
         <div className={headerTitleRowClass}>
           {back ? (
-            <div className={headerLeadClass}>
+            <div className={headerLeadClass} style={contentBox}>
               <Back
                 {...(native ? { href: back.href } : ({ type: 'button' } as object))}
                 aria-label={back.label}
@@ -148,7 +149,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
         </div>
         {withSubtitle ? <Text {...{ [SUBTITLE_ATTR]: '' }} className={headerSubtitleClass}>{subtitle}</Text> : null}
       </div>
-      {withActions ? <div className={headerActionsClass}>{actions}</div> : null}
+      {withActions ? <div className={headerActionsClass} style={contentBox}>{actions}</div> : null}
     </div>
   );
   // The bar comes from the page (importing it here would add its code to every use of the header).

@@ -135,6 +135,9 @@ export const ChangeSummary = /* @__PURE__ */ forwardRef<HTMLDivElement, ChangeSu
       // A core utility in `className` (`p-0`) wins over the component's default, whatever the import
       // order: core's utilities sit directly in `rop.utilities`, pro's rules in `rop.utilities.pro`.
       className={cn(CS, entries.length === 0 && `${CS}--empty`, className)}
+      // The smallest height of the empty box leaves its padding out, also under an application's border-box reset (inline: that
+      // rule is in no layer and wins over the classes).
+      style={{ boxSizing: 'content-box', ...rest.style }}
     >
       {entries.length === 0 ? (
         // A group, not a status: static, never announced when the summary empties while typing.
