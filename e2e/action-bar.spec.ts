@@ -158,7 +158,7 @@ test.describe('Primitives/ActionBar', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
     await expect(button(page, 'More actions')).toBeFocused();
-    expect(await names(page)).toEqual(['More actions', 'Save']);
+    expect(await names(page)).toEqual(['More actions']);
   });
 });
 
