@@ -131,6 +131,27 @@ for (const [control, trigger, content] of [
       await expect(inside).toBeFocused();
     });
 
+for (const panel of PANELS)
+  test(`${panel}, a toast after the panel is not a layer: Tab before the trap resumes goes to the first stop @engines`, async ({ page }) => {
+    await open(page, panel, 'toast', 'last');
+    const action = page.getByRole('button', { name: 'Undo' });
+    await expect(action).toBeVisible();
+    const toastFollows = await action.evaluate(
+      (el) => !!(document.querySelector('[aria-modal="true"]')!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING),
+    );
+    expect(toastFollows).toBe(true);
+    const select = page.getByRole('combobox');
+    await select.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('[role="option"]:focus')).toHaveCount(1);
+    await hold(page);
+    await page.keyboard.press('Escape');
+    await expect(select).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(name(page)).toBeFocused();
+    expect(await release(page), 'the trap was still paused').toBeGreaterThan(0);
+  });
+
 test('with an active trap a frame is still a stop of the panel @engines', async ({ page }) => {
   await open(page, 'Sheet', 'frame', 'first');
   await name(page).focus();

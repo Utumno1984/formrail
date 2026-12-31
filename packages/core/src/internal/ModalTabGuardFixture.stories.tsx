@@ -1,18 +1,49 @@
 // Internal fixture for Tab at the edges of a modal panel (#1215). The control under test is the first stop of the panel,
-// the last or the only one. The page under the panel has two buttons, where a Tab that leaves the panel can end. Driven
+// the last or the only one (`toast` is the `Select` with a toast of
+// the library after the panel). The page under the panel has two buttons, where a Tab that leaves the panel can end. Driven
 // by `e2e/modal-tab-guard.spec.ts`.
 import * as RadixDialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useEffect, useState } from 'react';
 import { DatePicker } from '../date-picker/DatePicker';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
 import { overlayLayer } from '../overlay/layers';
 import { Select } from '../select/Select';
 import { Sheet, SheetContent, SheetTitle } from '../sheet/Sheet';
+import { ToastProvider } from '../toast/ToastProvider';
+import { useToast } from '../toast/use-toast';
+
+const SELECT = <Select aria-label="Country" options={[{ value: 'it', label: 'Italy' }, { value: 'fr', label: 'France' }]} />;
+
+function Saved() {
+  const { show } = useToast();
+  useEffect(() => void show({ description: 'Saved', action: { label: 'Undo', onClick: () => {} } }), [show]);
+  return null;
+}
+
+/** A toast mounted once the panel is there: its region is portalled to `body` after the panel. */
+function LateToast() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return (
+    mounted && (
+      <ToastProvider>
+        <Saved />
+      </ToastProvider>
+    )
+  );
+}
 
 const CONTROLS = {
-  select: <Select aria-label="Country" options={[{ value: 'it', label: 'Italy' }, { value: 'fr', label: 'France' }]} />,
+  select: SELECT,
+  toast: (
+    <>
+      {SELECT}
+      <LateToast />
+    </>
+  ),
   menu: (
     <Menu>
       <MenuTrigger>Actions</MenuTrigger>
