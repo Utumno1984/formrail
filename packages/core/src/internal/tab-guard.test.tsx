@@ -1,9 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
+import { ToastProvider } from '../toast/ToastProvider';
+import { useToast } from '../toast/use-toast';
 import { keepTabInside } from './tab-guard';
 
 // #1215. The guard alone, with no focus trap around it: as when the trap is paused. jsdom has no layout, so an element is
@@ -209,8 +211,11 @@ it('leaves a move to any stop of the open layer alone', async () => {
 });
 
 it.each([
-  ['a closed layer', { 'data-state': 'closed', tabIndex: -1 }],
-  ['a toast', { 'data-state': 'open', tabIndex: 0 }],
+  ['a closed layer', { role: 'dialog', 'data-state': 'closed', tabIndex: -1 }],
+  ['an open element that is not a dialog', { 'data-state': 'open', tabIndex: -1 }],
+  // Hidden from assistive technology or inert, itself or through an ancestor: not a layer that is open to the user.
+  ['a dialog that is aria-hidden', { role: 'dialog', 'data-state': 'open', tabIndex: -1, 'aria-hidden': true }],
+  ['a dialog that is inert', { role: 'dialog', 'data-state': 'open', tabIndex: -1, inert: true }],
 ])('wraps with %s after the panel', async (_, props) => {
   render(
     <Page>
@@ -218,6 +223,54 @@ it.each([
       {createPortal(<div {...props}>{stop('x')}</div>, document.body)}
     </Page>,
   );
+  expect(await press('last', TAB)).toBe('first');
+});
+
+it.each([
+  ['aria-hidden', { 'aria-hidden': true }],
+  ['inert', { inert: true }],
+])('wraps with a popover inside a part of the page that is %s', async (_, props) => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(<div {...props}>{layer('open', stop('x'))}</div>, document.body)}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('first');
+});
+
+it('goes into an open alert dialog, also one that says aria-hidden="false"', async () => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(
+        <div role="alertdialog" data-state="open" tabIndex={-1} aria-hidden="false">
+          {stop('in layer')}
+        </div>,
+        document.body,
+      )}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('in layer');
+});
+
+function Saved() {
+  const { show } = useToast();
+  useEffect(() => void show({ description: 'Saved', action: { label: 'Undo', onClick: () => {} } }), [show]);
+  return null;
+}
+
+it('wraps with a toast of the library after the panel', async () => {
+  render(
+    <>
+      <Page>{TWO}</Page>
+      <ToastProvider>
+        <Saved />
+      </ToastProvider>
+    </>,
+  );
+  const action = await screen.findByRole('button', { name: 'Undo' });
+  expect(el('panel').compareDocumentPosition(action)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(await press('last', TAB)).toBe('first');
 });
 
