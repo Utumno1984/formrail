@@ -229,18 +229,22 @@ test.describe('focus', () => {
   // What takes the focus as the label is pressed is the box around the field. WebKit sends the click before the focus.
   for (const around of ['a Dialog', 'a Sheet', 'a page that can take the focus'] as const) {
     test(`opened from the label of a field in ${around}, the focus goes to the field at the close @engines`, async ({ page }) => {
-      await goto(page, around === 'a Dialog' ? 'inside:dialog' : around === 'a Sheet' ? 'inside:sheet' : undefined);
+      await goto(page, around === 'a Dialog' ? 'inside:dialog;footer:!true' : around === 'a Sheet' ? 'inside:sheet;footer:!true' : 'footer:!true');
       if (around === 'a page that can take the focus') await page.locator('#storybook-root').evaluate((root) => root.setAttribute('tabindex', '-1'));
       else {
         await page.getByRole('button', { name: 'Edit order' }).click();
         await expect(page.getByRole('dialog', { name: 'Order' })).toBeVisible();
         await settleMotion(page);
       }
-      for (let opening = 0; opening < 2; opening += 1) {
+      for (const close of [
+        () => page.keyboard.press('Escape'),
+        () => page.getByRole('button', { name: 'Close: City' }).click(),
+        () => page.getByRole('button', { name: 'Done' }).click(),
+      ]) {
         await page.locator('label', { hasText: 'City' }).click();
         await expect(searchOf(page)).toBeFocused();
         await settleMotion(page);
-        await page.keyboard.press('Escape');
+        await close();
         await expect(panelOf(page)).toHaveCount(0);
         await expect(fieldOf(page)).toBeFocused();
         expect(await scrollY(page)).toBe(0);
@@ -423,6 +427,7 @@ test.describe('when the parts do not fit', () => {
 
   for (const [width, height, percent, keyboard, title, args] of [
     [667, 375, 100, 206, 'City', ''],
+    [667, 375, 100, 206, LONG_TITLE, ''],
     [320, 256, 100, 0, LONG_TITLE, ''],
     [320, 568, 200, 0, LONG_TITLE, ''],
     [320, 568, 200, 0, LONG_TITLE, ';inside:dialog'],
