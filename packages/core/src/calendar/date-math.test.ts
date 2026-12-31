@@ -423,6 +423,7 @@ describe('years', () => {
     expect(stepYearPage(2016, 1, {})).toBe(2040);
     expect(stepYearPage(2016, -1, { min: '2015-12-31' })).toBe(1992);
     expect(stepYearPage(2016, -1, { min: '2016-01-01' })).toBeNull();
+    expect(stepYearPage(2016, 1, { max: '2030-01-01' })).toBeNull();
     expect(stepYearPage(2016, 1, { max: '2040-01-01' })).toBe(2040);
     expect(stepYearPage(2016, 1, { max: '2039-12-31' })).toBeNull();
     expect(stepYearPage(2112, -1, { max: '2026-01-01' })).toBe(2016);

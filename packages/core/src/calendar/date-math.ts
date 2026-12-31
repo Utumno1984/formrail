@@ -343,7 +343,7 @@ export function stepYear(month: IsoMonth, direction: -1 | 1, limits: DateLimits)
 export function stepYearPage(page: number, direction: -1 | 1, limits: DateLimits): number | null {
   const year = direction < 0 ? page - 1 : page + YEARS_PER_PAGE;
   if (year < MIN_YEAR || year > MAX_YEAR) return null;
-  const target = yearPageOf(Number(clampMonth(formatIsoMonth(year, direction < 0 ? 12 : 1), limits).slice(0, 4)));
+  const target = yearPageOf(Number(clampMonth(formatIsoMonth(year, 1), limits).slice(0, 4)));
   return (target - page) * direction > 0 ? target : null;
 }
 

@@ -1472,6 +1472,13 @@ describe('DatePicker: months, years and Today', () => {
     expect(onValueChange).toHaveBeenCalledTimes(1);
   });
 
+  it('the key itself does nothing on Today: only its click closes, so the key never reaches the field button', async () => {
+    render(<Controlled initial="2026-03-10" />);
+    await open();
+    fireEvent.keyDown(button('Today'), { key: 'Enter' });
+    expect(popover()).toBeInTheDocument();
+  });
+
   it("the calendar's labels reach it, and its defaults fill in the rest", async () => {
     render(<DatePicker {...BASE} aria-label="Due date" labels={{ today: 'Now', chooseYear: (year) => `Year ${year}` }} />);
     await open();

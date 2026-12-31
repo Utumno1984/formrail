@@ -1122,6 +1122,36 @@ describe('Calendar: months, years and Today', () => {
     await click('Choose year, 0024');
     press('PageUp');
     expect(cell('0001')).toHaveFocus();
+    cleanup();
+    setup({ defaultMonth: '9983-05' });
+    await click('Choose year, 9983');
+    press('PageDown');
+    expect(cell('9999')).toHaveFocus();
+  });
+
+  it('no allowed page that way: the focus stays on the year it is on', async () => {
+    setup({ max: '2028-12-31' });
+    await click('Choose year, 2026');
+    press('ArrowRight');
+    press('PageDown');
+    expect(cell('2027')).toHaveFocus();
+  });
+
+  it('a panel closed by a value from outside takes no focus from elsewhere', async () => {
+    const { update } = setup({ value: '2026-03-05' });
+    await click('Choose year, 2026');
+    act(() => button('Previous years').focus());
+    update({ value: '2024-07-05' });
+    expect(grid()).toHaveAccessibleName('July 2024');
+    expect(document.activeElement).not.toBe(button('Choose year, 2024'));
+    expect(document.activeElement).toBe(button('Previous year'));
+  });
+
+  it('the short month shown is in the name once: "May" only, and "Mar" is not taken for a word of "March"', async () => {
+    setup({ defaultMonth: '2026-05' });
+    await click('Choose month, May');
+    expect(cell('May 2026')).toHaveFocus();
+    expect(cell('March 2026, Mar')).toBeInTheDocument();
   });
 
   it('the year comes first where the locale writes it first', () => {
