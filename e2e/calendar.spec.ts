@@ -602,25 +602,60 @@ test.describe('months, years and Today', () => {
     }
   }
 
-  // A word wider than a third of the room: 2 columns, and the keys follow the rows that are shown.
-  test(`ckb-IR, text at 200% on 320px: a word too wide for 3 columns has 2, and the arrows follow @engines`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 800 });
-    await gotoStory(page, STORY('manual'), 'locale:ckb-IR;defaultMonth:2026-03');
-    await page.addStyleTag({ content: ':root { font-size: 200%; }' });
-    const opener = page.locator('button[id$="-months"]');
-    await opener.focus();
-    await page.keyboard.press('Enter');
-    await expect(page.getByRole('row')).toHaveCount(6);
-    await settleMotion(page);
-    expect(await spilling(page)).toEqual([]);
-    const focused = () => page.evaluate(() => Number((document.activeElement as HTMLElement).dataset.value));
-    const from = await focused();
-    expect(from).toBeGreaterThan(0);
-    await page.keyboard.press(from > 10 ? 'ArrowUp' : 'ArrowDown');
-    expect(await focused()).toBe(from > 10 ? from - 2 : from + 2);
-    await page.keyboard.press('Escape');
-    await expect(opener).toBeFocused();
-  });
+  // A word wider than a third of the room: 2 columns, and the keys follow the rows that are shown. The width of a month
+  // name depends on the fonts installed, so the letters of the cells are sized from the names measured here: the widest
+  // word takes `share` of a cell of the 3-column grid.
+  for (const { share, columns, title } of [
+    { share: 1.2, columns: 2, title: 'a word too wide for 3 columns has 2' },
+    { share: 0.8, columns: 3, title: 'words that fit keep 3 columns' },
+  ]) {
+    test(`ckb-IR, text at 200% on 320px: ${title}, and the arrows follow @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 800 });
+      await gotoStory(page, STORY('manual'), 'locale:ckb-IR;defaultMonth:2026-03');
+      await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+      const opener = page.locator('button[id$="-months"]');
+      await opener.focus();
+      // The widest single word of the month names, in px, and a third of the grid.
+      const measure = () =>
+        page.getByRole('grid').evaluate((grid) => {
+          const range = document.createRange();
+          const words = [...grid.querySelectorAll('[role="gridcell"] > span')].flatMap((face) => {
+            const node = face.firstChild!;
+            return [...node.textContent!.matchAll(/\S+/g)].map((word) => {
+              range.setStart(node, word.index);
+              range.setEnd(node, word.index + word[0].length);
+              return range.getBoundingClientRect().width;
+            });
+          });
+          return { word: Math.max(...words), third: grid.clientWidth / 3 };
+        });
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('gridcell')).toHaveCount(12);
+      await settleMotion(page);
+      const own = await measure();
+      const size = await page.getByRole('gridcell').first().locator('span').evaluate((face) => parseFloat(getComputedStyle(face).fontSize));
+      await page.keyboard.press('Escape');
+      await expect(opener).toBeFocused();
+      // Before the panel opens again: the columns are decided once, on opening.
+      await page.addStyleTag({ content: `[role="gridcell"] > span { font-size: ${(size * share * own.third) / own.word}px !important; }` });
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('gridcell')).toHaveCount(12);
+      await settleMotion(page);
+      // The premise: the word is wider than a cell of 3 columns, or fits in it.
+      const { word, third } = await measure();
+      if (columns === 2) expect(word).toBeGreaterThan(third);
+      else expect(word).toBeLessThan(third - 2);
+      await expect(page.getByRole('row')).toHaveCount(12 / columns);
+      expect(await spilling(page)).toEqual([]);
+      const focused = () => page.evaluate(() => Number((document.activeElement as HTMLElement).dataset.value));
+      const from = await focused();
+      expect(from).toBeGreaterThan(0);
+      await page.keyboard.press(from > 12 - columns ? 'ArrowUp' : 'ArrowDown');
+      expect(await focused()).toBe(from > 12 - columns ? from - columns : from + columns);
+      await page.keyboard.press('Escape');
+      await expect(opener).toBeFocused();
+    });
+  }
 
   test('no axe violations with the months and the years open', async ({ page }) => {
     await gotoStory(page, STORY('months-and-years'));
