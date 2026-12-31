@@ -1358,7 +1358,7 @@ describe('Calendar: months, years and Today', () => {
       for (let i = 0; i < 12; i++) {
         const before = year();
         act(() => find('button[id$="-months"]').click());
-        const target = document.querySelectorAll('[data-value]')[i]!;
+        const target = document.querySelectorAll<HTMLElement>('[data-value]')[i]!;
         const [said, name] = [target.textContent!, target.getAttribute('aria-label')!];
         expect(name).toContain(said);
         act(() => target.click());
