@@ -65,20 +65,24 @@ function KeyboardPage({ panel, content: kind }: FixtureArgs) {
     panel === 'dialog'
       ? [Dialog, DialogContent, DialogHeader, DialogTitle, DialogBody, DialogFooter]
       : [Sheet, SheetContent, SheetHeader, SheetTitle, SheetBody, SheetFooter];
+  // The page under the panel, so that the story renders something of its own outside the portal.
   return (
-    <Root defaultOpen>
-      <Content aria-describedby={undefined} {...(panel === 'bottom-sheet' ? { side: 'bottom' as const, size: 'lg' as const } : {})}>
-        <ToastProvider>
-          <Header>
-            <Title>Edit supplier</Title>
-          </Header>
-          <Body>{content(kind)}</Body>
-          <Footer>
-            <ShowToast />
-          </Footer>
-        </ToastProvider>
-      </Content>
-    </Root>
+    <main>
+      <h1>Suppliers</h1>
+      <Root defaultOpen>
+        <Content aria-describedby={undefined} {...(panel === 'bottom-sheet' ? { side: 'bottom' as const, size: 'lg' as const } : {})}>
+          <ToastProvider>
+            <Header>
+              <Title>Edit supplier</Title>
+            </Header>
+            <Body>{content(kind)}</Body>
+            <Footer>
+              <ShowToast />
+            </Footer>
+          </ToastProvider>
+        </Content>
+      </Root>
+    </main>
   );
 }
 
