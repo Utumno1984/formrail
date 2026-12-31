@@ -673,8 +673,9 @@ const ITEM = /* @__PURE__ */ (() =>
 // On the focus fill the red is a step darker (4.5:1). One icon per item: no mark next to the item's own.
 const ITEM_DANGER =
   'text-rop-error focus-visible:text-rop-error-hover has-[svg:not([data-rop-menu-danger])]:[&_[data-rop-menu-danger]]:hidden';
-// The mark of a dangerous item, at its end so that the texts stay aligned.
-const DANGER_MARK = 'ms-auto box-content shrink-0 ps-3';
+// The mark of a dangerous item, at its end so that the texts stay aligned. The room before the bin is the padding of a
+// box around it, which has no size of its own: a `box-sizing` rule of the application cannot take it out of the drawing.
+const DANGER_MARK = 'ms-auto flex shrink-0 ps-3';
 // Unavailable with a reason. The content is grey like a disabled item (#876), the reason under it is not (it is text the
 // user must read: the full muted colour, AA on the item's backgrounds). Forced colours: the content in the system's
 // "disabled" colour. Highlighted from the keyboard, its line and bar are grey too and its fill the neutral one of the
@@ -689,8 +690,12 @@ const ITEM_UNAVAILABLE_CONTENT = 'flex min-w-0 grow items-center text-rop-disabl
 const ITEM_REASON =
   'basis-full text-start text-rop-caption text-rop-text-muted not-forced-colors:group-focus-visible/rop-menu-item:text-[color-mix(in_srgb,var(--color-rop-text-muted)_80%,var(--color-rop-text))] [overflow-wrap:anywhere]';
 
-const dangerMark = /* @__PURE__ */ (() =>
-  cloneElement(trashIcon, { className: cn(iconClass('sm'), DANGER_MARK), 'aria-hidden': true, focusable: 'false', 'data-rop-menu-danger': '' } as SVGProps<SVGSVGElement>))();
+// Both carry the attribute: the box to be hidden next to an icon of the item's own, the drawing not to count as one.
+const dangerMark = /* @__PURE__ */ (() => (
+  <span aria-hidden="true" className={DANGER_MARK} data-rop-menu-danger="">
+    {cloneElement(trashIcon, { className: iconClass('sm'), 'aria-hidden': true, focusable: 'false', 'data-rop-menu-danger': '' } as SVGProps<SVGSVGElement>)}
+  </span>
+))();
 
 /** The content of an item, and the mark of a dangerous one. */
 const withMark = (tone: MenuItemTone, children: ReactNode) =>
