@@ -84,7 +84,8 @@ async function inView(page: Page, visibleBottom: number) {
     const [from, to] = [search.getBoundingClientRect().bottom, Math.min(end, done.getBoundingClientRect().top)];
     return {
       search: whole(search),
-      done: whole(done),
+      // Not under the search, which stays in place while the panel scrolls.
+      done: whole(done, Math.max(top, from)),
       rows: [...panel.querySelectorAll('[role="option"]')].filter((row) => whole(row, from, to)).length,
       title: panel.querySelector('h2')!.getBoundingClientRect().top >= top,
     };
@@ -295,6 +296,17 @@ test.describe('on-screen keyboard', () => {
 
 // A long title, large text, a phone on its side with its keyboard up: the title gives its room, then the panel scrolls.
 test.describe('when the parts do not fit', () => {
+  /** From a script: these fields are partly out of the screen, and `Field` scrolls the page between press and release. */
+  async function openFromScript(page: Page) {
+    await fieldOf(page).evaluate((field: HTMLElement) => {
+      field.focus();
+      field.click();
+    });
+    await expect(panelOf(page)).toBeVisible();
+    await settleMotion(page);
+    return panelOf(page);
+  }
+
   for (const [width, height, percent, keyboard, title] of [
     [320, 568, 200, 0, LONG_TITLE],
     [375, 667, 200, 0, LONG_TITLE],
@@ -310,7 +322,7 @@ test.describe('when the parts do not fit', () => {
       const setKeyboard = await stubKeyboard(page);
       await goto(page, `footer:!true;title:${title}`);
       if (percent === 200) await largeText(page);
-      const panel = await openPicker(page);
+      const panel = await openFromScript(page);
       const page0 = await scrollY(page);
       await setKeyboard(keyboard);
       const bottom = height - keyboard;
@@ -322,12 +334,19 @@ test.describe('when the parts do not fit', () => {
       // From the list, which has nothing above: the panel takes the scroll, the page does not.
       const list = await rect(listOf(page));
       await page.mouse.move(width / 2, list.top + 20);
-      await page.mouse.wheel(0, -2000);
-      await expect.poll(async () => (await now()).title).toBe(true);
+      // More than one turn: Firefox scrolls by a page at most.
+      const wheelUntil = (by: number, seen: Partial<Awaited<ReturnType<typeof now>>>) =>
+        expect
+          .poll(async () => {
+            await page.mouse.wheel(0, by);
+            await frames(page);
+            return now();
+          })
+          .toMatchObject(seen);
+      await wheelUntil(-2000, { title: true });
       expect(await scrollY(page)).toBe(page0);
       await panel.getByRole('heading').hover();
-      await page.mouse.wheel(0, 2000);
-      await expect.poll(now).toMatchObject({ search: true, done: true });
+      await wheelUntil(2000, { search: true, done: true });
       expect(await scrollY(page)).toBe(page0);
       expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     });
@@ -338,26 +357,27 @@ test.describe('when the parts do not fit', () => {
     const setKeyboard = await stubKeyboard(page);
     await goto(page, `footer:!true;title:${LONG_TITLE}`);
     await largeText(page);
-    const panel = await openPicker(page);
+    const panel = await openFromScript(page);
     await setKeyboard(206);
     const now = () => inView(page, 375 - 206);
-    await expect.poll(now).toMatchObject({ search: true, done: true });
-    let rows = 0;
+    await expect.poll(now).toMatchObject({ search: true });
+    const reached = { row: false, done: false };
     // A few pixels at a time, as a finger does.
-    for (let step = 0; step < 12 && rows === 0; step += 1) {
-      await panel.evaluate((el) => el.scrollBy({ top: -10, behavior: 'instant' }));
+    for (let step = 0; step < 16; step += 1) {
       const seen = await now();
       expect(seen.search).toBe(true);
-      rows = seen.rows;
+      reached.row ||= seen.rows > 0;
+      reached.done ||= seen.done;
+      await panel.evaluate((el) => el.scrollBy({ top: -8, behavior: 'instant' }));
     }
-    expect(rows).toBeGreaterThanOrEqual(1);
+    expect(reached).toEqual({ row: true, done: true });
   });
 
   test('a drag that starts on the list goes on to the panel, never to the page @touch', async ({ page }) => {
     await page.setViewportSize(PHONES[0]!);
     await goto(page, `footer:!true;title:${LONG_TITLE}`);
     await largeText(page);
-    await openPicker(page);
+    await openFromScript(page);
     const page0 = await scrollY(page);
     const cdp = await page.context().newCDPSession(page);
     const drag = async (from: number, by: number) => {
@@ -368,10 +388,11 @@ test.describe('when the parts do not fit', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await frames(page);
     };
-    for (let i = 0; i < 6 && !(await inView(page, 568)).title; i += 1) {
-      const { top } = await rect(listOf(page));
-      await drag(Math.min(top + 20, 300), 240);
-    }
+    const title = page.getByRole('dialog').getByRole('heading');
+    const [before, list] = [(await rect(title)).top, await rect(listOf(page))];
+    await drag(list.top + 20, 120);
+    expect((await rect(title)).top).toBeGreaterThan(before + 60);
+    for (let i = 0; i < 6 && !(await inView(page, 568)).title; i += 1) await drag(300, 240);
     expect((await inView(page, 568)).title).toBe(true);
     // Past the start, and past the end.
     await drag(300, 240);
