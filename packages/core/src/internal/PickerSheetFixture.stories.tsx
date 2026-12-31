@@ -18,18 +18,16 @@ interface FixtureArgs {
   rows: number;
   inside: 'page' | 'dialog' | 'sheet';
   strict: boolean;
-  longTitle: boolean;
+  title: string;
 }
 
-const LONG_TITLE = 'Delivery address of the warehouse that receives the replacement parts';
-
-function Picker({ presentation: preference, search, footer, rows, longTitle }: FixtureArgs) {
+function Picker({ presentation: preference, search, footer, rows, title }: FixtureArgs) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState('');
   const [query, setQuery] = useState('');
   const presentation = useOverlayPresentation(preference, open);
   const searchRef = useRef<HTMLInputElement>(null);
-  const title = longTitle ? LONG_TITLE : 'City';
+  const fieldRef = useRef<HTMLInputElement>(null);
   const show = () => {
     setQuery('');
     setOpen(true);
@@ -59,6 +57,7 @@ function Picker({ presentation: preference, search, footer, rows, longTitle }: F
     <>
       <Field label={title} help="Opens the list of the cities">
         <Input
+          ref={fieldRef}
           inputMode="none"
           value={value}
           onChange={() => undefined}
@@ -73,6 +72,7 @@ function Picker({ presentation: preference, search, footer, rows, longTitle }: F
           onOpenChange={setOpen}
           title={title}
           initialFocusRef={searchRef}
+          returnFocusRef={fieldRef}
           search={
             search ? <Input ref={searchRef} type="search" aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} /> : undefined
           }
@@ -126,7 +126,7 @@ function Fixture(args: FixtureArgs) {
 const meta: Meta<FixtureArgs> = {
   title: 'Internal/PickerSheetFixture',
   tags: ['!autodocs', 'internal', '!visual'],
-  args: { presentation: 'auto', search: true, footer: false, rows: 200, inside: 'page', strict: false, longTitle: false },
+  args: { presentation: 'auto', search: true, footer: false, rows: 200, inside: 'page', strict: false, title: 'City' },
   argTypes: {
     presentation: { control: 'radio', options: ['auto', 'popover', 'sheet'] },
     inside: { control: 'radio', options: ['page', 'dialog', 'sheet'] },
