@@ -448,13 +448,13 @@ const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywher
 // an inner box or a pseudo-element as tall as the row would be one more part of the item's own flex line, and move what
 // a `gap` or a `justify-*` of the consumer places. An item of the anchored menu has no height to keep, and no inline style.
 const PANEL_BODY =
-  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-[var(--rop-menu-row-max,none)] pointer-coarse:[&_[role=menuitem]]:min-h-9';
+  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
 // A row of the panel with that box, given the whole width of the list by the application, would add its padding to it and be
-// cut at the end. Its largest width is then the list less the padding (`ps-3 pe-3`), read by PANEL_BODY in place of `none`.
-// A `style` of the application with another `boxSizing` has no such cap.
+// cut at the end. Its largest width is then the list less the padding (`ps-3 pe-3`). Twice the attribute: above the `none`
+// of PANEL_BODY. A `style` of the application with another `boxSizing` has no such cap.
 const panelRowBox = (panel: boolean, own: CSSProperties | undefined) => {
   const style: CSSProperties | undefined = panel ? { ...contentBox, ...own } : own;
-  return { style, cap: panel && style?.boxSizing === 'content-box' && '[--rop-menu-row-max:calc(100%-(--spacing(6)))]' };
+  return { style, cap: panel && style?.boxSizing === 'content-box' && '[&[role][role]]:max-w-[calc(100%-1.5rem)]' };
 };
 // Its glyph ends where the icons of the items do. An icon alone, not a row of the list: the fill is the pointer's, and from
 // the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).

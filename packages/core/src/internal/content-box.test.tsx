@@ -50,7 +50,7 @@ describe('contentBox', () => {
   });
 
   // The cap of a row given the whole width of the list: only where the row has the inline box, which would add its padding.
-  const capped = (part: string) => screen.getByTestId(part).className.includes('--rop-menu-row-max');
+  const capped = (part: string) => screen.getByTestId(part).className.includes('[&[role][role]]:max-w-');
 
   it.each(['item', 'link'])('%s of a panel: capped to the list less its padding', (part) => {
     render(<Page presentation="sheet" />);
