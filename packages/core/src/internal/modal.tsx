@@ -30,6 +30,7 @@ import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
 import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from './focus-ring';
+import { keepTabInside } from './tab-guard';
 import { trackVisualViewport } from './visual-viewport';
 
 interface ModalContextValue {
@@ -413,6 +414,7 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
       closeSlot: CloseSlot,
       onCloseAutoFocus,
       onEscapeKeyDown,
+      onKeyDown,
       onPointerDownOutside,
       onInteractOutside,
       children,
@@ -617,6 +619,10 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
             {...rest}
             ref={setNode}
             className={panelClassName}
+            onKeyDown={(event) => {
+              onKeyDown?.(event);
+              keepTabInside(event, contentNode.current);
+            }}
             // The return of the focus is `useReturnFocus`'s (opener-agnostic), not Radix's.
             onCloseAutoFocus={(event) => {
               event.preventDefault();
