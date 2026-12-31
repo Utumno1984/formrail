@@ -378,8 +378,8 @@ test.describe('months, years and Today', () => {
       await popover(page).getByRole('button', { name: 'Choose year, 2026' }).click();
       await expect(day(page, '2026')).toBeFocused();
       expect(await onTop(day(page, '2026'))).toBe(true);
-      await day(page, '2030').click();
-      await expect(popover(page).getByRole('button', { name: 'Choose year, 2030' })).toBeFocused();
+      await day(page, '2020').click();
+      await expect(popover(page).getByRole('button', { name: 'Choose year, 2020' })).toBeFocused();
     });
   }
 });

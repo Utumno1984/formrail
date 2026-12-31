@@ -943,6 +943,9 @@ describe('Calendar: months, years and Today', () => {
     press('ArrowLeft');
     expect(cell('January 2026')).toHaveFocus();
     expect(tabStops()).toHaveLength(1);
+    // The focus leaves without a choice: the tab stop is the month shown again.
+    act(() => button('Next year').focus());
+    expect(tabStops()).toEqual([cell('March 2026')]);
     // From the months to the years.
     await click('Choose year, 2026');
     press('PageDown');
@@ -1022,6 +1025,13 @@ describe('Calendar: months, years and Today', () => {
       // The focus was elsewhere: it stays there.
       expect(screen.getByRole('textbox')).toHaveFocus();
       await click('Choose year, 2026');
+      // Taken by something else before (a hint over the calendar).
+      const taken = (event: Event) => event.preventDefault();
+      window.addEventListener('keydown', taken, { capture: true, once: true });
+      await click('Choose year, 2026');
+      await click('Choose year, 2026');
+      press('Escape');
+      expect(cell('2026')).toHaveFocus();
       press('Escape');
       expect(button('Choose year, 2026')).toHaveFocus();
       press('Escape');
@@ -1106,6 +1116,12 @@ describe('Calendar: months, years and Today', () => {
     await click('Choose year, 9990');
     expect(screen.getByText('9984 – 9999')).toBeInTheDocument();
     expect(button('Next years')).toBeDisabled();
+    cleanup();
+    // A page back from the year 24 there is no year 0: the first one.
+    setup({ defaultMonth: '0024-05' });
+    await click('Choose year, 0024');
+    press('PageUp');
+    expect(cell('0001')).toHaveFocus();
   });
 
   it('the year comes first where the locale writes it first', () => {

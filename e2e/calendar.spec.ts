@@ -416,12 +416,12 @@ test.describe('months, years and Today', () => {
   test('forced colours: the month shown and an open title are told apart', async ({ page }) => {
     await page.emulateMedia({ forcedColors: 'active' });
     await gotoStory(page, STORY('manual'), 'max:2026-06-20');
-    const closed = await title(page, /^Choose month/).evaluate((el) => getComputedStyle(el).backgroundColor);
+    const border = () => title(page, /^Choose month/).evaluate((el) => getComputedStyle(el).borderTopColor);
+    const closed = await border();
     await title(page, /^Choose month/).click();
     const face = (name: string) => page.getByRole('gridcell', { name }).locator('span').evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).color].join());
     expect(new Set([await face('March 2026'), await face('April 2026'), await face('July 2026')]).size).toBe(3);
-    // The plate moves to its colour with a transition.
-    await expect.poll(() => title(page, /^Choose month/).evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(closed);
+    expect(await border()).not.toBe(closed);
   });
 
   test('no axe violations with the months and the years open', async ({ page }) => {

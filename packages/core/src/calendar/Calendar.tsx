@@ -173,11 +173,15 @@ const ROOT =
 const HEADER = 'flex items-center @max-[17rem]:flex-wrap @max-[17rem]:justify-between';
 // The two buttons of the title wrap when a font wider than ours leaves no room for both: they never go under the arrows.
 const HEADING = 'flex min-w-0 flex-1 flex-wrap justify-center @max-[17rem]:order-first @max-[17rem]:basis-full';
-const TITLE_BUTTON = 'gap-1 whitespace-nowrap px-1 text-rop-title-sm font-[600]';
+const TITLE_BUTTON = 'h-8 gap-0.5 whitespace-nowrap px-[3px] py-0 text-rop-title-sm font-[600]';
+// Open: the title says what is shown under it.
+const TITLE_BUTTON_OPEN = 'bg-rop-primary-subtle text-rop-primary forced-colors:border-[Highlight]';
 const FOOTER = 'flex justify-center border-t border-rop-border-subtle pt-1.5';
-// The width is that of 7 cells; narrower than that, the columns share the room there is.
-const GRID = 'm-0 w-70 max-w-full border-separate [border-spacing:0] [table-layout:fixed]';
-const TH = 'h-8 p-0 text-center align-middle text-rop-caption font-[500] text-rop-text-muted';
+// The title and what is under it. As wide as 7 cells, except with text so large that 7 cells do not fit a phone
+// screen (40px: the page margins, the padding and the border): the columns then share that room.
+const BODY = 'grid grid-cols-[minmax(min(17.5rem,100vw_-_40px),17.5rem)]';
+const GRID = 'm-0 w-full border-separate [border-spacing:0] [table-layout:fixed]';
+const TH = 'h-8 p-0 text-center align-middle text-rop-caption @max-[17rem]:text-[0.5625rem] font-[500] text-rop-text-muted';
 // Every cell is 40×40 (the touch target) and every grid has 6 rows: the height never changes.
 const CELL = 'h-10 p-0 text-center align-middle';
 const DAY_CELL = /* @__PURE__ */ (() =>
@@ -603,7 +607,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       aria-expanded={view === shows}
       disabled={disabled}
       onClick={(event) => toggleView(shows, event.currentTarget)}
-      className={cn(TITLE_BUTTON, !disabled && 'text-rop-text')}
+      className={cn(TITLE_BUTTON, !disabled && 'text-rop-text', view === shows && TITLE_BUTTON_OPEN)}
     >
       {shown}
       <Glyph path="m4 6 4 4 4-4" className="size-3" />
@@ -628,115 +632,117 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       data-invalid={invalid || undefined}
       className={cn(ROOT, invalid && !disabled && 'border-rop-error', disabled && ROOT_DISABLED, readOnly && ROOT_READONLY, className)}
     >
-      <div className="@container">
-        <div ref={headerRef} className={HEADER}>
-          {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}
-          {arrow('month', false, text.previousMonth, canPrevious, () => goToMonth(previousMonth!))}
-          <div className={HEADING}>{title.yearFirst ? titleButtons.reverse() : titleButtons}</div>
-          {arrow('month', true, text.nextMonth, canNext, () => goToMonth(nextMonth!))}
-          {arrow('year', true, view === 'years' ? text.nextYears : text.nextYear, nextYear !== null, () => goToYear(nextYear))}
+      <div className={BODY}>
+        <div className="flex flex-col gap-2 @container">
+          <div ref={headerRef} className={HEADER}>
+            {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}
+            {arrow('month', false, text.previousMonth, canPrevious, () => goToMonth(previousMonth!))}
+            <div className={HEADING}>{title.yearFirst ? titleButtons.reverse() : titleButtons}</div>
+            {arrow('month', true, text.nextMonth, canNext, () => goToMonth(nextMonth!))}
+            {arrow('year', true, view === 'years' ? text.nextYears : text.nextYear, nextYear !== null, () => goToYear(nextYear))}
+          </div>
+          <div className="relative">
+            <div id={headingId} aria-live="polite" className="sr-only">
+              {view === 'years'
+                ? `${yearText(Math.max(page, MIN_YEAR))} – ${yearText(Math.min(page + YEARS_PER_PAGE - 1, MAX_YEAR))}`
+                : formatters.month(visibleMonth)}
+            </div>
+            <table
+              ref={gridRef}
+              role="grid"
+              aria-labelledby={headingId}
+              aria-readonly={readOnly || undefined}
+              aria-disabled={disabled || undefined}
+              className={GRID}
+              style={hiddenUnderPanel}
+              onKeyDown={handleKeyDown}
+              onClick={handleClick}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+            >
+              <thead>
+                <tr>
+                  {weekdays.map((weekday) => (
+                    <th key={weekday} scope="col" aria-label={formatters.weekdayLong(weekday)} className={TH}>
+                      {formatters.weekdayShort(weekday)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((date, c) => {
+                      if (!date) return <td key={c} className={CELL} />;
+                      const isSelected = date === selected;
+                      const isToday = date === today;
+                      const selectable = isDateSelectable(date, limits);
+                      return (
+                        <td
+                          key={c}
+                          role="gridcell"
+                          data-iso={date}
+                          data-rop-name={date === tabStop && view === 'days' ? fieldName : undefined}
+                          aria-label={formatters.fullDate(date)}
+                          aria-selected={isSelected}
+                          aria-current={isToday ? 'date' : undefined}
+                          aria-disabled={!selectable || undefined}
+                          tabIndex={disabled ? undefined : date === tabStop ? 0 : -1}
+                          className={cn(
+                            CELL,
+                            !disabled && DAY_CELL,
+                            interactive && selectable && !isSelected && DAY_CELL_ACTIVE,
+                            interactive && !selectable && 'cursor-not-allowed',
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              DAY,
+                              interactive && selectable && !isSelected && DAY_HOVER,
+                              isToday && DAY_TODAY,
+                              isToday &&
+                                !isSelected &&
+                                (disabled ? DAY_TODAY_UNSELECTED_DISABLED : readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
+                              !selectable && !isSelected && DAY_UNAVAILABLE,
+                              isSelected &&
+                                (disabled ? DAY_SELECTED_DISABLED : readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
+                            )}
+                          >
+                            {formatters.day(date)}
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {view !== 'days' && (
+              <CalendarPanel
+                key={view}
+                columns={view === 'months' ? 3 : 4}
+                items={panelItems()}
+                current={view === 'months' ? Number(visibleMonth.slice(5)) : year}
+                labelledBy={`${titleId}-${view}`}
+                disabled={disabled}
+                fieldName={fieldName}
+                isRtl={readRtl}
+                opener={view === 'months' ? monthButtonRef : yearButtonRef}
+                onMove={moveInPanel}
+                onChoose={choose}
+                classes={{
+                  cell: DAY_CELL,
+                  face: DAY,
+                  available: DAY_CELL_ACTIVE,
+                  hover: DAY_HOVER,
+                  unavailable: DAY_UNAVAILABLE,
+                  current: readOnly ? DAY_SELECTED_READONLY : DAY_SELECTED,
+                }}
+              />
+            )}
+          </div>
         </div>
-      </div>
-      <div className="relative">
-        <div id={headingId} aria-live="polite" className="sr-only">
-          {view === 'years'
-            ? `${yearText(Math.max(page, MIN_YEAR))} – ${yearText(Math.min(page + YEARS_PER_PAGE - 1, MAX_YEAR))}`
-            : formatters.month(visibleMonth)}
-        </div>
-        <table
-          ref={gridRef}
-          role="grid"
-          aria-labelledby={headingId}
-          aria-readonly={readOnly || undefined}
-          aria-disabled={disabled || undefined}
-          className={GRID}
-          style={hiddenUnderPanel}
-          onKeyDown={handleKeyDown}
-          onClick={handleClick}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-        >
-          <thead>
-            <tr>
-              {weekdays.map((weekday) => (
-                <th key={weekday} scope="col" aria-label={formatters.weekdayLong(weekday)} className={TH}>
-                  {formatters.weekdayShort(weekday)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={r}>
-                {row.map((date, c) => {
-                  if (!date) return <td key={c} className={CELL} />;
-                  const isSelected = date === selected;
-                  const isToday = date === today;
-                  const selectable = isDateSelectable(date, limits);
-                  return (
-                    <td
-                      key={c}
-                      role="gridcell"
-                      data-iso={date}
-                      data-rop-name={date === tabStop && view === 'days' ? fieldName : undefined}
-                      aria-label={formatters.fullDate(date)}
-                      aria-selected={isSelected}
-                      aria-current={isToday ? 'date' : undefined}
-                      aria-disabled={!selectable || undefined}
-                      tabIndex={disabled ? undefined : date === tabStop ? 0 : -1}
-                      className={cn(
-                        CELL,
-                        !disabled && DAY_CELL,
-                        interactive && selectable && !isSelected && DAY_CELL_ACTIVE,
-                        interactive && !selectable && 'cursor-not-allowed',
-                      )}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          DAY,
-                          interactive && selectable && !isSelected && DAY_HOVER,
-                          isToday && DAY_TODAY,
-                          isToday &&
-                            !isSelected &&
-                            (disabled ? DAY_TODAY_UNSELECTED_DISABLED : readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
-                          !selectable && !isSelected && DAY_UNAVAILABLE,
-                          isSelected &&
-                            (disabled ? DAY_SELECTED_DISABLED : readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
-                        )}
-                      >
-                        {formatters.day(date)}
-                      </span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {view !== 'days' && (
-          <CalendarPanel
-            key={view}
-            columns={view === 'months' ? 3 : 4}
-            items={panelItems()}
-            current={view === 'months' ? Number(visibleMonth.slice(5)) : year}
-            labelledBy={`${titleId}-${view}`}
-            disabled={disabled}
-            fieldName={fieldName}
-            isRtl={readRtl}
-            opener={view === 'months' ? monthButtonRef : yearButtonRef}
-            onMove={moveInPanel}
-            onChoose={choose}
-            classes={{
-              cell: DAY_CELL,
-              face: DAY,
-              available: DAY_CELL_ACTIVE,
-              hover: DAY_HOVER,
-              unavailable: DAY_UNAVAILABLE,
-              current: readOnly ? DAY_SELECTED_READONLY : DAY_SELECTED,
-            }}
-          />
-        )}
       </div>
       <div className={FOOTER}>
         {/* `data-rop-today`: the DatePicker closes also when today is already selected. */}

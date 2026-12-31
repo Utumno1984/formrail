@@ -125,7 +125,8 @@ const MAX_HEADER_LENGTH = 4;
 /** Formatters for `locale` (already resolved with `resolveLocale`). */
 export function createCalendarFormatters(locale: string | undefined): CalendarFormatters {
   const monthFormat = formatter(locale, { month: 'long', year: 'numeric' });
-  const shortMonthFormat = formatter(locale, { month: 'short', year: 'numeric' });
+  // The month on its own, as on a button: with the year some locales write another form (Czech has "čvc" but "červenec 2026").
+  const monthNames = { short: formatter(locale, { month: 'short' }), long: formatter(locale, { month: 'long' }) };
   const longFormat = formatter(locale, { weekday: 'long' });
   const dayFormat = formatter(locale, { day: 'numeric' });
   const fullFormat = formatter(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -152,20 +153,16 @@ export function createCalendarFormatters(locale: string | undefined): CalendarFo
       .map((part) => part.value)
       .join('');
   const title = (month: IsoMonth, width: 'short' | 'long'): CalendarTitle => {
-    const found: { month?: string; year?: string } = {};
-    let last: 'month' | 'year' | undefined;
-    for (const { type, value } of partsOf(width === 'short' ? shortMonthFormat : monthFormat, `${month}-01`)) {
-      if (type === 'month' || type === 'year') {
-        last = type;
-        found[type] = value;
-        // A word written against the number belongs to it (2026年3月); a separate one ("de", "г.") is only in the full heading.
-      } else if (last && type === 'literal' && /^\p{L}/u.test(value)) found[last] += value.trim();
-    }
-    // The fallbacks: a calendar whose dates have no plain year or month.
+    const date = `${month}-01`;
+    const parts = partsOf(monthFormat, date);
+    const at = parts.findIndex((part) => part.type === 'year');
+    // A word written against the number belongs to it (2026年3月); a separate one ("de", "г.") is only in the full heading.
+    const suffix = parts[at + 1]?.value ?? '';
     return {
-      month: found.month ?? String(Number(month.slice(5))),
-      year: found.year ?? month.slice(0, 4),
-      yearFirst: Object.keys(found)[0] === 'year',
+      month: monthNames[width].format(toUtcDate(date)),
+      // Not found: a calendar whose dates have no plain year (`-u-ca-chinese`).
+      year: at < 0 ? month.slice(0, 4) : parts[at]!.value + (/^\p{L}/u.test(suffix) ? suffix.trim() : ''),
+      yearFirst: at >= 0 && at < parts.findIndex((part) => part.type === 'month'),
     };
   };
   return {
