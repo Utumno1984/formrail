@@ -1049,10 +1049,12 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
   });
 
   it.each([
-    ['the button of the menu is gone: the focus goes to the bar', false, 'aaaa'],
+    ['the button of the menu is gone: the focus goes to the bar', false, 'aaaa', 1000],
     // As the selection bar of the List Report does.
-    ['the bar is gone: the focus goes where the part of the page around it says', true, 'Heir'],
-  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to) => {
+    ['the bar is gone: the focus goes where the part of the page around it says', true, 'Heir', 1000],
+    // The search went round for ever when the bar answered with this same button.
+    ['the bar is gone with the button of the menu, its Tab stop: the same', true, 'Heir', 120],
+  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to, room) => {
     page.resizeTo(120);
     const Page = ({ gone = false }) => {
       const [asks, setAsks] = useState(false);
@@ -1074,7 +1076,7 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     };
     const { rerender } = render(<Page />);
     await open();
-    page.resizeTo(1000);
+    page.resizeTo(room);
     await userEvent.keyboard('{Enter}');
     await settled();
     expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);

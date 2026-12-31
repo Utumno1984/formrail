@@ -266,9 +266,10 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     return () => cancelAnimationFrame(frame);
   }, [open, frozen]);
   // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the Tab stop of the bar.
+  // With the bar gone too, never to what is in it (its Tab stop can be this very button): the part around it says where.
   const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
     const bar = trigger?.parentElement;
-    if (bar) setFocusHeir(trigger, () => [bar.querySelector<HTMLElement>('[tabindex="0"]')]);
+    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? bar.querySelector<HTMLElement>('[tabindex="0"]') : bar]);
   }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);
