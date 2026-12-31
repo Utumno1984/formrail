@@ -101,43 +101,55 @@ const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((value, index) => Math.abs(value - b[index]!) <= TOLERANCE);
 
 const FOCUSABLE = 'a[href],button:not(:disabled)';
+const focusable = (el: Element | null | undefined) => (el?.matches(FOCUSABLE) ? el : el?.querySelector(FOCUSABLE)) as HTMLElement | null | undefined;
+
+/**
+ * Who gets the focus of a trigger that is gone: the Tab stop of the line, else its last item that takes the focus, never
+ * `primary` (its index among the items on the line): an Enter would do what nobody asked for. With no such item, the line
+ * itself, which takes the focus from now until it loses it: focus it at once.
+ */
+export function heirOfTrigger(line: HTMLElement, primary: number): HTMLElement {
+  const others = [...line.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE)).flatMap((el, index) => (index === primary ? [] : (focusable(el) ?? [])));
+  const heir = others.find((el) => el.getAttribute('tabindex') === '0') ?? others.pop();
+  if (heir) return heir;
+  const reset = (event?: FocusEvent) => {
+    // The element that loses the focus to the line: Firefox gives none to a line that stops being focusable meanwhile.
+    if (event?.relatedTarget === line) return;
+    line.removeAttribute('tabindex');
+    line.removeEventListener('focusout', reset);
+  };
+  line.tabIndex = -1;
+  line.addEventListener('focusout', reset);
+  // Not focused after all: a line that is hidden.
+  queueMicrotask(() => document.activeElement !== line && reset());
+  return line;
+}
 
 /**
  * Called while every item is on the page, before `next` goes into the menu: a focus that would be lost goes to the
- * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away), never to
- * `primary`: when no other item takes it, it stays on the line itself. A `pinned` primary does not get it even when it
- * was the focused item of the menu (another one was pinned until now).
+ * trigger (its item goes into the menu) or back to the line (the trigger, or the item of the menu, goes away: see
+ * `heirOfTrigger`).
  *
  * The focus moves at once. With nothing left in the menu the move is also returned, to be made again if the focus is on
  * nothing when the menu is gone: a menu that is a panel has a focus trap, which takes back a focus that moves out of it.
  * A focus that is already on nothing waits for that: the trap would give it to a menu whose item is gone, which fails.
  */
-function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number, pinned: boolean): (() => void) | undefined {
+function keepFocus(container: HTMLElement, menu: HTMLElement | null, next: readonly number[], primary: number): (() => void) | undefined {
   const active = document.activeElement;
   // An open menu has the focus: on nothing, it was on an item that is gone (fewer items).
   const lost = !active || active === document.body;
   if (lost && !menu) return undefined;
   const items = [...container.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE));
   const trigger = container.querySelector(`[${OVERFLOW_MORE}]`);
-  const focusable = (el: Element | null | undefined) => (el?.matches(FOCUSABLE) ? el : el?.querySelector(FOCUSABLE)) as HTMLElement | null | undefined;
   const focus = (el: Element | null | undefined) => () => focusable(el)?.focus({ preventScroll: true });
   let move: (() => void) | undefined;
   if (lost || trigger?.contains(active) || menu?.contains(active)) {
     const index = active?.closest(`[${OVERFLOW_INDEX}]`)?.getAttribute(OVERFLOW_INDEX);
-    const taken = pinned && !!index && Number(index) === primary;
-    if (index && !next.includes(Number(index)) && !taken) move = focus(items[Number(index)]);
+    if (index && !next.includes(Number(index))) move = focus(items[Number(index)]);
     else if (next.length === 0) {
-      const last = items.filter((el, i) => i !== primary && focusable(el)).pop();
-      move = last
-        ? focus(last)
-        : () => {
-            container.tabIndex = -1;
-            container.focus({ preventScroll: true });
-            container.addEventListener('focusout', () => container.removeAttribute('tabindex'), { once: true });
-          };
-    } else if (taken) {
-      const stays = [...menu!.querySelectorAll<HTMLElement>(`[${OVERFLOW_INDEX}]:not([data-disabled])`)].find((item) => next.includes(Number(item.getAttribute(OVERFLOW_INDEX))));
-      move = stays ? () => stays.focus({ preventScroll: true }) : focus(trigger);
+      const heir = heirOfTrigger(container, primary);
+      // The line takes the focus only right after it is asked.
+      move = () => (heir === container ? heirOfTrigger(container, primary) : heir).focus({ preventScroll: true });
     }
   } else if (next.some((index) => items[index]?.contains(active))) {
     move = focus(trigger);
@@ -158,8 +170,6 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   signature: string;
   /** The item that does not get the focus of a trigger that goes away: an Enter would do what nobody asked for. */
   primary?: number;
-  /** The primary is on the line at every width (it is not in `order`): no focus gets to it, from the menu either. */
-  pinned?: boolean;
   /**
    * The element whose width is the room of the line, instead of the container's: for a container as wide as its content.
    * Looked up from the container once, when the line is mounted: it has to be there as long as the line is. It has to
@@ -172,6 +182,8 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   /** What goes into the menu before the first measure (on a server). */
   initial?: readonly number[];
   enabled?: boolean;
+  /** The split is kept, whatever changes, until it is `false` again: what changed meanwhile counts then. */
+  frozen?: boolean;
 }
 
 export interface MeasuredOverflow {
@@ -183,13 +195,13 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, pinned = false, roomOf, slack = 0, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, roomOf, slack = 0, frozen = false, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
-  const measuring = enabled && split !== null && split.key !== key;
-  const input = useRef({ count, initial, primary, pinned, roomOf, slack, rules });
-  input.current = { count, initial, primary, pinned, roomOf, slack, rules };
+  const measuring = enabled && !frozen && split !== null && split.key !== key;
+  const input = useRef({ count, initial, primary, roomOf, slack, frozen, rules });
+  input.current = { count, initial, primary, roomOf, slack, frozen, rules };
   const given = useRef<Element | null | undefined>(null);
   /** Measured with every item on the page, and the split that came out of it. */
   const full = useRef<{ key: string; measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
@@ -202,8 +214,8 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     const container = containerRef.current;
     // Not measured for a while: what comes next is measured like the first time.
     if (!enabled) setSplit(null);
-    if (!enabled || !container) return;
-    const { count: items, initial: first, primary: main, pinned: fixed, slack: spare, rules: current } = input.current;
+    if (!enabled || !container || input.current.frozen) return;
+    const { count: items, initial: first, primary: main, slack: spare, rules: current } = input.current;
     if (split === null) {
       setSplit({ key: null, inMenu: first });
     } else if (measuring) {
@@ -215,7 +227,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       }
       const before = full.current?.key === key ? full.current.inMenu : undefined;
       const inMenu = all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
-      refocus.current = keepFocus(container, menuRef.current, inMenu, main, fixed);
+      refocus.current = keepFocus(container, menuRef.current, inMenu, main);
       full.current = { key, measure: all, inMenu };
       settled.current = null;
       setSplit({ key, inMenu });

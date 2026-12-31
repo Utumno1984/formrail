@@ -432,7 +432,7 @@ test.describe('selection bar without pagination, below 640px: `bulkActionItems` 
       'Item one',
     ],
   ] as const) {
-    test(`the menu goes away while it is open because ${what}: the focus is in the bar, and the keyboard goes on from there @engines`, async ({ page, browserName }) => {
+    test(`nothing is left for the menu while it is open because ${what}: it stays, then the focus is in the bar, and the keyboard goes on from there @engines`, async ({ page, browserName }) => {
       await page.setViewportSize({ width: 320, height: 704 });
       await gotoStory(page, OUTSIDE, 'actions:none;items:2;paginated:!false');
       await selectFirst(page);
@@ -444,10 +444,14 @@ test.describe('selection bar without pagination, below 640px: `bulkActionItems` 
       for (let n = 0; n < 4 && !(await item.evaluate((el) => el === document.activeElement)); n += 1) await page.keyboard.press('ArrowUp');
       await expect(item).toBeFocused();
       await change(page);
+      const settled = () => page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+      await settled();
+      expect(await page.getByRole('menu').evaluate((el) => el.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toHaveCount(0);
       await expect(more(page)).toHaveCount(0);
       // After the frames and timers in which a menu that closes gives the focus back.
-      await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+      await settled();
       await expect(data(page).filter({ hasText: focused })).toBeFocused();
       await page.keyboard.press(browserName === 'webkit' ? 'Shift+Alt+Tab' : 'Shift+Tab');
       await expect(bar(page).getByRole('button', { name: 'Clear selection' })).toBeFocused();
