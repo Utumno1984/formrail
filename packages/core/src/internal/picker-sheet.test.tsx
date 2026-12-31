@@ -102,6 +102,49 @@ describe('PickerSheet', () => {
     expect(screen.getByRole('button', { name: 'Rome' })).toHaveFocus();
   });
 
+  it('a search that takes the focus as it mounts keeps it', () => {
+    function Page() {
+      const [isOpen, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+          <PickerSheet open={isOpen} onOpenChange={setOpen} title="City" search={<Input autoFocus type="search" aria-label="Search" />} />
+        </>
+      );
+    }
+    render(<Page />);
+    fireEvent.click(screen.getByText('Open'));
+    expect(searchBox()).toHaveFocus();
+  });
+
+  it('opened again while it is leaving, the search has the focus on the line after the click', () => {
+    // jsdom has no animations: Radix keeps the panel for as long as it reads the name of one.
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = real(element, pseudo);
+      if (!element.closest('[data-state]')) return style;
+      return new Proxy(style, {
+        get(target, key) {
+          if (key === 'animationName') return element.getAttribute('data-state') === 'closed' ? 'out' : 'in';
+          const value = Reflect.get(target, key) as unknown;
+          return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+        },
+      });
+    });
+    render(<Host />);
+    open();
+    const dialog = panel();
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('data-state', 'closed');
+    open();
+    expect(panel()).toBe(dialog);
+    expect(searchBox()).toHaveFocus();
+  });
+
   it.each([
     ['Escape', () => fireEvent.keyDown(searchBox(), { key: 'Escape' })],
     ['a choice, with the focus still in the search', () => fireEvent.click(screen.getByText('Rome'))],

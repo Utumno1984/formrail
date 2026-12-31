@@ -16,16 +16,18 @@ afterEach(() => {
 /** A screen whose width can change; `listeners` are the ones on its media queries. */
 function stubScreen(start: number) {
   let width = start;
-  const listeners = new Set<() => void>();
+  // One entry per call, with the media query it is on: each `matchMedia` gives a new one, as in a browser.
+  const listeners = new Map<object, () => void>();
   vi.stubGlobal('matchMedia', (query: string) => {
     const min = Number(/^\(min-width: (\d+)px\)$/.exec(query)![1]);
-    return {
+    const media = {
       get matches() {
         return width >= min;
       },
-      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
-      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+      addEventListener: (_: string, listener: () => void) => void listeners.set(media, listener),
+      removeEventListener: () => void listeners.delete(media),
     };
+    return media;
   });
   return {
     listeners,
@@ -58,10 +60,13 @@ describe('useOverlayPresentation', () => {
   });
 
   it('a given form holds at every width', () => {
-    stubScreen(375);
-    expect(hook('popover').result.current).toBe('popover');
-    stubScreen(1280);
-    expect(hook('sheet').result.current).toBe('sheet');
+    const screen = stubScreen(375);
+    const [popover, sheet] = [hook('popover'), hook('sheet')];
+    for (const width of [375, 1280]) {
+      screen.resize(width);
+      expect(popover.result.current).toBe('popover');
+      expect(sheet.result.current).toBe('sheet');
+    }
   });
 
   it('closed it follows the screen, open it keeps the form of the opening, and the next opening decides again', () => {

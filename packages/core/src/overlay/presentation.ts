@@ -14,7 +14,7 @@ let watched: MediaQueryList | undefined;
 /** `undefined` without `matchMedia`, or with one that throws or answers nothing: the popover then. */
 function match(): MediaQueryList | undefined {
   try {
-    return window.matchMedia(OVERLAY_POPOVER_QUERY) ?? undefined;
+    return window.matchMedia(OVERLAY_POPOVER_QUERY);
   } catch {
     return undefined;
   }

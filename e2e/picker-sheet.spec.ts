@@ -135,6 +135,20 @@ test.describe('focus', () => {
     await expect(fieldOf(page)).toHaveValue('');
   });
 
+  test('opened again while it is leaving, the search has the focus before the click handler returns', async ({ page }) => {
+    await goto(page);
+    await openPicker(page);
+    const focused = await fieldOf(page).evaluate(async (field: HTMLElement) => {
+      const panel = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      panel.querySelector<HTMLElement>('[data-rop-default-close]')!.click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const leaving = panel.isConnected && panel.dataset.state === 'closed';
+      field.click();
+      return [leaving, document.querySelector('[role="dialog"]') === panel, document.activeElement?.getAttribute('aria-label')];
+    });
+    expect(focused).toEqual([true, true, 'Search']);
+  });
+
   test('opened from code, the search has the focus too', async ({ page }) => {
     await goto(page);
     await page.getByRole('button', { name: 'Open from code' }).click();
