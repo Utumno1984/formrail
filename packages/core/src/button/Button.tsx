@@ -15,10 +15,13 @@ import {
   type SVGProps,
 } from 'react';
 import { Slot, Slottable } from '@radix-ui/react-slot';
-import { Icon, type IconSize } from '../icon/Icon';
+import { presentStatus, type AsyncActionStatus } from '../async-action/async-action-status';
+import { Icon, iconClass, iconElement, type IconSize } from '../icon/Icon';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
+import { statusIcons } from '../internal/icons';
 import { ReasonHint } from '../internal/reason-hint';
 import { cn } from '../utils/cn';
+import { useActionStatusWarnings } from './action-status-warnings';
 import { useContentContrast } from './content-contrast';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
 import {
@@ -219,6 +222,26 @@ interface ButtonBaseProps
    * adding or removing the prop itself remounts the button.
    */
   disabledReason?: string;
+  /**
+   * The status of the asynchronous action this button runs. Controlled: you set it. A spinner (`pending`), a circled check
+   * (`success`), a circled cross (`error`) or a warning triangle (`partial`) takes the place of `leadingIcon` (of the whole
+   * content in the icon-only sizes), at the same size, so the width never changes; `idle` shows the icon.
+   * - `pending`: `aria-busy` and `aria-disabled`, never `disabled`, so the focus stays, in the colours of the button. A
+   *   click, a tap, Enter and Space do nothing, a `submit` or `reset` button included, and the `onClick` of its ancestors is
+   *   not called; nor does a menu or dialog trigger around it act. A form sent another way (another submit button,
+   *   `requestSubmit()`) is not blocked: guard it in `onSubmit`, which also sees each repeat of an Enter held down in a field.
+   * - The block starts with the render that has `pending`: set it at once in `onClick`. If you delay it, ignore further
+   *   activations yourself from the first one.
+   * - An outcome: the button works, and a click runs the action again. The name never changes and nothing is announced:
+   *   announce the outcome yourself (a toast, or a `role="status"` region).
+   * - With any status, Enter held down activates once.
+   * - `disabled` and `disabledReason` win over `pending` (no spinner, no `aria-busy`); an outcome still shows, in grey. Do not
+   *   pass `disabled` while pending, nor use a `<fieldset disabled>`: the focus would be lost.
+   *
+   * Pass `'idle'`, not `undefined`, between runs, and a `leadingIcon`: without one an empty space is kept for the status, and
+   * a development warning says so. Ignored with `asChild`. Your own `aria-busy` is not used while a status is given.
+   */
+  actionStatus?: AsyncActionStatus | undefined;
 }
 
 type AccessibleName =
@@ -270,6 +293,11 @@ export type ButtonProps = ButtonBaseProps &
 const isBlank = (value: unknown): boolean => typeof value !== 'string' || value.trim() === '';
 
 const blockClick = (event: MouseEvent) => event.preventDefault();
+// Pending: as with a native disabled button, whatever contains the button does not get the click either.
+const swallowClick = (event: MouseEvent) => {
+  event.preventDefault();
+  event.stopPropagation();
+};
 
 type KeyHandler = ((event: KeyboardEvent<HTMLElement>) => void) | undefined;
 type ActionHandlers = {
@@ -294,7 +322,7 @@ const skipActionKeys = (handler: KeyHandler): KeyHandler =>
   });
 
 /**
- * Unavailable with a reason: the handlers that would start an action are held back, whoever passed them (a Radix
+ * Unavailable with a reason, or pending: the handlers that would start an action are held back, whoever passed them (a Radix
  * `asChild` trigger opens its menu on a pointer down or on Enter, Space and the arrow keys, not on the click).
  */
 function withoutActionHandlers(props: ActionHandlers): ActionHandlers {
@@ -305,6 +333,33 @@ function withoutActionHandlers(props: ActionHandlers): ActionHandlers {
     onKeyDown: skipActionKeys(props.onKeyDown),
     onKeyUp: skipActionKeys(props.onKeyUp),
   };
+}
+
+/** With an `actionStatus`: a key held down starts nothing again, so an action that ends meanwhile is not run in a loop. */
+const ignoreHeldKeys = (handler: KeyHandler): KeyHandler => (event) => {
+  if (event.repeat && startsAction(event)) {
+    // The click of a repeated Enter. Space clicks on release, once.
+    if (event.key === 'Enter') event.preventDefault();
+  } else handler?.(event);
+};
+
+/**
+ * The one owner of the leading slot of a button with an `actionStatus`: the shape of the status, else the icon, else an empty
+ * `<svg>`. Always at the size of the button, whatever size or margin the icon sets on itself, and never the target of the pointer: a
+ * press on a shape that changes before the release is still a click on the button.
+ */
+function StatusSlot({ status, icon, size }: { status: AsyncActionStatus; icon: ReactNode; size: IconSize }) {
+  const own = iconElement(icon);
+  const style = own?.props.style;
+  return (
+    <Icon
+      size={size}
+      className={`${iconClass(size)} pointer-events-none m-0`}
+      {...(status === 'idle' && style ? { style: { ...style, width: undefined, height: undefined } } : {})}
+    >
+      {status === 'idle' ? (own ?? <svg />) : statusIcons[status]}
+    </Icon>
+  );
 }
 
 /** Unavailable with a reason: the button stays focusable and explains itself (see `disabledReason`). */
@@ -342,6 +397,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     className,
     disabled,
     disabledReason,
+    actionStatus,
     type,
     onClick,
     children,
@@ -350,7 +406,11 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const reason = useUnavailable(disabledReason, disabled);
   const unavailable = reason !== undefined;
   const ref = useContentContrast(forwardedRef, props, unavailable);
-  const rest = unavailable ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
+  const given = presentStatus(actionStatus);
+  const status = asChild ? undefined : given;
+  // Two separate conditions: pending holds the activation back, and does not look unavailable.
+  const pending = status === 'pending' && !disabled && !unavailable;
+  const rest = unavailable || pending ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
   // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
   const explained = 'disabledReason' in props;
@@ -369,13 +429,20 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     }
   }, [iconOnly, named, size]);
 
+  useActionStatusWarnings({
+    ignored: asChild && given !== undefined,
+    noIcon: status !== undefined && !iconOnly && !iconElement(leadingIcon),
+    conflict: status === 'pending' && !!disabled && !unavailable,
+    name: !given ? '' : isPlainText(children) ? [children].flat().join('') : (rest['aria-label'] ?? ''),
+  });
+
   // Filled while focused: a table cell that holds only this control draws no line around it (FOCUS_RING_CELL_LINK).
   const filledFocus = size === 'inline' ? { 'data-rop-focus-fill': '' } : undefined;
   const iconSize = ICON_SIZE[size];
   const wrapLabel = !asChild && TEXT_SIZES.has(size) && isPlainText(children);
   const labelClass = size === 'inline' || iconOnly ? '' : wrapLabel ? LABEL_WRAPPED : LABEL_PLAIN;
-  // A pending button (`aria-busy`, #844) is `aria-disabled` too, but keeps its look.
-  const pending = rest['aria-busy'] === true || rest['aria-busy'] === 'true';
+  // A pending button (#844) is `aria-disabled` too, but keeps its look; without `actionStatus`, a raw `aria-busy` says it.
+  const busy = status ? pending : rest['aria-busy'] === true || rest['aria-busy'] === 'true';
   const filled = variant === 'primary' || variant === 'danger';
   const classes = cn(
     BASE,
@@ -384,12 +451,17 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     labelClass,
     focusRing(variant, size, unavailable),
     pressedLook(variant, size),
-    !pending && filled && UNAVAILABLE_FILLED,
-    !pending && UNAVAILABLE_CONTENT,
-    !pending && FOCUS_RING_DISABLED,
+    !busy && filled && UNAVAILABLE_FILLED,
+    !busy && UNAVAILABLE_CONTENT,
+    !busy && FOCUS_RING_DISABLED,
     className,
   );
-  const leading = leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;
+  // `disabled` and a reason win over `pending`: the icon. An outcome is drawn whatever the button is.
+  const drawn = status === 'pending' && !pending ? 'idle' : status;
+  const slot = (icon: ReactNode) => drawn && <StatusSlot status={drawn} icon={icon} size={iconSize} />;
+  // Icon-only: the shape replaces the children too, so at rest there is a slot only for an icon that is there.
+  const leading =
+    drawn && (!iconOnly || leadingIcon || drawn !== 'idle') ? slot(leadingIcon) : leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;
   const trailing = trailingIcon ? <Icon size={iconSize}>{trailingIcon}</Icon> : null;
 
   if (asChild) {
@@ -439,12 +511,15 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   }
 
   // Icon-only: a lone <svg> child is put on the icon scale like leading/trailing icons.
-  const content =
-    iconOnly && isValidElement(children) && children.type === 'svg' ? (
-      <Icon size={iconSize}>{children as IconElement}</Icon>
-    ) : (
-      children
-    );
+  const content = !iconOnly ? (
+    children
+  ) : drawn && drawn !== 'idle' ? null : drawn && iconElement(children) ? (
+    slot(children)
+  ) : isValidElement(children) && children.type === 'svg' ? (
+    <Icon size={iconSize}>{children as IconElement}</Icon>
+  ) : (
+    children
+  );
 
   const renderButton = (reasonId?: string) => (
     <button
@@ -453,9 +528,11 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
       ref={ref as Ref<HTMLButtonElement>}
       type={type ?? 'button'}
       disabled={unavailable ? undefined : disabled}
-      aria-disabled={unavailable ? true : rest['aria-disabled']}
+      aria-disabled={unavailable || pending ? true : rest['aria-disabled']}
+      aria-busy={status ? pending || undefined : rest['aria-busy']}
+      onKeyDown={status ? ignoreHeldKeys(rest.onKeyDown as KeyHandler) : rest.onKeyDown}
       aria-describedby={describedBy(reasonId)}
-      onClick={unavailable ? blockClick : onClick}
+      onClick={pending ? swallowClick : unavailable ? blockClick : onClick}
       className={classes}
     >
       {leading}

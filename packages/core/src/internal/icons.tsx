@@ -14,6 +14,43 @@ const stroke = {
   strokeLinejoin: 'round',
 } as const;
 
+// The shapes of `statusIcons`, each a constant of its own: a Button pays for these and not for
+// the whole of `internalIcons`, which reuses them.
+const successIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m8 12.5 3 3 5-6" />
+  </svg>
+))();
+const warningIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <path d="M12 3.5 2.5 20h19z" />
+    <path d="M12 10v5m0 2.5v.01" />
+  </svg>
+))();
+const errorIcon = /* @__PURE__ */ (() => (
+  <svg {...stroke}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="m9 9 6 6m0-6-6 6" />
+  </svg>
+))();
+
+/**
+ * What a Button draws in place of its icon, by status. Always one `<svg>`: the Object Page tells an icon-only button by its
+ * direct `svg` child, which the `Spinner` component (a `<span>`) is not. The spinner turns as that one does.
+ */
+export const statusIcons = /* @__PURE__ */ (() => ({
+  pending: (
+    <svg {...stroke} strokeWidth={3} className="motion-safe:animate-rop-spinner">
+      <circle cx="12" cy="12" r="9" opacity="0.25" />
+      <path d="M12 3a9 9 0 0 1 9 9" />
+    </svg>
+  ),
+  success: successIcon,
+  error: errorIcon,
+  partial: warningIcon,
+}) satisfies Record<string, SvgElement>)();
+
 // Built by a call marked pure: the `...stroke` spreads are not provably side-effect free for the
 // bundler, so a bare object literal would stay in every bundle that includes this module.
 export const internalIcons = /* @__PURE__ */ (() => ({
@@ -38,24 +75,9 @@ export const internalIcons = /* @__PURE__ */ (() => ({
       <path d="M12 11v6m0-9.5v.01" />
     </svg>
   ),
-  success: (
-    <svg {...stroke}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m8 12.5 3 3 5-6" />
-    </svg>
-  ),
-  warning: (
-    <svg {...stroke}>
-      <path d="M12 3.5 2.5 20h19z" />
-      <path d="M12 10v5m0 2.5v.01" />
-    </svg>
-  ),
-  error: (
-    <svg {...stroke}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m9 9 6 6m0-6-6 6" />
-    </svg>
-  ),
+  success: successIcon,
+  warning: warningIcon,
+  error: errorIcon,
 }) satisfies Record<string, SvgElement>)();
 
 export type InternalIconName = keyof typeof internalIcons;
