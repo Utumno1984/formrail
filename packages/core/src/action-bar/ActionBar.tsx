@@ -199,7 +199,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const ofMenu = useRef(false);
   const [lost, setLost] = useState(false);
   const hasFocus = (ref: RefObject<HTMLElement | null>) => !!ref.current?.contains(document.activeElement);
-  ofMenu.current = open && hasFocus(menuRef);
+  ofMenu.current = hasFocus(menuRef);
   held.current = ofMenu.current || hasFocus(barRef) ? document.activeElement : null;
   useIsomorphicLayoutEffect(() => {
     if (held.current?.isConnected !== false || document.activeElement !== document.body) return;
@@ -268,7 +268,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the Tab stop of the bar.
   const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
     const bar = trigger?.parentElement;
-    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? bar.querySelector<HTMLElement>('[tabindex="0"]') : bar]);
+    if (bar) setFocusHeir(trigger, () => [bar.querySelector<HTMLElement>('[tabindex="0"]')]);
   }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);

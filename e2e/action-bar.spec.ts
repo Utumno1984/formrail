@@ -148,11 +148,11 @@ test.describe('Primitives/ActionBar', () => {
 
   test('the screen gets narrower while the menu is open: the menu stays on it, and the page does not scroll sideways @engines', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 700 });
-    await gotoStory(page, `${ID}playground`, 'containerWidth:900');
+    await gotoStory(page, `${ID}playground`, 'containerWidth:640');
     await button(page, 'More actions').focus();
     await page.keyboard.press('Enter');
     const item = page.getByRole('menuitem', { name: 'Delete…' });
-    await page.setViewportSize({ width: 320, height: 700 });
+    await page.setViewportSize({ width: 220, height: 700 });
     await expect(page.getByRole('menu')).toBeInViewport({ ratio: 1 });
     await expect(item).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);

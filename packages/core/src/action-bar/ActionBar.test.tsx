@@ -7,6 +7,7 @@ import { stubLineLayout } from '../../test/helpers/line-layout';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
 import { LEAST_ROOM } from '../internal/measured-overflow';
+import { setFocusHeir } from '../overlay/use-return-focus';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from './ActionBar';
 
 const action = (id: string, rest: Partial<ActionBarAction> = {}): ActionBarAction => ({ id, label: id, onSelect: () => {}, ...rest });
@@ -993,8 +994,11 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     expect(inside()).toBe(true);
     await settled();
     expect(inside()).toBe(true);
-    await userEvent.keyboard('{End}');
-    expect(document.activeElement).not.toBe(document.body);
+    // Once more, from the item that has it now.
+    await userEvent.keyboard('{Home}{ArrowDown}');
+    expect(item('eeee')).toHaveFocus();
+    rerender(<Bar actions={all.slice(0, 4)} />);
+    expect(inside()).toBe(true);
     await close();
     expect(more()).toHaveFocus();
     expect(onSelect).not.toHaveBeenCalled();
@@ -1044,13 +1048,22 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
   });
 
-  it('a dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the bar', async () => {
+  it.each([
+    ['the button of the menu is gone: the focus goes to the bar', false, 'aaaa'],
+    // As the selection bar of the List Report does.
+    ['the bar is gone: the focus goes where the part of the page around it says', true, 'Heir'],
+  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to) => {
     page.resizeTo(120);
-    const Page = () => {
+    const Page = ({ gone = false }) => {
       const [asks, setAsks] = useState(false);
       return (
         <>
-          <Bar actions={five().map((a) => ({ ...a, onSelect: () => setAsks(true) }))} />
+          <button>Heir</button>
+          {gone ? null : (
+            <div ref={(el) => void (el && setFocusHeir(el, () => [screen.getByText('Heir')]))}>
+              <Bar actions={five().map((a) => ({ ...a, onSelect: () => setAsks(true) }))} />
+            </div>
+          )}
           <Dialog open={asks} onOpenChange={setAsks}>
             <DialogContent aria-describedby={undefined}>
               <DialogTitle>Sure?</DialogTitle>
@@ -1059,16 +1072,29 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
         </>
       );
     };
-    render(<Page />);
+    const { rerender } = render(<Page />);
     await open();
     page.resizeTo(1000);
     await userEvent.keyboard('{Enter}');
     await settled();
     expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    rerender(<Page gone={barGoes} />);
     await userEvent.keyboard('{Escape}');
     await settled();
+    if (!barGoes) expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
+    expect(screen.getByRole('button', { name: to })).toHaveFocus();
+  });
+
+  it('a resize and other actions at once, then the actions of before: the resize counts when the menu closes', async () => {
+    page.resizeTo(120);
+    const { rerender } = render(<Bar actions={five()} />);
+    await open();
+    page.layout.room = 1000;
+    rerender(<Bar actions={five().slice(1)} />);
+    page.notify();
+    rerender(<Bar actions={five()} />);
+    await close();
     expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee']);
-    expect(screen.getByRole('button', { name: 'aaaa' })).toHaveFocus();
   });
 
   it('the menu closed with nothing changed measures nothing', async () => {

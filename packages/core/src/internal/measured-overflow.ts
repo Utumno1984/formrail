@@ -165,7 +165,7 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   /** What goes into the menu before the first measure (on a server). */
   initial?: readonly number[];
   enabled?: boolean;
-  /** Nothing is measured nor split, whatever changes, until it is `false` again: what changed meanwhile is measured then. */
+  /** The split is kept, whatever changes, until it is `false` again: what changed meanwhile counts then. */
   frozen?: boolean;
 }
 
@@ -223,33 +223,24 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     }
   }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);
 
-  /** Whether what the page measures now calls for another split. */
-  const outdated = useCallback(() => {
+  const update = useCallback(() => {
     const container = containerRef.current;
     const before = settled.current;
     const last = full.current;
-    if (!before || !last || !container || input.current.frozen) return false;
+    if (!before || !last || !container) return;
     const now = measure(container, given.current);
     const { slack: spare, rules: current } = input.current;
     // Off the page: with `slack` a split made for no room would outlast it.
-    if (spare > 0 && now.room <= 0) return false;
+    if (spare > 0 && now.room <= 0) return;
     settled.current = now;
     // The same widths in the same room, or in a room that calls for the same split: nothing to render. Compared
     // with what the page measured after the split, so a container whose width follows the split ends here too.
     if (sameList(now.widths, before.widths) && Math.abs(now.more - before.more) <= TOLERANCE) {
-      if (now.room === before.room) return false;
-      if (sameList(splitWithSlack({ ...last.measure, room: now.room }, current, spare, last.inMenu), last.inMenu)) return false;
+      if (now.room === before.room) return;
+      if (sameList(splitWithSlack({ ...last.measure, room: now.room }, current, spare, last.inMenu), last.inMenu)) return;
     }
-    return true;
+    flushSync(() => setSplit((held) => held && { ...held, key: null }));
   }, [containerRef]);
-  const again = useCallback(() => setSplit((held) => held && { ...held, key: null }), []);
-  const update = useCallback(() => {
-    if (outdated()) flushSync(again);
-  }, [outdated, again]);
-  // The resizes of the time it was frozen.
-  useIsomorphicLayoutEffect(() => {
-    if (!frozen && outdated()) again();
-  }, [frozen, outdated, again]);
 
   useResizeAndMutationEffect(() => {
     const container = enabled ? containerRef.current : null;
