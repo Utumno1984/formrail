@@ -423,7 +423,10 @@ test.describe('Object Page in a side Sheet on a low window without the keyboard:
         const before = await lookAtBar(page);
         await focusLow(page);
         await setKeyboard(page, keyboardOf(height));
-        expect((await lookAtBar(page)).pastBody, 'the body scrolls the page with the keyboard open').toBeGreaterThan(0);
+        const withKeyboard = await lookAtBar(page);
+        expect(withKeyboard.pastBody, 'the body scrolls the page with the keyboard open').toBeGreaterThan(0);
+        // The whole 10rem, although the keyboard of these screens takes less.
+        expect(withKeyboard.page).toBe((160 * text) / 100);
         await setKeyboard(page, 0);
         expect(await lookAtBar(page)).toEqual(before);
         expect(before.applyHidden).toBe(0);
