@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useRef, useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { overlayLayer } from '../overlay/layers';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Sheet, SheetContent, SheetTitle } from '../sheet/Sheet';
@@ -60,8 +60,9 @@ const trigger = () => screen.getByRole('button', { name: 'Actions', hidden: true
 
 // An item that opens a Dialog (or a Sheet, the same modal path) whose `returnFocusRef` is "Other", not the trigger of
 // the menu.
-function ItemOpensDialog({ sheet = false }: { sheet?: boolean }) {
+function ItemOpensDialog({ sheet = false, closeRef }: { sheet?: boolean; closeRef?: { current: () => void } }) {
   const [dlg, setDlg] = useState(false);
+  if (closeRef) closeRef.current = () => setDlg(false);
   const other = useRef<HTMLButtonElement>(null);
   if (sheet) {
     return (
@@ -136,30 +137,32 @@ function holdFrames() {
 }
 
 /**
- * Opens the menu with the pointer, chooses the item, waits for the Dialog to hold the focus and presses Escape, with
- * every frame held from the choice of the item. Returns the frames requested before Escape (the menu's return among
- * them) and after it (the Dialog's return).
+ * Opens the menu with the pointer, chooses the item, waits for the Dialog to hold the focus and closes it from the state
+ * of the application, with every frame held from the choice of the item. Returns the frames requested before the close
+ * (the menu's return among them) and after it (the Dialog's return). Not with Escape: closed by a key, the Dialog gives
+ * the focus back at once and there is no frame to hold (see "closed by Escape").
  */
 async function closeWithHeldFrames({ sheet = false }: { sheet?: boolean } = {}) {
   const user = userEvent.setup();
-  render(<ItemOpensDialog sheet={sheet} />);
+  const closeRef = { current: () => undefined as void };
+  render(<ItemOpensDialog sheet={sheet} closeRef={closeRef} />);
   await user.click(screen.getByRole('button', { name: 'Actions' }));
   const item = await screen.findByRole('menuitem', { name: 'Delete…' });
   const frames = holdFrames();
   await user.click(item);
   const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-  const beforeEscape = frames.pending();
-  await user.keyboard('{Escape}');
+  const beforeClose = frames.pending();
+  act(() => closeRef.current());
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // The Dialog's return is scheduled once its panel has unmounted.
-  await waitFor(() => expect(frames.pending().some((id) => !beforeEscape.includes(id))).toBe(true));
-  const afterEscape = frames.pending().filter((id) => !beforeEscape.includes(id));
-  const menuFrames = frames.pending().filter((id) => beforeEscape.includes(id));
+  await waitFor(() => expect(frames.pending().some((id) => !beforeClose.includes(id))).toBe(true));
+  const afterClose = frames.pending().filter((id) => !beforeClose.includes(id));
+  const menuFrames = frames.pending().filter((id) => beforeClose.includes(id));
   expect(menuFrames.length).toBeGreaterThan(0);
-  // Both returns are still pending: Escape came before any frame.
+  // Both returns are still pending: the close came before any frame.
   expect(document.activeElement).toBe(document.body);
-  return { frames, menuFrames, dialogFrames: afterEscape };
+  return { frames, menuFrames, dialogFrames: afterClose };
 }
 
 /** Records the focus moves on the page as names: the item, the Dialog, or the button's text. */
@@ -711,6 +714,106 @@ describe('Menu', () => {
       expect(moves.moves).not.toContain('Actions');
       cleanup();
     }
+  });
+
+  // The same cases closed by Escape: the Dialog (or the Sheet) gives the focus back in the task of the key, whatever
+  // the frames do.
+  it.each([
+    ['Dialog', 'pointer'],
+    ['Dialog', 'Enter'],
+    ['Sheet', 'pointer'],
+    ['Sheet', 'Enter'],
+  ] as const)('a %s opened from an item (%s), closed by Escape with every frame held: at once to its returnFocusRef, never through the trigger', async (panel, how) => {
+    const user = userEvent.setup();
+    render(<ItemOpensDialog sheet={panel === 'Sheet'} />);
+    for (let i = 0; i < 2; i += 1) {
+      await user.click(trigger());
+      const item = await screen.findByRole('menuitem', { name: 'Delete…' });
+      const frames = holdFrames();
+      const moves = recordFocus();
+      if (how === 'pointer') await user.click(item);
+      else await user.keyboard('{ArrowDown}{Enter}');
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      await user.keyboard('{Escape}');
+      const other = screen.getByRole('button', { name: 'Other' });
+      expect(other).toHaveFocus();
+      // What was held (the return of the menu closed by the pointer) changes nothing.
+      frames.release();
+      moves.stop();
+      expect(other).toHaveFocus();
+      expect(moves.moves).toEqual(['item', 'dialog', 'Other']);
+    }
+  });
+
+  it.each(['{Escape}', '{Enter}', ' '])('closed by "%s" with every frame held: the focus is back on the trigger', async (key) => {
+    const user = userEvent.setup();
+    render(<Demo />);
+    for (let i = 0; i < 2; i += 1) {
+      act(() => trigger().focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      const frames = holdFrames();
+      await user.keyboard(key);
+      expect(trigger()).toHaveFocus();
+      expect(screen.queryByRole('menu')).toBeNull();
+      frames.release();
+    }
+  });
+
+  it.each([
+    ['{Tab}', 'After'],
+    ['{Shift>}{Tab}{/Shift}', 'Before'],
+  ])('%s with every frame held: the focus moves on to "%s", never through the trigger', async (key, to) => {
+    const user = userEvent.setup();
+    // jsdom has no layout, so nothing would be tabbable.
+    const proto = Element.prototype as { checkVisibility?: () => boolean };
+    const original = Object.getOwnPropertyDescriptor(proto, 'checkVisibility');
+    proto.checkVisibility = () => true;
+    onTestFinished(() => (original ? void Object.defineProperty(proto, 'checkVisibility', original) : void delete proto.checkVisibility));
+    render(
+      <>
+        <button>Before</button>
+        <Demo />
+        <button>After</button>
+      </>,
+    );
+    for (let i = 0; i < 2; i += 1) {
+      act(() => trigger().focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      const frames = holdFrames();
+      const moves = recordFocus();
+      await user.keyboard(key);
+      expect(screen.getByRole('button', { name: to })).toHaveFocus();
+      frames.release();
+      moves.stop();
+      expect(moves.moves).toEqual([to]);
+    }
+  });
+
+  it('a Tab that the application refused to close on says nothing about the next close', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState(false);
+      const [refuse, setRefuse] = useState(true);
+      return (
+        <>
+          <Demo open={open} onOpenChange={(next) => (next || !refuse) && setOpen(next)} onDup={(e) => (e.preventDefault(), setRefuse(false))} />
+          <button>After</button>
+        </>
+      );
+    }
+    render(<Host />);
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(trigger()).toHaveFocus());
   });
 
   it('a focus moved elsewhere after the menu closed, before its frame, stays there', async () => {

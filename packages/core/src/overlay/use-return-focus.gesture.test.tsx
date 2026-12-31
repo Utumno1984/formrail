@@ -1,0 +1,155 @@
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { flushSync } from 'react-dom';
+import { useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useReturnFocus } from './use-return-focus';
+
+// #1215: closed by a key or by the click of a mouse, the overlay gives the focus back in the task of that event. Every
+// animation frame is held, so "the focus is back" can only come from that task.
+let frames: FrameRequestCallback[] = [];
+beforeEach(() => {
+  frames = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => frames.push(cb));
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => void (frames[id - 1] = () => undefined));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+const runFrames = () => act(() => frames.splice(0).forEach((run) => run(0)));
+
+let setOpen: (open: boolean) => void;
+function Host({ skipWhen }: { skipWhen?: () => boolean }) {
+  const [open, set] = useState(false);
+  setOpen = set;
+  useReturnFocus({ open, skipWhen });
+  return (
+    <>
+      <button>opener</button>
+      {open && <input aria-label="inside" />}
+    </>
+  );
+}
+
+const opener = () => screen.getByRole('button', { name: 'opener' });
+const inside = () => screen.getByRole('textbox', { name: 'inside' });
+function open() {
+  act(() => opener().focus());
+  act(() => setOpen(true));
+  act(() => inside().focus());
+}
+const key = (name: string) => new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
+const click = (pointerType?: string) => new PointerEvent('click', { bubbles: true, cancelable: true, pointerType });
+/** Closes the overlay from a listener of the event, in the task that dispatches it. */
+const closeBy = (event: Event, handle: (event: Event) => void = () => undefined) =>
+  act(async () => {
+    inside().addEventListener(
+      event.type,
+      (e) => {
+        handle(e);
+        setOpen(false);
+      },
+      { once: true },
+    );
+    inside().dispatchEvent(event);
+  });
+/** The return came with the frame, not before it. */
+const expectInFrame = () => {
+  expect(document.body).toHaveFocus();
+  runFrames();
+  expect(opener()).toHaveFocus();
+};
+
+describe('useReturnFocus, closed in a gesture', () => {
+  it('Escape: the focus is back in the task of the key, at every opening', async () => {
+    render(<Host />);
+    for (let i = 0; i < 2; i += 1) {
+      open();
+      await closeBy(key('Escape'));
+      expect(opener()).toHaveFocus();
+      expect(frames).toHaveLength(0);
+    }
+  });
+
+  it('a key whose default was prevented: in the task of the key', async () => {
+    render(<Host />);
+    open();
+    await closeBy(key('Enter'), (event) => event.preventDefault());
+    expect(opener()).toHaveFocus();
+  });
+
+  it('a key whose default is prevented by a later listener, after the close has rendered: in the task of the key', async () => {
+    render(<Host />);
+    open();
+    const prevent = (event: Event) => event.preventDefault();
+    window.addEventListener('keydown', prevent);
+    await closeBy(key('Enter'), () => flushSync(() => setOpen(false)));
+    window.removeEventListener('keydown', prevent);
+    expect(opener()).toHaveFocus();
+  });
+
+  it('a key that still has its default to run: in the next frame, or that default would act on the opener', async () => {
+    render(<Host />);
+    open();
+    await closeBy(key('Enter'));
+    expectInFrame();
+  });
+
+  it('the click of a mouse: in the task of the click', async () => {
+    render(<Host />);
+    open();
+    await closeBy(click('mouse'));
+    expect(opener()).toHaveFocus();
+  });
+
+  it.each(['touch', 'pen', ''])('a click with pointerType "%s": in the next frame', async (type) => {
+    render(<Host />);
+    open();
+    await closeBy(click(type));
+    expectInFrame();
+  });
+
+  it('a press, also right after a key: in the next frame, after its mousedown', async () => {
+    render(<Host />);
+    open();
+    await act(async () => {
+      inside().dispatchEvent(key('Escape'));
+      inside().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+      setOpen(false);
+    });
+    expectInFrame();
+  });
+
+  it('a close after the task of the key: in the next frame', async () => {
+    render(<Host />);
+    open();
+    inside().dispatchEvent(key('Escape'));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+    act(() => setOpen(false));
+    expectInFrame();
+  });
+
+  it('closed and opened again by the same key: the focus stays where it is, and the next close returns it', async () => {
+    render(<Host />);
+    open();
+    await act(async () => {
+      inside().addEventListener('keydown', () => {
+        flushSync(() => setOpen(false));
+        flushSync(() => setOpen(true));
+        inside().focus();
+      });
+      inside().dispatchEvent(key('Escape'));
+    });
+    expect(inside()).toHaveFocus();
+    await closeBy(key('Escape'));
+    expect(opener()).toHaveFocus();
+  });
+
+  it('skipWhen is asked in the task of the key too', async () => {
+    render(<Host skipWhen={() => true} />);
+    open();
+    await closeBy(key('Escape'));
+    expect(document.body).toHaveFocus();
+    expect(frames).toHaveLength(0);
+  });
+});
