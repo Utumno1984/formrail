@@ -87,6 +87,19 @@ describe('keepFieldInView: the container that scrolls the field (#615)', () => {
     expect(run(build([PANEL], field), 0)).toEqual(expected);
   });
 
+  it.each([
+    ['on both edges', { top: 100, height: 400 }, []],
+    ['1px past its upper edge', { top: 99, height: 100 }, ['field']],
+    ['1px past its lower edge', { top: 401, height: 100 }, ['field']],
+  ] as const)('a visual viewport the keyboard has moved down, in and out of a panel: a field %s', (_name, field, expected) => {
+    const moved = { offsetTop: 100, height: 400 };
+    keepFieldInView(build([], field), moved, 0);
+    expect(scrolled).toEqual(expected);
+    scrolled = [];
+    keepFieldInView(build([PANEL], field), moved, 0);
+    expect(scrolled).toEqual(expected);
+  });
+
   it('a keyboard that closes scrolls nothing in a panel; outside one, a field out of the screen still is', () => {
     const field: Box = { top: -60, height: 51 };
     expect(run(build([PANEL, ['overflow-y: auto', BODY]], field), 1)).toEqual([]);

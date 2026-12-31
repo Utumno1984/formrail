@@ -417,6 +417,18 @@ describe('keyboard-safe focus', () => {
     expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('');
   });
 
+  it('the part of the screen above a visual viewport that has moved down is not counted as covered', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    installVisualViewport({ height: 500, offsetTop: 100 });
+    render(
+      <Field label="Name">
+        <Input />
+      </Field>,
+    );
+    act(() => screen.getByRole('textbox').focus());
+    expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('200px');
+  });
+
   it('announces each new height with a bubbling event, after publishing it and before scrolling (#498)', () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     const { vv, fire } = installVisualViewport({ height: 800 });
