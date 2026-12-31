@@ -1141,10 +1141,13 @@ describe('Calendar: months, years and Today', () => {
     const { update } = setup({ value: '2026-03-05' });
     await click('Choose year, 2026');
     act(() => button('Previous years').focus());
+    // Even for a moment: React puts the focus back after a commit, but the focus events have gone out.
+    const passing = vi.fn();
+    button('Choose year, 2026').addEventListener('focus', passing);
     update({ value: '2024-07-05' });
     expect(grid()).toHaveAccessibleName('July 2024');
-    expect(document.activeElement).not.toBe(button('Choose year, 2024'));
-    expect(document.activeElement).toBe(button('Previous year'));
+    expect(passing).not.toHaveBeenCalled();
+    expect(button('Previous year')).toHaveFocus();
   });
 
   it('the short month shown is in the name once: "May" only, and "Mar" is not taken for a word of "March"', async () => {
