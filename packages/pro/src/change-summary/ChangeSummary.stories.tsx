@@ -686,11 +686,13 @@ export const Empty: Story = {
     await expect(canvas.queryByRole('list')).toBeNull();
     // The icon is decorative: hidden from the accessibility tree.
     await expect(group.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    // The box keeps its declared minimum height (the same as a summary with one change) and nothing moves.
+    // The box keeps its declared minimum height (the same as a summary with one change) and nothing moves. It is declared on
+    // the group, which has no padding: the box adds its own around it.
     const root = canvasElement.firstElementChild as HTMLElement;
-    const minHeight = parseFloat(getComputedStyle(root).minHeight);
+    const minHeight = parseFloat(getComputedStyle(group).minHeight);
     await expect(minHeight).toBeGreaterThan(0);
-    await expect(root.getBoundingClientRect().height).toBeGreaterThanOrEqual(minHeight);
+    await expect(group.getBoundingClientRect().height).toBeGreaterThanOrEqual(minHeight);
+    await expect(root.getBoundingClientRect().height).toBeGreaterThan(minHeight);
     await expect(document.getAnimations()).toHaveLength(0);
   },
 };
