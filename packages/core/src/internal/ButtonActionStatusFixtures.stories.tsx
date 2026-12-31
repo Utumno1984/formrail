@@ -82,6 +82,30 @@ function ActivationDemo() {
 }
 export const Activation: StoryObj = { render: () => <ActivationDemo /> };
 
+/** A button in a card that records the keys pressed in it and not yet released, and every key event it gets. */
+function KeysDemo() {
+  const [status, setStatus] = useStatus();
+  const [held, setHeld] = useState<string[]>([]);
+  const [events, setEvents] = useState<string[]>([]);
+  const record = (event: React.KeyboardEvent) => {
+    const key = event.key === ' ' ? 'Space' : event.key;
+    const down = event.type === 'keydown';
+    setHeld((all) => (down ? [...new Set([...all, key])] : all.filter((other) => other !== key)));
+    setEvents((all) => [...all, `${down ? 'down' : 'up'}:${key}`]);
+  };
+  return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the container of the case under test
+    <div style={{ padding: 40, display: 'grid', gap: 16, justifyItems: 'start' }} onKeyDown={record} onKeyUp={record}>
+      <Button leadingIcon={trashIcon} actionStatus={status} onClick={() => setStatus('pending')}>
+        Archive
+      </Button>
+      <output data-testid="held">{`held: ${held.join(' ')}`}</output>
+      <output data-testid="events">{events.join(' ')}</output>
+    </div>
+  );
+}
+export const Keys: StoryObj = { render: () => <KeysDemo /> };
+
 /** The ways to send a form, with its submit button inside it, linked by `form`, or after another submit button. */
 function FormsDemo() {
   const [status, setStatus] = useStatus();

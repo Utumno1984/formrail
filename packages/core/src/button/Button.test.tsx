@@ -870,13 +870,14 @@ describe('Button: action status (#844)', () => {
     ['flex', { flex: '0 0 24px', flexBasis: 24 }],
     ['logical sizes', { inlineSize: 24, blockSize: 24 }],
     ['width and height', { width: 30, height: 30 }],
-    ['box', { padding: 4, border: '2px solid', boxSizing: 'content-box', position: 'absolute', display: 'none', '--card-color': 'red' }],
+    ['box', { padding: 4, border: '2px solid', boxSizing: 'content-box', position: 'absolute', display: 'none', textTransform: 'uppercase' }],
   ] as const)('with a status, the inline %s of the icon is dropped and its look stays', (_, occupies) => {
-    const look = { color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
+    const look = { '--card-color': 'red', filter: 'blur(1px)', color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
     const styled = <svg data-testid="own" style={{ ...look, ...occupies }} />;
     const read = () => (slots()[0] as SVGElement).getAttribute('style');
     const host = document.createElement('svg');
-    Object.assign(host.style, { opacity: '0.5', color: 'red', fill: 'red', strokeWidth: '3', transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' });
+    host.style.setProperty('--card-color', 'red');
+    Object.assign(host.style, { filter: 'blur(1px)', opacity: '0.5', color: 'red', fill: 'red', strokeWidth: '3', transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' });
     const { rerender } = render(<Button leadingIcon={styled}>Save</Button>);
     const untouched = read();
     expect(untouched).not.toBe(host.getAttribute('style')); // without the prop, the whole style
@@ -892,7 +893,7 @@ describe('Button: action status (#844)', () => {
   });
 
   it('with a status, the classes of the icon that take space are cleared', () => {
-    const classes = ['min-w-6', 'min-h-6', 'max-w-2', 'max-h-2', 'flex-1', 'basis-6', 'grow'];
+    const classes = ['min-w-6', 'min-h-6', 'max-w-2', 'max-h-2', 'flex-1', 'basis-6', 'grow', 'p-2', 'border-2'];
     const styled = <svg data-testid="own" className={classes.join(' ')} />;
     const { rerender } = render(<Button leadingIcon={styled}>Save</Button>);
     for (const name of classes) expect(slots()[0]).toHaveClass(name);
@@ -902,7 +903,7 @@ describe('Button: action status (#844)', () => {
       </Button>,
     );
     for (const name of classes) expect(slots()[0]).not.toHaveClass(name);
-    expect(slots()[0]).toHaveClass('min-w-0', 'min-h-0', 'max-w-none', 'max-h-none', 'flex-none');
+    expect(slots()[0]).toHaveClass('min-w-0', 'min-h-0', 'max-w-none', 'max-h-none', 'flex-none', 'p-0', 'border-0');
   });
 
   describe('keys held back do not reach the containers', () => {
@@ -932,7 +933,11 @@ describe('Button: action status (#844)', () => {
             </Button>,
           );
         const { rerender } = render(ui(false));
-        for (const repeat of [false, true]) for (const key of ['Enter', ' ']) expect(press(key, repeat)).toEqual([]);
+        for (const key of ['Enter', ' ']) {
+          expect(press(key)).toEqual([]);
+          // A repeat alone (the key was already down): held back, but its release is not.
+          expect(press(key, true)).toEqual([`keyup ${key}`]);
+        }
         for (const key of ['Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowRight']) expect(press(key)).toEqual(both(key));
         rerender(ui(true));
         for (const key of ['ArrowDown', 'ArrowUp']) expect(press(key)).toEqual([]);
@@ -961,6 +966,101 @@ describe('Button: action status (#844)', () => {
       render(ui(undefined, 'Not now'));
       for (const key of ['Enter', ' ']) expect(press(key)).toEqual(both(key));
     });
+  });
+
+  describe.each(['Enter', ' '])('the keyup follows its own keydown: "%s"', (key) => {
+    const seen: string[] = [];
+    const log = (e: React.KeyboardEvent) => seen.push(e.type === 'keyup' ? 'up' : 'down');
+    const own = vi.fn();
+    const onBlur = vi.fn();
+    const ui = (status: Status) => (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a container that tracks the keys held
+      <div onKeyDown={log} onKeyUp={log}>
+        <Button leadingIcon={icon} actionStatus={status} onKeyUp={own} onBlur={onBlur}>
+          Save
+        </Button>
+      </div>
+    );
+    const setup = (status: Status) => {
+      seen.length = 0;
+      own.mockClear();
+      onBlur.mockClear();
+      const { rerender } = render(ui(status));
+      return {
+        set: (next: Status) => rerender(ui(next)),
+        down: (repeat = false) => fireEvent.keyDown(button(), { key, repeat }),
+        up: () => fireEvent.keyUp(button(), { key }),
+      };
+    };
+
+    it('pressed before pending, released while pending: the container sees both, your onKeyUp does not run', () => {
+      const { set, down, up } = setup('idle');
+      down();
+      set('pending');
+      down(true);
+      up();
+      expect(seen).toEqual(['down', 'up']);
+      expect(own).not.toHaveBeenCalled();
+    });
+
+    it('pressed while pending, released after the outcome: the container sees neither; the next press is whole', () => {
+      const { set, down, up } = setup('pending');
+      down();
+      down(true);
+      set('success');
+      down(true);
+      up();
+      expect(seen).toEqual([]);
+      expect(own).not.toHaveBeenCalled();
+      down();
+      up();
+      expect(seen).toEqual(['down', 'up']);
+      expect(own).toHaveBeenCalledTimes(1);
+    });
+
+    it('a repeat held back does not hold the keyup back', () => {
+      const { down, up } = setup('pending');
+      down(true); // the focus arrived with the key already down
+      up();
+      expect(seen).toEqual(['up']);
+    });
+
+    it('a keyup that never came is forgotten, on blur and at the next press', () => {
+      const { set, down, up } = setup('pending');
+      down();
+      fireEvent.blur(button());
+      expect(onBlur).toHaveBeenCalledTimes(1);
+      set('success');
+      up();
+      expect(seen).toEqual(['up']);
+      seen.length = 0;
+      set('pending');
+      down(); // its keyup is lost
+      set('success');
+      down();
+      up();
+      expect(seen).toEqual(['down', 'up']);
+    });
+  });
+
+  it('two keys held at once are paired each on its own', () => {
+    const seen: string[] = [];
+    const log = (e: React.KeyboardEvent) => seen.push(`${e.type} ${e.key}`);
+    const ui = (status: Status) => (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a container that tracks the keys held
+      <div onKeyDown={log} onKeyUp={log}>
+        <Button leadingIcon={icon} actionStatus={status}>
+          Save
+        </Button>
+      </div>
+    );
+    const { rerender } = render(ui('idle'));
+    fireEvent.keyDown(button(), { key: 'Enter' });
+    rerender(ui('pending'));
+    fireEvent.keyDown(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: 'Enter' });
+    fireEvent.keyUp(button(), { key: ' ' });
+    expect(seen).toEqual(['keydown Enter', 'keyup Enter']);
   });
 
   it('blocks from the render that has pending: an activation before it still runs', () => {

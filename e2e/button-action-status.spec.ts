@@ -97,6 +97,32 @@ test('a held Enter runs once; a new press runs again @engines', async ({ page })
   await expect(counts(page)).toHaveText('runs 2, card 0');
 });
 
+test('a container sees every key released that it saw pressed, and no other @engines', async ({ page }) => {
+  await gotoStory(page, `${FIXTURES}keys`);
+  const held = page.getByTestId('held');
+  const events = page.getByTestId('events');
+  await button(page, 'Archive').focus();
+  // The click of this Enter sets `pending` before the release.
+  await page.keyboard.press('Enter');
+  await expect(button(page, 'Archive')).toHaveAttribute('aria-busy', 'true');
+  await expect(events).toHaveText('down:Enter up:Enter');
+  // Pressed and released while pending, then pressed while pending and released after the outcome.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.keyboard.down('Space');
+  await setStatus(page, 'success');
+  await page.keyboard.up('Space');
+  await expect(events).toHaveText('down:Enter up:Enter');
+  await expect(held).toHaveText('held:');
+  // Pressed before `pending`, which comes from outside, and released after.
+  await setStatus(page, 'idle');
+  await page.keyboard.down('Space');
+  await setStatus(page, 'pending');
+  await page.keyboard.up('Space');
+  await expect(events).toHaveText('down:Enter up:Enter down:Space up:Space');
+  await expect(held).toHaveText('held:');
+});
+
 test('forms: a pending submit or reset button does nothing; another submit button still sends @engines', async ({ page }) => {
   await gotoStory(page, `${FIXTURES}forms`);
   const sent = page.getByTestId('sent');
