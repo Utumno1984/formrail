@@ -514,6 +514,8 @@ test.describe('when the parts do not fit', () => {
         [375, 667],
       ] as const) {
         await page.setViewportSize({ width, height });
+        // The stand-in does not follow the window by itself.
+        await setKeyboard(0);
         await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(height);
         await frames(page);
         expect(await focused(page, height), `${name}, ${width}x${height}`).toEqual({ name, inView: true });

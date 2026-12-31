@@ -264,12 +264,6 @@ describe('PickerSheet', () => {
           }
         },
       );
-      // Whether the focus is shown is a guess of jsdom's: the test says it.
-      const shown = { focus: true };
-      const { matches } = Element.prototype;
-      vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
-        return selector === ':focus-visible' ? shown.focus : matches.call(this, selector);
-      });
       render(
         <Host footer={<button type="button">Done</button>}>
           <button type="button">Rome</button>
@@ -315,7 +309,7 @@ describe('PickerSheet', () => {
         size.height = height;
         act(() => observers.get(dialog)!());
       };
-      return { dialog, list, close, done, resize, shown };
+      return { dialog, list, close, done, resize };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -421,12 +415,17 @@ describe('PickerSheet', () => {
       expect(dialog.scrollTop).toBe(460);
     });
 
-    it('a focus given by a press moves nothing: the click would miss what was pressed', () => {
-      const { dialog, close, resize, shown } = layout();
+    it('a focus given by a press moves nothing: the click would miss what was pressed', async () => {
+      const { dialog, close, done, resize } = layout();
       resize();
-      shown.focus = false;
+      fireEvent.mouseDown(close);
       focus(close);
       expect(dialog.scrollTop).toBe(400);
+      focus(done);
+      // The next one, not of the press, does.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      focus(close);
+      expect(dialog.scrollTop).toBe(8);
     });
 
     it('a panel that has the focus itself, or none in it, is not moved', () => {

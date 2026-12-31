@@ -167,6 +167,9 @@ export function PickerSheet({
 }: PickerSheetProps) {
   const searchable = isShown(search);
   const searchRow = useRef<HTMLDivElement>(null);
+  // Whether the focus that comes is the one of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the
+  // focus the trap moves with Tab.
+  const pressed = useRef(false);
   return (
     // Rendered inside the Field of its control: without this the search would take the id and the state of that control.
     <FieldContext.Provider value={null}>
@@ -180,9 +183,16 @@ export function PickerSheet({
           onFocus={(event) => {
             keepFromField(event);
             // Not for a press: the panel would move under the finger, and the row it is on would not get its click.
-            if (event.target.matches(':focus-visible')) reveal(event.currentTarget, event.target, searchRow.current);
+            if (!pressed.current) reveal(event.currentTarget, event.target, searchRow.current);
           }}
           onBlur={keepFromField}
+          onMouseDownCapture={() => {
+            pressed.current = true;
+            // The browser moves the focus in the task of the press.
+            setTimeout(() => {
+              pressed.current = false;
+            }, 0);
+          }}
           className={cn(PANEL, searchable ? PANEL_FULL : PANEL_CONTENT)}
           onOpenAutoFocus={(event) => {
             const target = initialFocusRef?.current;
