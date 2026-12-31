@@ -11,7 +11,7 @@ import { cn } from '../utils/cn';
 // the safe area at the bottom is an element of its own, after the last part.
 // When the parts do not fit (a long title, large text, a phone on its side with the keyboard up), the panel scrolls too:
 // nothing is out of reach. When they fit it has nothing to scroll, and only the list does.
-const PANEL = 'overflow-x-hidden overflow-y-auto overscroll-contain pb-0';
+const PANEL = 'overflow-x-hidden overflow-y-auto supports-[overscroll-behavior:contain]:overscroll-contain pb-0';
 const SAFE_AREA = 'h-[env(safe-area-inset-bottom)] shrink-0';
 // With a search the panel takes what is visible, less the safe area and 8px above it: a list that gets shorter as the
 // user types, or as the keyboard comes, moves neither the top nor the search.
@@ -27,8 +27,9 @@ const SEARCH_ROW = 'sticky -top-2 z-rop-sticky flex shrink-0 flex-col border-b b
 // would stretch a short list), and `content` keeps it from being the starting size.
 const LIST_ROOM = 'flex h-[clamp(44px+0.5rem,var(--rop-vv-h)*0.5-132px,66px+0.5rem)] flex-[1_1_content] flex-col';
 // 12px, and the 12px of a row: the texts of the rows start where the title does. A drag that starts on a list with
-// nothing more to scroll goes on to the panel, which keeps it from the page.
-const LIST = 'flex-auto px-3 py-2 supports-[overscroll-behavior:contain]:overscroll-auto';
+// nothing more to scroll goes on to the panel, which keeps it from the page. (`!`: over the value of the Sheet's body,
+// whose class has another condition.)
+const LIST = 'flex-auto px-3 py-2 supports-[overscroll-behavior:auto]:overscroll-auto!';
 
 export interface PickerSheetProps {
   open: boolean;
