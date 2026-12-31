@@ -103,7 +103,7 @@ for (const [control, trigger, content] of [
   ['layer', 'Help', 'In the layer'],
 ] as const)
   for (const notice of [false, true])
-    test(`with a ${control} open from the panel${notice ? ' after a notice of the page' : ''}, Tab goes into it and back @engines`, async ({ page }) => {
+    test(`with a ${control} open from the panel${notice ? ' after a notice of the page' : ''}, Tab goes into it, and stays in the panel once it is closed @engines`, async ({ page }) => {
       await open(page, 'Dialog', control, 'last');
       if (notice)
         await page.evaluate(() => {
@@ -116,14 +116,19 @@ for (const [control, trigger, content] of [
       await page.keyboard.press('Enter');
       const inside = page.getByRole('button', { name: content });
       await expect(inside).toBeFocused();
-      await opener.focus();
-      await page.keyboard.press('Tab');
-      await expect(inside).toBeFocused();
+      // Closed: Tab stays in the panel.
       await page.keyboard.press('Escape');
       await expect(inside).toHaveCount(0);
       await expect(opener).toBeFocused();
       await page.keyboard.press('Tab');
       await expect(name(page)).toBeFocused();
+      // Open, with the focus back in the panel: Tab goes in.
+      await opener.focus();
+      await page.keyboard.press('Enter');
+      await expect(inside).toBeFocused();
+      await opener.focus();
+      await page.keyboard.press('Tab');
+      await expect(inside).toBeFocused();
     });
 
 test('with an active trap a frame is still a stop of the panel @engines', async ({ page }) => {
