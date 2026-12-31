@@ -151,3 +151,151 @@ test.describe('Dialog / Sheet: the keyboard is counted once (#615)', () => {
     expect(await room()).toBeLessThanOrEqual(32);
   });
 });
+
+interface Arrangement {
+  /** Where the control ends in the panel's body before the keyboard: 1 is the body's lower edge. */
+  at: number;
+  /** Extra height between the label and the control, in px. */
+  tall?: number;
+  /** Height of a scroll container of the consumer's own around the content, in px. */
+  nested?: number;
+}
+
+/** Lays the field out, focuses its control without scrolling, and makes the page behind the panel scrollable. */
+async function arrange(page: Page, { at, tall = 0, nested }: Arrangement): Promise<void> {
+  await page.getByRole('textbox', { name: 'Company name' }).evaluate(
+    (input, { at, tall, nested }) => {
+      const field = input.closest('[data-state]') as HTMLElement;
+      const body = field.parentElement as HTMLElement;
+      if (tall) {
+        const spacer = document.createElement('div');
+        spacer.style.cssText = `height: ${tall}px; flex-shrink: 0`;
+        field.insertBefore(spacer, field.children[1]!);
+      }
+      if (nested) {
+        const box = document.createElement('div');
+        box.style.cssText = `height: ${nested}px; overflow-y: auto; flex-shrink: 0`;
+        body.insertBefore(box, field);
+        box.append(...[...body.children].filter((child) => child !== box));
+        const below = document.createElement('div');
+        below.style.cssText = 'height: 600px; flex-shrink: 0';
+        body.append(below);
+        box.scrollTop = field.offsetTop - box.offsetTop - nested + field.offsetHeight + 8;
+      }
+      const behind = document.createElement('div');
+      behind.style.height = '3000px';
+      document.querySelector('main')!.append(behind);
+      window.scrollTo(0, 200);
+      body.setAttribute('data-test-body', '');
+      const edge = body.getBoundingClientRect();
+      body.scrollTop += input.getBoundingClientRect().bottom - (edge.top + edge.height * at);
+      input.focus({ preventScroll: true });
+    },
+    { at, tall, nested },
+  );
+}
+
+/** What hides the focused control and its Field: px of each past the edges of the body and of the visual viewport. */
+async function look(page: Page) {
+  await spot(page);
+  return page.evaluate(() => {
+    const body = document.querySelector('[data-test-body]') as HTMLElement;
+    const edge = body.getBoundingClientRect();
+    const control = document.activeElement as HTMLElement;
+    const top = Math.max(edge.top, 0);
+    const bottom = Math.min(edge.bottom, window.visualViewport!.height);
+    const hidden = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return Math.round(Math.max(0, top - box.top, box.bottom - bottom));
+    };
+    return {
+      control: hidden(control),
+      field: hidden(control.closest('[data-state]')!),
+      scrollTop: Math.round(body.scrollTop),
+      page: window.scrollY,
+    };
+  });
+}
+
+/** Opens the keyboard through `heights`, and checks after each one that what `whole` names is whole in the body. */
+async function grow(page: Page, heights: number[], whole: 'field' | 'control'): Promise<void> {
+  for (const px of heights) {
+    await setKeyboard(page, px);
+    expect((await look(page))[whole], `px of the ${whole} hidden with a keyboard of ${px}px`).toBe(0);
+  }
+}
+
+const inSteps = (to: number, step: number) => Array.from({ length: Math.ceil(to / step) }, (_, i) => Math.min(to, step * (i + 1)));
+
+test.describe('Dialog / Sheet: the focused field stays in the body the keyboard lowers (#615)', () => {
+  for (const [panel, name] of PANELS) {
+    test.describe(name, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await open(page, panel, 'input');
+      });
+
+      test('@engines the keyboard grows again once open (a suggestion bar)', async ({ page }) => {
+        await arrange(page, { at: 0.9 });
+        await grow(page, [380, 424], 'field');
+        expect((await look(page)).page).toBe(200);
+      });
+
+      for (const step of [20, 60]) {
+        test(`@engines the keyboard opens in steps of ${step}px`, async ({ page }) => {
+          await arrange(page, { at: 0.9 });
+          await grow(page, inSteps(380, step), 'field');
+        });
+      }
+
+      test('@engines a field under the footer once the keyboard is open, but above the keyboard', async ({ page }) => {
+        await arrange(page, { at: 0.5 });
+        // The height that leaves the field just above the keyboard: the footer covers it.
+        const px = await page.evaluate(() => 844 - Math.ceil(document.activeElement!.closest('[data-state]')!.getBoundingClientRect().bottom) - 4);
+        await grow(page, [px], 'field');
+      });
+
+      for (const [width, height, tall] of [
+        [390, 844, 500],
+        [390, 500, 250],
+        [667, 375, 150],
+      ] as const) {
+        test(`@engines a field taller than the body at ${width}x${height}: its control is whole`, async ({ page }) => {
+          await page.setViewportSize({ width, height });
+          await arrange(page, { at: 0.95, tall });
+          await grow(page, [keyboardOf(height), keyboardOf(height) + 10], 'control');
+        });
+      }
+
+      test('@engines a field inside a scroll container of its own in the body', async ({ page }) => {
+        await arrange(page, { at: 0.9, nested: 300 });
+        await grow(page, [380, 424], 'field');
+      });
+
+      test('@engines a field that stays whole does not move while the keyboard opens', async ({ page }) => {
+        await arrange(page, { at: 0.25 });
+        const before = await look(page);
+        await grow(page, inSteps(380, 60), 'field');
+        expect(await look(page)).toEqual(before);
+      });
+
+      test('@engines a field scrolled away by the user stays there, with the keyboard still and while it closes', async ({ page }) => {
+        await arrange(page, { at: 0.9 });
+        await grow(page, [380], 'field');
+        const away = await page.evaluate(() => {
+          const body = document.querySelector('[data-test-body]') as HTMLElement;
+          // Past the top of the screen, short of the end of the content (which a taller body would scroll by itself).
+          body.scrollTop += document.activeElement!.closest('[data-state]')!.getBoundingClientRect().bottom + 20;
+          return Math.round(body.scrollTop);
+        });
+        const still = await look(page);
+        expect(still.scrollTop).toBe(away);
+        expect(still.control).toBeGreaterThan(0);
+        for (const px of [320, 200, 80, 0]) {
+          await setKeyboard(page, px);
+          expect((await look(page)).scrollTop, `keyboard closing, ${px}px left`).toBe(away);
+        }
+      });
+    });
+  }
+});

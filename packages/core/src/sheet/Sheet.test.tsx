@@ -380,3 +380,23 @@ describe('Sheet: what differs from Dialog', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 });
+
+describe('SheetContent style (#615)', () => {
+  it('is kept, and wins over the reset of the keyboard height for the content', () => {
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel" />
+      </Sheet>,
+    );
+    expect(screen.getByRole('dialog').style.getPropertyValue('--rop-keyboard-inset')).toBe('0px');
+    cleanup();
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel" style={{ maxWidth: 300, ['--rop-keyboard-inset' as string]: '120px' }} />
+      </Sheet>,
+    );
+    const { style } = screen.getByRole('dialog');
+    expect(style.maxWidth).toBe('300px');
+    expect(style.getPropertyValue('--rop-keyboard-inset')).toBe('120px');
+  });
+});

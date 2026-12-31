@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from 'react';
 import { FieldMessage } from '../field-message/FieldMessage';
 import { defineHidden } from '../internal/define-hidden';
-import { KEYBOARD_INSET_EVENT, scrollFieldIntoView } from '../internal/keyboard-inset';
+import { KEYBOARD_INSET_EVENT, keepFieldInView } from '../internal/keyboard-inset';
 import { hasContent } from '../internal/react-nodes';
 import { errorAt } from '../object-page/field-errors';
 import { cn } from '../utils/cn';
@@ -115,8 +115,9 @@ const KEYBOARD_INSET = '--rop-keyboard-inset';
  * While focus is inside the Field, keeps it clear of the on-screen keyboard (spec §1.10). The
  * keyboard shrinks the visual viewport, not the layout one, so media queries and `vh` do not see
  * it: the covered height is published as `--rop-keyboard-inset` on `<html>` (consumers can pad their
- * scroll container with it) and, if the Field is not inside the visual viewport, it is scrolled
- * into view. Re-run on every visual-viewport resize (the keyboard animates in after the focus).
+ * scroll container with it) and, if the Field is not inside the visual viewport, or the keyboard has just
+ * lowered the body of the panel that scrolls it and left it out, it is scrolled into view (`keepFieldInView`). Re-run
+ * on every visual-viewport resize (the keyboard animates in after the focus, and can grow again).
  */
 function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, onFocusLost: () => void) {
   useEffect(() => {
@@ -124,6 +125,8 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
     if (!active || !vv) return undefined;
     const root = document.documentElement;
     let published = '';
+    let height = 0;
+    let width = 0;
     const ensureVisible = () => {
       const el = ref.current;
       if (!el) return;
@@ -141,10 +144,10 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
         // The Object Page re-measures the room under its scroller now, before the scroll below reads the margins.
         el.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true }));
       }
-      const rect = el.getBoundingClientRect();
-      if (rect.top < vv.offsetTop || rect.bottom > vv.offsetTop + vv.height) {
-        scrollFieldIntoView(el);
-      }
+      // Another width: the screen turned, which is not a keyboard that closes.
+      const change = height && (vv.width === width ? vv.height - height : Math.min(0, vv.height - height));
+      ({ height, width } = vv);
+      keepFieldInView(el, vv, change);
     };
     ensureVisible();
     vv.addEventListener('resize', ensureVisible);

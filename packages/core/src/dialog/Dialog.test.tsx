@@ -376,3 +376,23 @@ describe('Dialog', () => {
     expect(() => render(<DialogContent>x</DialogContent>)).toThrow(/inside <Dialog>/);
   });
 });
+
+describe('DialogContent style (#615)', () => {
+  it('is kept, and wins over the reset of the keyboard height for the content', () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-label="Panel" />
+      </Dialog>,
+    );
+    expect(screen.getByRole('dialog').style.getPropertyValue('--rop-keyboard-inset')).toBe('0px');
+    cleanup();
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-label="Panel" style={{ maxWidth: 300, ['--rop-keyboard-inset' as string]: '120px' }} />
+      </Dialog>,
+    );
+    const { style } = screen.getByRole('dialog');
+    expect(style.maxWidth).toBe('300px');
+    expect(style.getPropertyValue('--rop-keyboard-inset')).toBe('120px');
+  });
+});
