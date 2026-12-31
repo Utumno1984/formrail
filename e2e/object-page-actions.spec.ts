@@ -280,7 +280,11 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       const before = await line(page);
       await more(page).focus();
       await page.keyboard.press('Enter');
+      const items = page.getByRole('menuitem');
+      await expect(items.first()).toBeFocused();
       await page.keyboard.press('ArrowDown');
+      // The menu moves the focus in a later task: read the item only once it has arrived.
+      await expect(items.nth(1)).toBeFocused();
       const form = await page.getByRole('menu').getAttribute('data-presentation');
       const item = await page.locator(':focus').textContent();
       await size(page, ...to);
