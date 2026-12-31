@@ -41,7 +41,6 @@ const ANYWHERE: Surface[] = [
   { name: 'Menu, anchored', story: 'overlays-menu--open-with-groups', viewport: WIDE, root: '[role=menu]' },
   { name: 'condensed header', story: ORDER, viewport: PHONE, root: HEADER, heights: { '.rop-op-header-lead': 36, '.rop-op-header-actions': 44 } },
   { name: 'footer', story: FOOTER_STORY, viewport: PHONE, root: FOOTER, heights: { '.rop-op-footer-actions': 56 } },
-  { name: 'footer, wide screen', story: FOOTER_STORY, viewport: WIDE, root: FOOTER, heights: { [FOOTER]: 57 } },
   { name: 'AppSwitcher sheet', story: 'navigation-appswitcher--sheet-open', viewport: PHONE, root: '[role=dialog] ul', touch: 'a' },
   { name: 'ChangeSummary, empty', story: 'pro-changesummary--empty', viewport: WIDE, root: '.rop-pro-change-summary--empty', heights: { '.rop-pro-change-summary--empty': 78 } },
 ];

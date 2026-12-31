@@ -3,12 +3,11 @@ import type { CSSProperties } from 'react';
 import { describe, expect, it } from 'vitest';
 import { Menu, MenuContent, MenuItem, MenuLinkItem, MenuTrigger } from '../menu/Menu';
 import { ObjectPage } from '../object-page/ObjectPage';
-import { ObjectPageFooter } from '../object-page/ObjectPageFooter';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 
 // The inline declaration that keeps a declared size whole under an application's border-box reset (#1218). The sizes are
 // measured in the browser by e2e/page-reset-heights.spec.ts; here, that the consumer's `style` is kept and wins.
-const PARTS = ['content', 'item', 'link', 'header', 'footer'];
+const PARTS = ['content', 'item', 'link', 'header'];
 
 const Page = ({ style }: { style: CSSProperties }) => (
   <>
@@ -25,7 +24,6 @@ const Page = ({ style }: { style: CSSProperties }) => (
     </Menu>
     <ObjectPage>
       <ObjectPageHeader data-testid="header" title="Record" style={style} />
-      <ObjectPageFooter visible data-testid="footer" style={style} />
     </ObjectPage>
   </>
 );

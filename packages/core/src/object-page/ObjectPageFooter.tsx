@@ -309,7 +309,6 @@ export const ObjectPageFooter = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
       tabIndex={-1}
       data-object-page-footer=""
       className={cn(footerClass, !visible && footerHiddenClass, className)}
-      style={{ ...contentBox, ...rest.style }}
     >
       <div className={footerMessageClass}>
         {/* Always mounted: a live region that is inserted already filled is not announced reliably. */}
