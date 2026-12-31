@@ -17,10 +17,12 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // row less 7px (the cell of a one-line link, the box around a checkbox). It is the sum of that and of the header's real
 // height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate).
+// The room of a classic vertical scrollbar is kept while the container's height is not that of its table (see
+// `useOverflowEdges`), so that the columns do not move when the scrollbar comes and goes.
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
 // a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto data-[rop-bounded]:[scrollbar-gutter:stable] font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
@@ -68,7 +70,8 @@ export const sortIconAscendingClass = 'rotate-180';
 export const ALIGN_TEXT = {
   start: 'text-start',
   center: 'text-center',
-  end: 'text-end',
+  // Digits of one width, so that the values of a numeric column stack and an updated value keeps its width.
+  end: 'text-end tabular-nums',
 } as const;
 
 // The class of a body cell for each alignment (#1112): merged once per alignment.

@@ -82,7 +82,7 @@ describe('the documented default of a label is what the component does without i
   it('ListReportTableLabels: every text key equals the default of the code (not only the ones rendered by a test)', () => {
     const source = read('list-report/ListReportTableStates.tsx');
     const strings = Object.entries(TABLE_DEFAULT_LABELS).filter(([, v]) => typeof v === 'string') as [string, string][];
-    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllOnPage', 'selectAllResults']);
+    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'errorTone', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllOnPage', 'selectAllResults']);
     for (const [key, value] of strings) expect(proseDefault(source, key), key).toBe(value);
     // The function keys state what they return, with a placeholder for the argument.
     expect(proseDefault(source, 'selectRow')).toBe('Select <row label>');

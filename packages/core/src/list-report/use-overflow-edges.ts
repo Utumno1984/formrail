@@ -8,6 +8,13 @@ export const OVERFLOW_START_ATTR = 'data-rop-overflow-start';
 export const OVERFLOW_END_ATTR = 'data-rop-overflow-end';
 
 /**
+ * Attribute set on the scroll container while its height is not that of its table: its height is bounded from
+ * outside (room to spare, or rows scrolled), so a vertical scrollbar can come and go, and its room is kept. A
+ * table in the flow of the page is as tall as its rows, never scrolls vertically, and keeps its whole width.
+ */
+export const BOUNDED_ATTR = 'data-rop-bounded';
+
+/**
  * Where the edge layer must draw its shades, in px, or `null` when nothing overflows sideways (no
  * layer at all). `height` is the scrollport's (`clientHeight`), or the table's when the table is
  * shorter than the scrollport: the shades end where the last row ends and never cover the empty room
@@ -47,7 +54,8 @@ function isAncestorOrSelf(node: Node, el: Element): boolean {
 }
 
 /**
- * Tracks which inline edges of the List Report's scroll container hide columns. The state is written
+ * Tracks which inline edges of the List Report's scroll container hide columns, and whether its height is
+ * bounded ({@link BOUNDED_ATTR}). The state of the edges is written
  * on the container itself, as `data-rop-overflow-start` / `data-rop-overflow-end` (present or absent),
  * straight to the DOM: a scroll never renders anything, and an attribute is touched only when its
  * boolean changes. The geometry of the shades goes to `sink` (the edge layer's handle), only when the
@@ -144,11 +152,17 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
         dirs.observe(root, options);
       }
     }
+    // Layout heights, not rectangles: a container that enters with a scale would look bounded.
+    const measureBounded = () => {
+      const table = el.querySelector<HTMLElement>(':scope > table');
+      el.toggleAttribute(BOUNDED_ATTR, table !== null && Math.abs(el.clientHeight - table.offsetHeight) > 1);
+    };
     return {
       target: el,
       // The table is a child: its box changes with the columns and the rows.
       children: true,
       update: () => {
+        measureBounded();
         lastLeft = el.scrollLeft;
         measure(true);
       },
@@ -157,6 +171,7 @@ export function useOverflowEdges(containerRef: RefObject<HTMLElement | null>, si
         dirs?.disconnect();
         el.removeAttribute(OVERFLOW_START_ATTR);
         el.removeAttribute(OVERFLOW_END_ATTR);
+        el.removeAttribute(BOUNDED_ATTR);
       },
     };
   }, [containerRef, sinkRef]);

@@ -231,6 +231,14 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   actionItems?: readonly ActionBarAction[];
   /**
+   * Whether the count shows under the table while a pill or the search narrows the list. `false`: no count and no
+   * room for it, for example when the rows are loaded page by page and their number is not a total. The live region of
+   * the table still says the number of results when it changes (`labels.resultCount` words it). It has no effect on the
+   * count of the selection bar, nor on the range of the pagination row.
+   * @default true
+   */
+  showCount?: boolean;
+  /**
    * Passed to `renderTable` as is.
    * @default 'ready'
    */
@@ -377,6 +385,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     title,
     titleLevel = 2,
     table,
+    showCount = true,
     breadcrumbs,
     toolbarStart,
     actions,
@@ -724,7 +733,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         rowActionsInline,
       })}
       </SelectionAnnouncementContext.Provider>
-      {narrowed && !selected && !paging ? (
+      {showCount && narrowed && !selected && !paging ? (
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}

@@ -413,7 +413,8 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
     inlineCount > 0
       ? ({ width: size.width, minWidth: size.minWidth, '--rop-list-report-row-actions-inline': inlineCount } as CSSProperties)
       : { width: size.width, minWidth: size.minWidth };
-  const containerStyle: CSSProperties = { ...(maxHeight !== undefined ? { maxHeight } : null), ...style };
+  // With `maxHeight` the rows can outgrow it later, whatever they are now: the scrollbar's room is kept from the start.
+  const containerStyle: CSSProperties = { ...(maxHeight !== undefined ? { maxHeight, scrollbarGutter: 'stable' } : null), ...style };
 
   return (
     <>
@@ -472,6 +473,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
             <StateRow columnCount={columnCount} rows={stateRows} messageRows={messageRows}>
               <ErrorContent
                 message={hasContent(errorMessage) ? errorMessage : labels.error}
+                toneLabel={labels.errorTone}
                 retryLabel={labels.retry}
                 onRetry={thenFocusContainer(onRetry)}
               />
