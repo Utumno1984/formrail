@@ -144,8 +144,9 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
         // The Object Page re-measures the room under its scroller now, before the scroll below reads the margins.
         el.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true }));
       }
-      // Another width: the screen turned, which is not a keyboard that closes.
-      const change = height && (vv.width === width ? vv.height - height : Math.min(0, vv.height - height));
+      // Another width: the first measure, or the screen turned. Taller is then not a keyboard that closes.
+      const taller = vv.height - height;
+      const change = vv.width === width ? taller : Math.min(0, taller);
       ({ height, width } = vv);
       keepFieldInView(el, vv, change);
     };

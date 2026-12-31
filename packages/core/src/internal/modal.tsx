@@ -291,9 +291,9 @@ export function modalPanelClass(placement: string): string {
 
 // The panel already ends above the on-screen keyboard (`--rop-vv-h`), so the keyboard's height published by a focused
 // Field (`--rop-keyboard-inset`, on the document's root) is reset to 0px for what the panel holds: a control keeps only
-// its own small scroll margin, and a floorplan inside does not leave the keyboard's room a second time. Layers
-// portalled to the body (popovers, the toast) are outside the panel and still read the root's value. Inline, not in a
-// class: the shipped CSS declares no such property.
+// its own small scroll margin, and a floorplan inside does not leave the keyboard's room a second time. The toast,
+// portalled to the body, is outside the panel and still reads the root's value. Inline, not in a class: the shipped CSS
+// declares no such property.
 const KEYBOARD_COUNTED = /* @__PURE__ */ (() => ({ '--rop-keyboard-inset': '0px' }) as CSSProperties)();
 
 /** Longest animation duration + delay in effect on the node, in ms (0 when it has none). */

@@ -571,6 +571,10 @@ describe('keyboard-safe focus', () => {
     vv.height = 499;
     act(() => fire());
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    // The screen turned with the keyboard open: lower, and wider.
+    Object.assign(vv, { height: 400, width: 900 });
+    act(() => fire());
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
   it('does not scroll a field that is already inside the visual viewport', () => {
