@@ -182,6 +182,10 @@ async function arrange(page: Page, { at, tall = 0, nested }: Arrangement): Promi
         body.append(below);
         box.scrollTop = field.offsetTop - box.offsetTop - nested + field.offsetHeight + 8;
       }
+      // Long enough that a taller body never reaches the end of its content (which would scroll it by itself).
+      const rest = document.createElement('div');
+      rest.style.cssText = 'height: 1000px; flex-shrink: 0';
+      body.append(rest);
       const behind = document.createElement('div');
       behind.style.height = '3000px';
       document.querySelector('main')!.append(behind);
@@ -284,7 +288,7 @@ test.describe('Dialog / Sheet: the focused field stays in the body the keyboard 
         await grow(page, [380], 'field');
         const away = await page.evaluate(() => {
           const body = document.querySelector('[data-test-body]') as HTMLElement;
-          // Past the top of the screen, short of the end of the content (which a taller body would scroll by itself).
+          // Past the top of the screen.
           body.scrollTop += document.activeElement!.closest('[data-state]')!.getBoundingClientRect().bottom + 20;
           return Math.round(body.scrollTop);
         });
