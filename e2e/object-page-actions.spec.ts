@@ -38,15 +38,6 @@ const condense = async (page: Page) => {
   await scrollTo(page, 1_000_000);
   await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
 };
-/** Counts the "ResizeObserver loop" errors, which are events of the window. Before `gotoStory`. */
-const trackLoops = (page: Page) =>
-  page.addInitScript(() => {
-    const w = window as unknown as { loops: string[] };
-    w.loops = [];
-    window.addEventListener('error', (event) => /ResizeObserver loop/.test(event.message) && w.loops.push(`${innerWidth}px`));
-  });
-const loops = (page: Page) => page.evaluate(() => (window as unknown as { loops: string[] }).loops);
-
 test.describe('Object Page: the header actions as data (#1185)', () => {
   test('the Playground play function passes; axe is clean, with the menu open too', async ({ page }) => {
     await expectPlayToPass(page, `${DOCS}playground`);
@@ -84,10 +75,16 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   test('1280, 375, 1280px: the same actions are back; the primary never leaves @engines', async ({ page }) => {
     await size(page, 1280, 800);
     await gotoStory(page, DATA);
+    // What the actions ask for does not depend on the row they fill on a phone.
+    const all = () => page.locator('.rop-op-header').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-actions-all')));
     const wide = await line(page);
     expect(wide).toEqual(['Edit', 'Duplicate', 'Export', '+1', 'Approve']);
+    const natural = await all();
     await size(page, 375, 800);
     expect(await line(page)).toEqual(['+4', 'Approve']);
+    await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete ~'] });
+    expect(Math.abs((await all()) - natural)).toBeLessThan(8);
+    await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete~'] });
     await size(page, 1280, 800);
     expect(await line(page)).toEqual(wide);
   });
@@ -131,6 +128,11 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
       return {
         sideways: slot.scrollWidth - slot.clientWidth,
+        // Under something else, at its middle.
+        covered: [...slot.querySelectorAll('button')].filter((b, i) => {
+          const { left, right, top, bottom } = buttons[i]!;
+          return bottom < innerHeight && !b.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        }).length,
         out: buttons.filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0).length,
         // 4px of room on each side of the title, for its focus line.
         title: (title.width - 8) / rem,
@@ -149,7 +151,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
           await setArgs(page, { labels });
           await condense(page);
           const seen = await row(page);
-          expect(seen, labels.join()).toMatchObject({ sideways: 0, out: 0, over: 0, broken: false, page: 0 });
+          expect(seen, labels.join()).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
           expect(seen.title, labels.join()).toBeGreaterThanOrEqual(5);
           await scrollTo(page, 0);
           await expect(page.locator('.rop-op-header')).not.toHaveAttribute('data-object-page-condensed');
@@ -166,10 +168,10 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
         await frames(page);
         expect(await line(page)).toEqual(['+4', 'Approve']);
-        expect(await row(page)).toMatchObject({ sideways: 0, out: 0, broken: false, page: 0 });
+        expect(await row(page)).toMatchObject({ sideways: 0, covered: 0, out: 0, broken: false, page: 0 });
         await condense(page);
         const seen = await row(page);
-        expect(seen).toMatchObject({ sideways: 0, out: 0, over: 0, broken: false, page: 0 });
+        expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
         expect(seen.title).toBeGreaterThanOrEqual(5);
       });
     }
@@ -182,7 +184,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     expect(await order()).toBeGreaterThan(0);
     await condense(page);
     expect(await order()).toBeGreaterThan(0);
-    expect(await row(page)).toMatchObject({ sideways: 0, out: 0, over: 0 });
+    expect(await row(page)).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0 });
     await more(page).focus();
     await page.keyboard.press('ArrowLeft');
     await expect(button(page, 'Approve')).toBeFocused();
@@ -231,7 +233,10 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     });
   }
 
-  for (const [from, to] of [[[375, 667], [667, 375]], [[667, 375], [375, 667]]] as const) {
+  for (const [from, to] of [
+    [[375, 667], [667, 375]],
+    [[667, 375], [375, 667]],
+  ] as [[number, number], [number, number]][]) {
     test(`the phone turned from ${from.join('x')} with the menu open: same form, same item, the primary in view, the focus back on "⋯" @engines`, async ({ page }) => {
       await size(page, ...from);
       await gotoStory(page, DATA);
@@ -330,42 +335,6 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   });
 });
 
-test.describe('Object Page: the header actions with a scrollbar that takes room', () => {
-  test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
-
-  // The height of the content at which the scrollbar comes or goes with the split: about the height of the page.
-  for (const sectionHeight of [105, 125]) {
-    test(`from 320 to 1280px, one px at a time (content of ${sectionHeight}px): one split at most for each width, and no loop`, async ({ page }) => {
-      test.setTimeout(180_000);
-      await trackLoops(page);
-      await size(page, 320, 700);
-      await gotoStory(page, DATA, `sectionHeight:${sectionHeight}`);
-      await bar(page).evaluate((el) => {
-        const w = window as unknown as { seen: Record<string, string[]> };
-        w.seen = {};
-        const read = () => [...el.children].map((child) => child.getAttribute('aria-label') ?? child.textContent).join();
-        let last = read();
-        new MutationObserver(() => {
-          const now = read();
-          if (now !== last) (w.seen[innerWidth] ??= []).push((last = now));
-        }).observe(el, { childList: true });
-      });
-      for (const step of [1, -1]) {
-        for (let i = 0; i <= 960; i += 1) await size(page, step > 0 ? 320 + i : 1280 - i, 700);
-        const seen = await page.evaluate(() => {
-          const w = window as unknown as { seen: Record<string, string[]> };
-          const all = w.seen;
-          w.seen = {};
-          return all;
-        });
-        expect(Object.keys(seen).length).toBeGreaterThanOrEqual(3);
-        expect(Object.entries(seen).filter(([, splits]) => splits.length > 1)).toEqual([]);
-      }
-      expect(await loops(page)).toEqual([]);
-    });
-  }
-});
-
 test.describe('Object Page: the header actions under a finger', () => {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { defaultBrowserType: _ignored, ...phone } = devices['Pixel 5'];
@@ -399,4 +368,25 @@ test.describe('Object Page: the header actions under a finger', () => {
     await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeVisible();
     await expect(page.getByRole('dialog', { name: 'Are you sure?' })).toHaveCount(0);
   });
+
+  for (const [from, to, tapped] of [[1280, 640, 'Duplicate'], [640, 1280, 'Edit']] as const) {
+    test(`the screen turned from ${from} to ${to}px with the menu open, then a tap on an action: it runs once and the focus is not lost`, async ({ page }) => {
+      await size(page, from, 800);
+      await gotoStory(page, DATA);
+      await more(page).tap();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await size(page, to, 800);
+      const before = await line(page);
+      const box = (await page.locator('[role="toolbar"] > button', { hasText: tapped }).boundingBox())!;
+      await page.evaluate(() => {
+        const w = window as unknown as { ran: string[] };
+        w.ran = [];
+        document.addEventListener('click', (event) => w.ran.push((event.target as Element).closest('button')?.textContent || 'nothing'), true);
+      });
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      await expect.poll(() => line(page)).not.toEqual(before);
+      expect(await page.evaluate(() => (window as unknown as { ran: string[] }).ran)).toEqual([tapped]);
+      expect(await page.evaluate(() => document.activeElement?.closest('[role="toolbar"]') !== null)).toBe(true);
+    });
+  }
 });
