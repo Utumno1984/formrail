@@ -525,17 +525,13 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   // pointer: it neither selects it nor takes the focus. `chosenBy` is the click that chose, until the next click of its own.
   const chosenBy = useRef<ChoiceClick | null>(null);
   const timed = useRef(false);
-  const isEndOfChoice = ({ detail, timeStamp, clientX, clientY }: MouseEvent) => {
+  const isEndOfChoice = ({ detail, timeStamp, clientX: x, clientY: y }: MouseEvent) => {
     const first = chosenBy.current;
     if (!first) return false;
     if (!timed.current) return detail > 1;
-    // A click without coordinates is made by a script or an assistive technology, not by a second tap.
-    if (detail === 0 || (clientX === 0 && clientY === 0)) return false;
-    return (
-      timeStamp - first.timeStamp < DOUBLE_TAP_MS &&
-      Math.abs(clientX - first.clientX) <= DOUBLE_TAP_PX &&
-      Math.abs(clientY - first.clientY) <= DOUBLE_TAP_PX
-    );
+    // A click without coordinates (0, 0) is made by a script or an assistive technology, not by a second tap.
+    const tap = detail > 0 && !!(x || y) && timeStamp - first.timeStamp < DOUBLE_TAP_MS;
+    return tap && Math.max(Math.abs(x - first.clientX), Math.abs(y - first.clientY)) <= DOUBLE_TAP_PX;
   };
   const choose = (value: number, click: ChoiceClick | null) => {
     chosenBy.current = click;

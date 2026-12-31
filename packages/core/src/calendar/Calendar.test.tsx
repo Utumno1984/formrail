@@ -1160,8 +1160,8 @@ describe('Calendar: months, years and Today', () => {
   // jsdom has no layout: the width of a month's cell and of its text are given.
   describe('a month name wider than its cell', () => {
     const widths = (cell: number, text: (month: string) => number) => {
-      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-        return { width: this.matches('[data-value]') ? cell : 0 } as DOMRect;
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return this.matches('[data-value]') ? cell : 0;
       });
       Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
         configurable: true,

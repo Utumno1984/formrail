@@ -47,16 +47,25 @@ export function CalendarPanel(props: CalendarPanelProps) {
   const { items, current, labelledBy, disabled, fieldName, isRtl, opener, onMove, onChoose, classes } = props;
   const ref = useRef<HTMLDivElement>(null);
   const [moved, setMoved] = useState<number | null>(null);
-  const [tight, setTight] = useState(false);
-  // The cells move to other rows when the columns change, so they are new nodes: the focus follows them.
-  const refocus = useRef(false);
-  const columns = tight ? 2 : props.columns;
+  const [columns, setColumns] = useState(props.columns);
   const find = (value: number | null) => items.find((item) => item?.value === value);
   const tabStop = (find(moved) ?? find(current) ?? items.find((item) => item && !item.unavailable) ?? items.find(Boolean))?.value;
 
   const focusTabStop = () => ref.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
-  // The focus comes in on opening. On closing (a choice, Escape, a value from outside) it goes to the opener while the
-  // panel is still in the document, so it is never on <body>.
+  // Measured once, on opening: the text itself (its widest line) against its cell, with 1px of room on each side. The panel
+  // only fades in, so the text is read at its full size. No layout (jsdom): no `Range` box.
+  useIsomorphicLayoutEffect(() => {
+    if (columns !== 3) return;
+    const text = document.createRange();
+    const spills = [...ref.current!.querySelectorAll('[data-value]')].some((cell) => {
+      text.selectNodeContents(cell.firstElementChild!);
+      return text.getBoundingClientRect?.().width > Math.max(cell.clientWidth - 2, 0);
+    });
+    if (spills) setColumns(2);
+  }, []);
+  // The focus comes in on opening, and again if the columns changed (the cells move to other rows, so they are new nodes).
+  // On closing (a choice, Escape, a value from outside) it goes to the opener while the panel is still in the document, so
+  // it is never on <body>.
   useIsomorphicLayoutEffect(() => {
     const panel = ref.current;
     const button = opener.current;
@@ -64,26 +73,10 @@ export function CalendarPanel(props: CalendarPanelProps) {
     return () => {
       if (panel?.contains(document.activeElement)) button?.focus();
     };
-  }, []);
+  }, [columns]);
   // The cells are keyed by position: after a move the focus follows the tab stop.
   useIsomorphicLayoutEffect(() => {
-    if (!disabled && (refocus.current || ref.current?.contains(document.activeElement))) focusTabStop();
-    refocus.current = false;
-  });
-  // Measured after each render, never back to 3 columns while open: the text itself (its widest line), with 1px of room on
-  // each side. Both are read as drawn, so the opening animation scales them alike. No layout (jsdom): no `Range` box.
-  useIsomorphicLayoutEffect(() => {
-    const panel = ref.current!;
-    if (columns !== 3) return;
-    const text = document.createRange();
-    const spills = Array.from(panel.querySelectorAll<HTMLElement>('[data-value]')).some((cell) => {
-      text.selectNodeContents(cell.firstElementChild!);
-      return (text.getBoundingClientRect?.().width ?? 0) > Math.max(cell.getBoundingClientRect().width - 2, 0);
-    });
-    if (spills) {
-      refocus.current = panel.contains(document.activeElement);
-      setTight(true);
-    }
+    if (!disabled && ref.current?.contains(document.activeElement)) focusTabStop();
   });
 
   const valueOf = (target: EventTarget) => {
@@ -142,7 +135,8 @@ export function CalendarPanel(props: CalendarPanelProps) {
                   aria-hidden={item.name ? true : undefined}
                   className={cn(
                     classes.face,
-                    'h-auto max-h-full min-h-11 max-w-[calc(100%-2px)] text-center',
+                    // The face's 1px borders keep two texts 2px apart.
+                    'h-auto min-h-11 text-center',
                     item.small ? 'w-22 text-rop-caption @max-[17rem]:text-[0.5625rem]' : 'w-18',
                     isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.underPointer,
                   )}
