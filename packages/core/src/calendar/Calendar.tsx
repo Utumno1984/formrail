@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,27 +17,39 @@ import { useFieldControlProps } from '../field/useFieldControlProps';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
 import {
+  MAX_YEAR,
+  MIN_YEAR,
+  YEARS_PER_PAGE,
   addMonthsToMonth,
   clampMonth,
   dayInMonth,
+  formatIsoMonth,
   getFocusableDate,
   getKeyboardTarget,
   getMonthGrid,
+  getPanelStep,
   isDateSelectable,
   isGridNavigationKey,
   isIsoDate,
   isIsoMonth,
+  isMonthNavigable,
+  isYearNavigable,
   canNavigateMonth,
   limitsConflict,
   localToday,
   monthOf,
+  stepYear,
+  stepYearPage,
+  yearPageOf,
   type DateLimits,
+  type GridNavigationKey,
   type IsoDate,
   type IsoMonth,
   type Weekday,
 } from './date-math';
 import { createCalendarFormatters, getWeekStartsOn, resolveLocale } from './locale';
 import { FOCUS_RING_INSET } from '../internal/focus-ring';
+import { CalendarPanel, useIsomorphicLayoutEffect, type PanelItem } from './CalendarPanel';
 
 export type { IsoDate, IsoMonth, Weekday } from './date-math';
 
@@ -48,10 +59,42 @@ export interface CalendarLabels {
   previousMonth: string;
   /** Name of the next-month button. Default `Next month`. */
   nextMonth: string;
+  /** Name of the previous-year button. Default `Previous year`. */
+  previousYear?: string;
+  /** Name of the next-year button. Default `Next year`. */
+  nextYear?: string;
+  /** Name of the button that shows the years before, while a year is being chosen. Default `Previous years`. */
+  previousYears?: string;
+  /** Name of the button that shows the years after, while a year is being chosen. Default `Next years`. */
+  nextYears?: string;
+  /**
+   * Name of the month in the title, a button that shows the months in place of the days, from the month written out in the
+   * locale. Default `Choose month, March`.
+   */
+  chooseMonth?: (month: string) => string;
+  /** Name of the year in the title, a button that shows the years in place of the days. Default `Choose year, 2026`. */
+  chooseYear?: (year: string) => string;
+  /** The button that selects today. Default `Today`. */
+  today?: string;
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
-export const DEFAULT_LABELS: CalendarLabels = { previousMonth: 'Previous month', nextMonth: 'Next month' };
+export const DEFAULT_LABELS: Required<CalendarLabels> = {
+  previousMonth: 'Previous month',
+  nextMonth: 'Next month',
+  previousYear: 'Previous year',
+  nextYear: 'Next year',
+  previousYears: 'Previous years',
+  nextYears: 'Next years',
+  chooseMonth: (month) => `Choose month, ${month}`,
+  chooseYear: (year) => `Choose year, ${year}`,
+  today: 'Today',
+};
+
+function mergeLabels(labels: Partial<CalendarLabels> | undefined): Required<CalendarLabels> {
+  const given = Object.entries(labels ?? {}).filter(([, text]) => text !== undefined && text !== null);
+  return { ...DEFAULT_LABELS, ...Object.fromEntries(given) };
+}
 
 export interface CalendarProps
   extends Omit<HTMLAttributes<HTMLDivElement>, 'defaultValue' | 'onChange' | 'children' | 'role' | 'aria-readonly' | 'aria-required' | 'aria-invalid'> {
@@ -79,16 +122,19 @@ export interface CalendarProps
    * `today` moved inside `min`/`max`.
    */
   defaultMonth?: IsoMonth | undefined;
-  /** Called only when the USER changes month (buttons, keyboard), never for an external `value`/`month`. */
+  /**
+   * Called only when the USER changes month (buttons, keyboard, a month or a year chosen, "Today"), once per choice; never
+   * for an external `value`/`month`, for the month already shown, nor when the months or the years are opened.
+   */
   onMonthChange?: ((month: IsoMonth) => void) | undefined;
-  /** First selectable date (inclusive). Months entirely before it cannot be reached. */
+  /** First selectable date (inclusive). Months and years entirely before it cannot be reached. */
   min?: IsoDate | undefined;
   /** Last selectable date (inclusive). `min > max`: nothing is selectable (`console.error`). */
   max?: IsoDate | undefined;
   /** Dates that cannot be selected. They stay reachable with the keyboard, so the focus is never trapped. */
   isDateDisabled?: ((date: IsoDate) => boolean) | undefined;
   /**
-   * The date marked `aria-current="date"`. Default: today in the runtime's local time zone, read once
+   * The date marked `aria-current="date"` and selected by the "Today" button. Default: today in the runtime's local time zone, read once
    * at mount. Pass it when rendering on the server (the server's "today" can differ from the
    * browser's around midnight, which would be a hydration mismatch) and in tests/stories.
    */
@@ -107,7 +153,7 @@ export interface CalendarProps
   /** No interaction at all and out of the tab order. A disabled `Field` does the same. */
   disabled?: boolean | undefined;
   /**
-   * Navigable (Tab, arrows, month buttons) but nothing can be selected. A `forced`/`locked` `Field`
+   * Navigable (Tab, arrows, month and year buttons) but nothing can be selected. A `forced`/`locked` `Field`
    * does the same.
    */
   readOnly?: boolean | undefined;
@@ -123,16 +169,21 @@ export interface CalendarProps
 const ROOT =
   'inline-flex max-w-full self-start flex-col gap-2 rounded-rop-md border border-rop-border bg-rop-surface p-3 max-[22rem]:p-[3px] ' +
   'font-rop-sans text-rop-body text-rop-text';
-const HEADER = 'flex items-center gap-2';
-const HEADING = 'min-w-0 flex-1 text-center text-rop-title-sm font-[600] [overflow-wrap:anywhere]';
-const GRID = 'm-0 border-separate [border-spacing:0] [table-layout:fixed]';
-const TH = 'h-8 w-10 p-0 text-center align-middle text-rop-caption font-[500] text-rop-text-muted';
+// In a box narrower than the seven columns (text at 200% on a phone) the title goes on a line of its own, over the arrows.
+const HEADER = 'flex items-center @max-[17rem]:flex-wrap @max-[17rem]:justify-between';
+// The two buttons of the title wrap when a font wider than ours leaves no room for both: they never go under the arrows.
+const HEADING = 'flex min-w-0 flex-1 flex-wrap justify-center @max-[17rem]:order-first @max-[17rem]:basis-full';
+const TITLE_BUTTON = 'gap-1 whitespace-nowrap px-1 text-rop-title-sm font-[600]';
+const FOOTER = 'flex justify-center border-t border-rop-border-subtle pt-1.5';
+// The width is that of 7 cells; narrower than that, the columns share the room there is.
+const GRID = 'm-0 w-70 max-w-full border-separate [border-spacing:0] [table-layout:fixed]';
+const TH = 'h-8 p-0 text-center align-middle text-rop-caption font-[500] text-rop-text-muted';
 // Every cell is 40×40 (the touch target) and every grid has 6 rows: the height never changes.
-const CELL = 'h-10 w-10 p-0 text-center align-middle';
+const CELL = 'h-10 p-0 text-center align-middle';
 const DAY_CELL = /* @__PURE__ */ (() =>
   'group/day rounded-rop-md ' + FOCUS_RING_INSET)();
 const DAY =
-  'pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-rop-md border border-transparent ' +
+  'pointer-events-none inline-flex h-8 w-8 max-w-full items-center justify-center rounded-rop-md border border-transparent ' +
   '[font-variant-numeric:tabular-nums]';
 // The day span is `pointer-events-none`: `:hover`, `:active` and the cursor all belong to the td,
 // hence group variants here and `DAY_CELL_ACTIVE` on the td. `:active` (unlike hover) also fires on
@@ -165,16 +216,15 @@ const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disab
 const DAY_TODAY_UNSELECTED_DISABLED =
   'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
-// SSR: useLayoutEffect warns on the server (React 18).
-const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
+const ARROWS = { month: 'M10 3 5 8l5 5', year: 'M8 3 3 8l5 5m5-10L8 8l5 5' };
 
-// Decorative arrows (the buttons are named by aria-label), mirrored in RTL so "previous" still points
-// back. The direction comes from the computed style (a `rtl:` variant would emit a global selector).
-function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolean }) {
+// Decorative glyphs (the buttons are named by aria-label). The arrows are drawn for "previous" and mirrored for "next", the
+// other way round in RTL. The direction comes from the computed style (a `rtl:` variant would emit a global selector).
+function Glyph({ path, className }: { path: string; className: string | false }) {
   return (
     <svg
       viewBox="0 0 16 16"
-      className={cn('size-4 shrink-0', rtl && '[transform:scaleX(-1)]')}
+      className={cn('size-4 shrink-0', className)}
       fill="none"
       stroke="currentColor"
       strokeWidth="2"
@@ -183,7 +233,7 @@ function Arrow({ direction, rtl }: { direction: 'previous' | 'next'; rtl: boolea
       aria-hidden="true"
       focusable="false"
     >
-      <path d={direction === 'next' ? 'm6 3 5 5-5 5' : 'M10 3 5 8l5 5'} />
+      <path d={path} />
     </svg>
   );
 }
@@ -204,7 +254,12 @@ const invalidDate = (v: unknown) => v !== undefined && v !== null && !isIsoDate(
  *   RTL is not guaranteed: spec §1.13.4).
  * - Unselectable dates (`min`, `max`, `isDateDisabled`) are reachable but not selectable; months
  *   entirely outside `min`/`max` cannot be reached.
- * - The grid always has 6 rows. The month heading is a polite live region mounted from the start.
+ * - The grid always has 6 rows. The month is announced by a polite live region mounted from the start.
+ * - The month and the year in the title are buttons: each shows the 12 months, or 24 years, in place of the days and in
+ *   the same room (the arrows then change the year, or show other years). One tab stop, arrows, Home/End, PageUp/PageDown
+ *   for the years, Enter/Space choose, Escape goes back to the days (before a dialog or popover around it sees it). The
+ *   focus goes to the current month or year, then back to the button in the title.
+ * - "Today", under the days, selects today. It is disabled when today cannot be selected.
  * - Inside a `Field`, the container (`role="group"`) gets the Field's `id`, `aria-labelledby`,
  *   `aria-describedby` (so the error message is read); the grid gets `aria-readonly` for
  *   `forced`/`locked`; the Field's `data-rop-name` is on the tab-stop day (what
@@ -254,10 +309,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const fieldName = fieldProps['data-rop-name'];
   const invalid = control?.['aria-invalid'] === true;
 
-  const text: CalendarLabels = {
-    previousMonth: labels?.previousMonth ?? DEFAULT_LABELS.previousMonth,
-    nextMonth: labels?.nextMonth ?? DEFAULT_LABELS.nextMonth,
-  };
+  const text = mergeLabels(labels);
 
   // --- inputs, validated ------------------------------------------------------------------------
   const [mountToday] = useState(localToday);
@@ -287,11 +339,15 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   // An external selection outside the visible month brings its month into view (uncontrolled month
   // only), during render so there is no frame on the old month, and without any callback (no echo).
   // A new selection also resets the remembered focus, so the tab stop follows the new value.
+  // It also goes back from the months or the years to the days: the new date is there to be seen.
+  const [view, setView] = useState<'days' | 'months' | 'years'>('days');
+  const [page, setPage] = useState(0);
   const [focused, setFocused] = useState<IsoDate | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selected);
   if (previousSelected !== selected) {
     setPreviousSelected(selected);
     setFocused(null);
+    setView('days');
     if (selected && !monthControlled && monthOf(selected) !== internalMonth) setInternalMonth(monthOf(selected));
   }
 
@@ -344,9 +400,9 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const container = useRef<HTMLDivElement | null>(null);
   const mergedRef = useMemo(() => composeRefs(ref, container), [ref]);
   const gridRef = useRef<HTMLTableElement | null>(null);
-  const previousRef = useRef<HTMLButtonElement | null>(null);
-  const nextRef = useRef<HTMLButtonElement | null>(null);
-  const pendingButtonFocus = useRef<'previous' | 'next' | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  const monthButtonRef = useRef<HTMLButtonElement | null>(null);
+  const yearButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // The direction is read once after mount and when the locale changes (for the arrow icons), and
   // again at every navigation key (for the keys themselves), never on every render.
@@ -371,20 +427,37 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     const active = document.activeElement;
     if (disabled) {
       if (active !== root && root.contains(active)) root.focus();
+      setView('days');
+      return;
+    }
+    // A button disabled under the focus, by its own click (end of the range) or by new limits, would drop it on <body>: the
+    // focus goes to the opposite button (the header is symmetric), else to the year, which is always enabled here.
+    if (active instanceof HTMLButtonElement && active.disabled && root.contains(active)) {
+      const buttons = Array.from(headerRef.current?.querySelectorAll('button') ?? []);
+      const opposite = buttons[buttons.length - 1 - buttons.indexOf(active)];
+      (opposite && !opposite.disabled ? opposite : yearButtonRef.current)?.focus();
       return;
     }
     if (!grid.contains(active) && !focusInside) return;
     const cell = grid.querySelector<HTMLElement>(`[data-iso="${tabStop}"]`);
     if (cell && cell !== active) cell.focus();
   });
-  // A month button disabled by its own click (end of the range) would drop the focus on <body>.
-  useIsomorphicLayoutEffect(() => {
-    const target = pendingButtonFocus.current;
-    if (!target) return;
-    pendingButtonFocus.current = null;
-    const button = target === 'previous' ? previousRef.current : nextRef.current;
-    if (button && !button.disabled) button.focus();
-  });
+  // Escape in the months or the years goes back to the days. On `window`, in the capture phase: before the listener of a
+  // popover, dialog or sheet around the calendar, which then leaves a prevented Escape alone. An Escape pressed in
+  // another part of the page is not ours; one on what is around the calendar (the dialog itself, <body>) is.
+  useEffect(() => {
+    if (view === 'days') return;
+    const onEscape = (event: globalThis.KeyboardEvent) => {
+      const root = container.current;
+      const target = event.target;
+      if (event.key !== 'Escape' || event.defaultPrevented || !root || !(target instanceof Node)) return;
+      if (!root.contains(target) && !target.contains(root)) return;
+      event.preventDefault();
+      setView('days');
+    };
+    window.addEventListener('keydown', onEscape, true);
+    return () => window.removeEventListener('keydown', onEscape, true);
+  }, [view]);
 
   // --- actions ----------------------------------------------------------------------------------
   const goToMonth = (next: IsoMonth) => {
@@ -399,11 +472,51 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const nextMonth = addMonthsToMonth(visibleMonth, 1);
   const canPrevious = !disabled && canReach(previousMonth);
   const canNext = !disabled && canReach(nextMonth);
+  const year = Number(visibleMonth.slice(0, 4));
+  // The double arrows: a year, or a page of years while the years are shown.
+  const previousYear = view === 'years' ? stepYearPage(page, -1, limits) : stepYear(visibleMonth, -1, limits);
+  const nextYear = view === 'years' ? stepYearPage(page, 1, limits) : stepYear(visibleMonth, 1, limits);
+  const goToYear = (to: IsoMonth | number | null) => {
+    if (typeof to === 'number') setPage(to);
+    else if (to !== null) goToMonth(to);
+  };
+  // `focus()` here and in `selectToday`: Safari does not focus a button on a click, and the focused cell goes away.
+  const toggleView = (next: 'months' | 'years', button: HTMLElement) => {
+    button.focus();
+    setPage(yearPageOf(year));
+    setView(view === next ? 'days' : next);
+  };
+  const choose = (value: number) => {
+    setView('days');
+    goToMonth(view === 'months' ? formatIsoMonth(year, value) : clampMonth(formatIsoMonth(value, Number(visibleMonth.slice(5))), limits));
+  };
+  const moveInPanel = (from: number, index: number, key: GridNavigationKey, isRtl: boolean): number => {
+    if (view === 'months') {
+      const to = from + getPanelStep(index, key, 3, isRtl);
+      return to < 1 || to > 12 ? from : to;
+    }
+    const to = from + (key === 'PageUp' ? -YEARS_PER_PAGE : key === 'PageDown' ? YEARS_PER_PAGE : getPanelStep(index, key, 4, isRtl));
+    if (yearPageOf(to) === page) return to;
+    // Another page: the same place in the nearest one with an allowed year.
+    const next = stepYearPage(page, to < from ? -1 : 1, limits);
+    if (next === null) return from;
+    setPage(next);
+    return Math.min(Math.max(next + to - yearPageOf(to), MIN_YEAR), MAX_YEAR);
+  };
 
   const select = (date: IsoDate) => {
     if (disabled || readOnly || date === selected || !isDateSelectable(date, limits)) return;
     if (!valueControlled) setInternalValue(date);
     onValueChange?.(date);
+  };
+
+  const canSelectToday = !disabled && !readOnly && isDateSelectable(today, limits);
+  const selectToday = (event: MouseEvent<HTMLElement>) => {
+    event.currentTarget.focus();
+    setView('days');
+    setFocused(null);
+    goToMonth(monthOf(today));
+    select(today);
   };
 
   const dateOf = (target: EventTarget | null): IsoDate | null => {
@@ -443,19 +556,63 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const handleBlur = (event: FocusEvent<HTMLTableElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusInside(false);
   };
-  const clickMonth = (direction: 'previous' | 'next') => {
-    const month = direction === 'previous' ? previousMonth : nextMonth;
-    if (!canReach(month)) return;
-    const after = addMonthsToMonth(month, direction === 'previous' ? -1 : 1);
-    if (after === null || !canNavigateMonth(month, after, { min, max })) pendingButtonFocus.current = direction === 'previous' ? 'next' : 'previous';
-    goToMonth(month);
-  };
 
   // --- rendering --------------------------------------------------------------------------------
   const headingId = `${useId()}-month`;
   const rows = getMonthGrid(visibleMonth, weekStartsOn);
   const weekdays = Array.from({ length: 7 }, (_, i) => ((weekStartsOn + i) % 7) as Weekday);
   const interactive = !disabled && !readOnly;
+  const titleId = `${headingId}-title`;
+  const yearText = (value: number) => formatters.title(formatIsoMonth(value, 1), 'short').year;
+  const panelItems = (): (PanelItem | null)[] =>
+    view === 'months'
+      ? Array.from({ length: 12 }, (_, i) => {
+          const month = formatIsoMonth(year, i + 1);
+          return { value: i + 1, text: formatters.title(month, 'short').month, name: formatters.month(month), unavailable: !isMonthNavigable(month, limits) };
+        })
+      : Array.from({ length: YEARS_PER_PAGE }, (_, i) => {
+          const value = page + i;
+          return value < MIN_YEAR || value > MAX_YEAR ? null : { value, text: yearText(value), unavailable: !isYearNavigable(value, limits) };
+        });
+  // Out of sight and of reach, but still there: their room is the same with the days, the months and the years.
+  const hiddenUnderPanel = view === 'days' ? undefined : ({ visibility: 'hidden' } as const);
+  const arrow = (unit: 'month' | 'year', next: boolean, name: string, enabled: boolean, onClick: () => void) => (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={name}
+      disabled={disabled || !enabled}
+      onClick={onClick}
+      // While the months or the years are shown only the double arrows act; the others keep their room.
+      style={unit === 'month' ? hiddenUnderPanel : undefined}
+    >
+      <Glyph path={ARROWS[unit]} className={rtl !== next && '[transform:scaleX(-1)]'} />
+    </Button>
+  );
+  const title = formatters.title(visibleMonth, 'short');
+  const titleButton = (shows: 'months' | 'years', name: string, shown: string) => (
+    <Button
+      key={shows}
+      ref={shows === 'months' ? monthButtonRef : yearButtonRef}
+      id={`${titleId}-${shows}`}
+      type="button"
+      variant="ghost"
+      size="sm"
+      aria-label={name}
+      aria-expanded={view === shows}
+      disabled={disabled}
+      onClick={(event) => toggleView(shows, event.currentTarget)}
+      className={cn(TITLE_BUTTON, !disabled && 'text-rop-text')}
+    >
+      {shown}
+      <Glyph path="m4 6 4 4 4-4" className="size-3" />
+    </Button>
+  );
+  const titleButtons = [
+    titleButton('months', text.chooseMonth(formatters.title(visibleMonth, 'long').month), title.month),
+    titleButton('years', text.chooseYear(title.year), title.year),
+  ];
 
   return (
     <div
@@ -471,103 +628,122 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       data-invalid={invalid || undefined}
       className={cn(ROOT, invalid && !disabled && 'border-rop-error', disabled && ROOT_DISABLED, readOnly && ROOT_READONLY, className)}
     >
-      <div className={HEADER}>
-        <Button
-          ref={previousRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={text.previousMonth}
-          disabled={!canPrevious}
-          onClick={() => clickMonth('previous')}
-        >
-          <Arrow direction="previous" rtl={rtl} />
-        </Button>
-        <div id={headingId} aria-live="polite" className={HEADING}>
-          {formatters.month(visibleMonth)}
+      <div className="@container">
+        <div ref={headerRef} className={HEADER}>
+          {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}
+          {arrow('month', false, text.previousMonth, canPrevious, () => goToMonth(previousMonth!))}
+          <div className={HEADING}>{title.yearFirst ? titleButtons.reverse() : titleButtons}</div>
+          {arrow('month', true, text.nextMonth, canNext, () => goToMonth(nextMonth!))}
+          {arrow('year', true, view === 'years' ? text.nextYears : text.nextYear, nextYear !== null, () => goToYear(nextYear))}
         </div>
-        <Button
-          ref={nextRef}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={text.nextMonth}
-          disabled={!canNext}
-          onClick={() => clickMonth('next')}
-        >
-          <Arrow direction="next" rtl={rtl} />
-        </Button>
       </div>
-      <table
-        ref={gridRef}
-        role="grid"
-        aria-labelledby={headingId}
-        aria-readonly={readOnly || undefined}
-        aria-disabled={disabled || undefined}
-        className={GRID}
-        onKeyDown={handleKeyDown}
-        onClick={handleClick}
-        onFocus={handleFocus}
-        onBlur={handleBlur}
-      >
-        <thead>
-          <tr>
-            {weekdays.map((weekday) => (
-              <th key={weekday} scope="col" aria-label={formatters.weekdayLong(weekday)} className={TH}>
-                {formatters.weekdayShort(weekday)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, r) => (
-            <tr key={r}>
-              {row.map((date, c) => {
-                if (!date) return <td key={c} className={CELL} />;
-                const isSelected = date === selected;
-                const isToday = date === today;
-                const selectable = isDateSelectable(date, limits);
-                return (
-                  <td
-                    key={c}
-                    role="gridcell"
-                    data-iso={date}
-                    data-rop-name={date === tabStop ? fieldName : undefined}
-                    aria-label={formatters.fullDate(date)}
-                    aria-selected={isSelected}
-                    aria-current={isToday ? 'date' : undefined}
-                    aria-disabled={!selectable || undefined}
-                    tabIndex={disabled ? undefined : date === tabStop ? 0 : -1}
-                    className={cn(
-                      CELL,
-                      !disabled && DAY_CELL,
-                      interactive && selectable && !isSelected && DAY_CELL_ACTIVE,
-                      interactive && !selectable && 'cursor-not-allowed',
-                    )}
-                  >
-                    <span
-                      aria-hidden="true"
+      <div className="relative">
+        <div id={headingId} aria-live="polite" className="sr-only">
+          {view === 'years'
+            ? `${yearText(Math.max(page, MIN_YEAR))} – ${yearText(Math.min(page + YEARS_PER_PAGE - 1, MAX_YEAR))}`
+            : formatters.month(visibleMonth)}
+        </div>
+        <table
+          ref={gridRef}
+          role="grid"
+          aria-labelledby={headingId}
+          aria-readonly={readOnly || undefined}
+          aria-disabled={disabled || undefined}
+          className={GRID}
+          style={hiddenUnderPanel}
+          onKeyDown={handleKeyDown}
+          onClick={handleClick}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+        >
+          <thead>
+            <tr>
+              {weekdays.map((weekday) => (
+                <th key={weekday} scope="col" aria-label={formatters.weekdayLong(weekday)} className={TH}>
+                  {formatters.weekdayShort(weekday)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, r) => (
+              <tr key={r}>
+                {row.map((date, c) => {
+                  if (!date) return <td key={c} className={CELL} />;
+                  const isSelected = date === selected;
+                  const isToday = date === today;
+                  const selectable = isDateSelectable(date, limits);
+                  return (
+                    <td
+                      key={c}
+                      role="gridcell"
+                      data-iso={date}
+                      data-rop-name={date === tabStop && view === 'days' ? fieldName : undefined}
+                      aria-label={formatters.fullDate(date)}
+                      aria-selected={isSelected}
+                      aria-current={isToday ? 'date' : undefined}
+                      aria-disabled={!selectable || undefined}
+                      tabIndex={disabled ? undefined : date === tabStop ? 0 : -1}
                       className={cn(
-                        DAY,
-                        interactive && selectable && !isSelected && DAY_HOVER,
-                        isToday && DAY_TODAY,
-                        isToday &&
-                          !isSelected &&
-                          (disabled ? DAY_TODAY_UNSELECTED_DISABLED : readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
-                        !selectable && !isSelected && DAY_UNAVAILABLE,
-                        isSelected &&
-                          (disabled ? DAY_SELECTED_DISABLED : readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
+                        CELL,
+                        !disabled && DAY_CELL,
+                        interactive && selectable && !isSelected && DAY_CELL_ACTIVE,
+                        interactive && !selectable && 'cursor-not-allowed',
                       )}
                     >
-                      {formatters.day(date)}
-                    </span>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          DAY,
+                          interactive && selectable && !isSelected && DAY_HOVER,
+                          isToday && DAY_TODAY,
+                          isToday &&
+                            !isSelected &&
+                            (disabled ? DAY_TODAY_UNSELECTED_DISABLED : readOnly ? DAY_TODAY_UNSELECTED_READONLY : DAY_TODAY_UNSELECTED),
+                          !selectable && !isSelected && DAY_UNAVAILABLE,
+                          isSelected &&
+                            (disabled ? DAY_SELECTED_DISABLED : readOnly ? DAY_SELECTED_READONLY : invalid ? DAY_SELECTED_INVALID : DAY_SELECTED),
+                        )}
+                      >
+                        {formatters.day(date)}
+                      </span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {view !== 'days' && (
+          <CalendarPanel
+            key={view}
+            columns={view === 'months' ? 3 : 4}
+            items={panelItems()}
+            current={view === 'months' ? Number(visibleMonth.slice(5)) : year}
+            labelledBy={`${titleId}-${view}`}
+            disabled={disabled}
+            fieldName={fieldName}
+            isRtl={readRtl}
+            opener={view === 'months' ? monthButtonRef : yearButtonRef}
+            onMove={moveInPanel}
+            onChoose={choose}
+            classes={{
+              cell: DAY_CELL,
+              face: DAY,
+              available: DAY_CELL_ACTIVE,
+              hover: DAY_HOVER,
+              unavailable: DAY_UNAVAILABLE,
+              current: readOnly ? DAY_SELECTED_READONLY : DAY_SELECTED,
+            }}
+          />
+        )}
+      </div>
+      <div className={FOOTER}>
+        {/* `data-rop-today`: the DatePicker closes also when today is already selected. */}
+        <Button type="button" variant="ghost" size="sm" disabled={!canSelectToday} data-rop-today={today} onClick={selectToday}>
+          {text.today}
+        </Button>
+      </div>
     </div>
   );
 });

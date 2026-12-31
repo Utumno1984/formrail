@@ -411,11 +411,15 @@ async function labelSources(): Promise<LabelSource[]> {
     { iface: 'AppShellLabels', from: 'DEFAULT_LABELS of app-shell/AppShell.tsx', values: APP_SHELL_DEFAULT_LABELS },
     { iface: 'AppSwitcherLabels', from: 'DEFAULT_LABELS of app-shell/AppSwitcher.tsx', values: APP_SWITCHER_DEFAULT_LABELS },
     { iface: 'BreadcrumbLabels', from: 'DEFAULT_LABELS of breadcrumb/Breadcrumb.tsx', values: BREADCRUMB_DEFAULT_LABELS },
-    { iface: 'CalendarLabels', from: 'DEFAULT_LABELS of calendar/Calendar.tsx', values: CALENDAR_DEFAULT_LABELS },
+    {
+      iface: 'CalendarLabels',
+      from: 'DEFAULT_LABELS of calendar/Calendar.tsx',
+      values: CALENDAR_DEFAULT_LABELS,
+      examples: { chooseMonth: { args: ['March'] }, chooseYear: { args: ['2026'] } },
+    },
     {
       iface: 'DatePickerLabels',
-      // The DatePicker has its own copy of the calendar's texts: compared with the prose of CalendarLabels too.
-      inherits: ['CalendarLabels'],
+      // The calendar's texts are the Calendar's own: the DatePicker passes `labels` on (DatePicker.test.tsx).
       from: 'DEFAULT_LABELS of date-picker/DatePicker.tsx',
       values: DATE_PICKER_DEFAULT_LABELS,
       examples: {

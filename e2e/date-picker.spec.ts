@@ -327,6 +327,63 @@ test.describe('accessibility', () => {
   });
 });
 
+test.describe('months, years and Today', () => {
+  for (const story of ['manual', 'inside-dialog', 'inside-sheet']) {
+    test(`${story}: Escape goes back to the days, then closes, twice over @engines`, async ({ page }) => {
+      await gotoStory(page, STORY(story));
+      if (await popover(page).count()) await page.keyboard.press('Escape');
+      await expect(popover(page)).toHaveCount(0);
+      const trigger = button(page);
+      for (let round = 0; round < 2; round++) {
+        await trigger.click();
+        const year = popover(page).getByRole('button', { name: 'Choose year, 2026' });
+        await year.click();
+        await expect(day(page, '2026')).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(year).toBeFocused();
+        await expect(popover(page)).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(popover(page)).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      }
+      if (story !== 'manual') await expect(page.getByRole('dialog', { name: 'Edit invoice' })).toBeVisible();
+    });
+  }
+
+  test('Today picks and closes, and closes again when it is already selected @engines', async ({ page }) => {
+    await gotoStory(page, STORY('manual'));
+    for (let round = 0; round < 2; round++) {
+      await button(page).click();
+      await popover(page).getByRole('button', { name: 'Today' }).click();
+      await expect(popover(page)).toHaveCount(0);
+      await expect(page.getByTestId('value')).toHaveText('2026-03-10');
+      await expect(button(page)).toBeFocused();
+    }
+  });
+
+  for (const [width, height] of [
+    [375, 667],
+    [667, 375],
+  ] as const) {
+    test(`${width}x${height}: the popover stays on the screen, and what does not fit is reached by scrolling`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await gotoStory(page, STORY('manual'));
+      await button(page).click();
+      const r = (await popover(page).boundingBox())!;
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.y + r.height).toBeLessThanOrEqual(height);
+      const today = popover(page).getByRole('button', { name: 'Today' });
+      await today.scrollIntoViewIfNeeded();
+      expect(await onTop(today)).toBe(true);
+      await popover(page).getByRole('button', { name: 'Choose year, 2026' }).click();
+      await expect(day(page, '2026')).toBeFocused();
+      expect(await onTop(day(page, '2026'))).toBe(true);
+      await day(page, '2030').click();
+      await expect(popover(page).getByRole('button', { name: 'Choose year, 2030' })).toBeFocused();
+    });
+  }
+});
+
 test.describe('mobile 375x667', () => {
   test.use({ viewport: { width: 375, height: 667 } });
 

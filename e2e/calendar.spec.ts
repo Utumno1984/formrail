@@ -9,15 +9,13 @@ const focusedIso = (page: Page) => page.evaluate(() => document.activeElement?.g
 const selectedIsos = (page: Page) =>
   page.locator('[role="gridcell"][aria-selected="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-iso')));
 
-/** Tab from the page start into the grid: previous month, next month, then the grid's tab stop. */
+/** Tab from the page start into the grid: four arrows, the month and the year, then the grid's tab stop. */
 async function tabIntoGrid(page: Page) {
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Tab');
 }
 
 test.describe('Forms/Calendar: stories play', () => {
-  for (const name of ['playground', 'async-hydration', 'disabled-dates']) {
+  for (const name of ['playground', 'async-hydration', 'disabled-dates', 'months-and-years']) {
     test(`${name}: the play function passes`, async ({ page }) => {
       await expectPlayToPass(page, STORY(name));
     });
@@ -138,6 +136,7 @@ test.describe('limits', () => {
     await expect(page.getByRole('button', { name: 'Previous month' })).toBeDisabled();
     await page.getByRole('button', { name: 'Next month' }).click();
     await expect(heading).toHaveText('July 2025');
+    await page.keyboard.press('Tab'); // next year
     await page.keyboard.press('Tab');
     expect(await focusedIso(page)).toBe('2025-07-01');
     await page.keyboard.press('PageUp');
@@ -318,5 +317,115 @@ test.describe('accessibility', () => {
       await page.getByRole('button', { name: `Make ${state}` }).click();
       await expectNoA11yViolations(page);
     }
+  });
+});
+
+test.describe('months, years and Today', () => {
+  const root = (page: Page) => page.getByRole('group').first();
+  const title = (page: Page, name: string | RegExp) => page.getByRole('button', { name });
+  const focusOnBody = (page: Page) => page.evaluate(() => document.activeElement === document.body);
+  const box = async (page: Page) => (await root(page).boundingBox())!;
+
+  test('keyboard: open, choose, open again, Escape; the focus is never on the page @engines', async ({ page }) => {
+    await gotoStory(page, STORY('manual'));
+    const year = title(page, /^Choose year/);
+    await year.focus();
+    for (const [key, target] of [
+      ['Enter', '2027'],
+      ['Space', '2028'],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(page.getByRole('gridcell', { selected: true })).toBeFocused();
+      await page.keyboard.press('ArrowRight');
+      await expect(page.getByRole('gridcell', { name: target })).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(page.getByRole('grid')).toHaveAccessibleName(`March ${target}`);
+      await expect(year).toBeFocused();
+      await expect(year).toHaveAttribute('aria-expanded', 'false');
+      expect(await focusOnBody(page)).toBe(false);
+    }
+    await expectFocusRingVisible(year);
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(year).toBeFocused();
+    await expect(page.getByRole('grid')).toHaveAccessibleName('March 2028');
+    // From the months straight to the years, then back to the days by the same button.
+    await title(page, /^Choose month/).click();
+    await expect(page.getByRole('gridcell', { name: 'March 2028' })).toBeFocused();
+    await year.click();
+    await expect(page.getByRole('gridcell', { name: '2028' })).toBeFocused();
+    await year.click();
+    await expect(year).toBeFocused();
+    await expect(page.getByTestId('value')).toHaveText('none');
+  });
+
+  test('2026 to 1984 is four presses; Today comes back and selects', async ({ page }) => {
+    await gotoStory(page, STORY('manual'));
+    await title(page, 'Choose year, 2026').click();
+    await title(page, 'Previous years').click();
+    await title(page, 'Previous years').click();
+    await page.getByRole('gridcell', { name: '1984' }).click();
+    await expect(page.getByRole('grid')).toHaveAccessibleName('March 1984');
+    await expect(page.getByTestId('value')).toHaveText('none');
+    await title(page, 'Today').click();
+    await expect(page.getByTestId('value')).toHaveText('2026-03-10');
+    await expect(day(page, 'Tuesday, March 10, 2026')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  for (const width of [320, 375, 768, 1280]) {
+    test(`${width}px: nothing moves between days, months and years, whatever the month @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await gotoStory(page, STORY('manual'));
+      const before = await box(page);
+      const today = await title(page, 'Today').boundingBox();
+      for (const name of [/^Choose month/, /^Choose year/]) {
+        await title(page, name).click();
+        await expect(page.getByRole('gridcell', { selected: true })).toBeFocused();
+        expect(await box(page)).toEqual(before);
+        expect(await title(page, 'Today').boundingBox()).toEqual(today);
+        await expectNoHorizontalOverflow(root(page));
+        // Every choice is a target of at least 44px, the text inside it.
+        for (const r of await page.getByRole('gridcell').evaluateAll((els) => els.map((e) => [e.clientWidth, e.clientHeight, e.scrollWidth - e.clientWidth]))) {
+          expect(r[0]).toBeGreaterThanOrEqual(44);
+          expect(r[1]).toBeGreaterThanOrEqual(44);
+          expect(r[2]).toBeLessThanOrEqual(0);
+        }
+      }
+      await page.keyboard.press('Escape');
+      for (let i = 0; i < 12; i++) {
+        await title(page, 'Next month').click();
+        expect(await box(page)).toEqual(before);
+      }
+    });
+  }
+
+  test('text at 200%, 320px: no overflow, the title whole on its own line', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await gotoStory(page, STORY('manual'));
+    await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+    const arrows = (await title(page, 'Next month').boundingBox())!;
+    const year = (await title(page, 'Choose year, 2026').boundingBox())!;
+    expect(year.y + year.height).toBeLessThanOrEqual(arrows.y);
+    for (const name of ['Choose year, 2026', 'Choose month, March']) {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await expectNoHorizontalOverflow(root(page));
+      await title(page, name).click();
+    }
+  });
+
+  test('forced colours: the month shown and an open title are told apart', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await gotoStory(page, STORY('manual'), 'max:2026-06-20');
+    const closed = await title(page, /^Choose month/).evaluate((el) => getComputedStyle(el).backgroundColor);
+    await title(page, /^Choose month/).click();
+    const face = (name: string) => page.getByRole('gridcell', { name }).locator('span').evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).color].join());
+    expect(new Set([await face('March 2026'), await face('April 2026'), await face('July 2026')]).size).toBe(3);
+    // The plate moves to its colour with a transition.
+    await expect.poll(() => title(page, /^Choose month/).evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(closed);
+  });
+
+  test('no axe violations with the months and the years open', async ({ page }) => {
+    await gotoStory(page, STORY('months-and-years'));
+    await expectNoA11yViolations(page);
   });
 });

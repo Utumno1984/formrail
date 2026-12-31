@@ -76,10 +76,20 @@ export function getWeekStartsOn(locale: string | undefined): Weekday {
   return weekStartForRegion(region);
 }
 
+/** The two buttons of the calendar's title, as the locale writes them ("Mar", "2026"; "3月", "2026年"). */
+export interface CalendarTitle {
+  month: string;
+  year: string;
+  /** The year is written before the month. */
+  yearFirst: boolean;
+}
+
 /** Localized texts of a calendar, all computed with `Intl.DateTimeFormat` in UTC (never shifts). */
 export interface CalendarFormatters {
   /** "March 2026" (`YYYY-MM`). */
   month: (month: IsoMonth) => string;
+  /** The month (its short or full name) and the year, apart. */
+  title: (month: IsoMonth, width: 'short' | 'long') => CalendarTitle;
   /**
    * Weekday name for a column header ("Mon"), 0 = Sunday: the locale's short name, or its narrow
    * name ("M") when some short name of the locale is longer than 4 characters (e.g. `ar-EG`, whose
@@ -115,6 +125,7 @@ const MAX_HEADER_LENGTH = 4;
 /** Formatters for `locale` (already resolved with `resolveLocale`). */
 export function createCalendarFormatters(locale: string | undefined): CalendarFormatters {
   const monthFormat = formatter(locale, { month: 'long', year: 'numeric' });
+  const shortMonthFormat = formatter(locale, { month: 'short', year: 'numeric' });
   const longFormat = formatter(locale, { weekday: 'long' });
   const dayFormat = formatter(locale, { day: 'numeric' });
   const fullFormat = formatter(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -130,16 +141,36 @@ export function createCalendarFormatters(locale: string | undefined): CalendarFo
   // Years below 1000 are written with 4 digits ("January 1, 0001", not "January 1, 1", which reads
   // as a day or a two-digit year). Only when the locale writes the year in ASCII digits; other
   // numbering systems are left as the locale formats them.
-  const withYear = (format: Intl.DateTimeFormat, date: IsoDate) => {
+  const partsOf = (format: Intl.DateTimeFormat, date: IsoDate) => {
     const d = toUtcDate(date);
-    if (d.getUTCFullYear() >= 1000) return format.format(d);
-    return format
-      .formatToParts(d)
-      .map((part) => (part.type === 'year' && /^\d+$/.test(part.value) ? part.value.padStart(4, '0') : part.value))
+    const parts = format.formatToParts(d);
+    if (d.getUTCFullYear() >= 1000) return parts;
+    return parts.map((part) => (part.type === 'year' && /^\d+$/.test(part.value) ? { ...part, value: part.value.padStart(4, '0') } : part));
+  };
+  const withYear = (format: Intl.DateTimeFormat, date: IsoDate) =>
+    partsOf(format, date)
+      .map((part) => part.value)
       .join('');
+  const title = (month: IsoMonth, width: 'short' | 'long'): CalendarTitle => {
+    const found: { month?: string; year?: string } = {};
+    let last: 'month' | 'year' | undefined;
+    for (const { type, value } of partsOf(width === 'short' ? shortMonthFormat : monthFormat, `${month}-01`)) {
+      if (type === 'month' || type === 'year') {
+        last = type;
+        found[type] = value;
+        // A word written against the number belongs to it (2026年3月); a separate one ("de", "г.") is only in the full heading.
+      } else if (last && type === 'literal' && /^\p{L}/u.test(value)) found[last] += value.trim();
+    }
+    // The fallbacks: a calendar whose dates have no plain year or month.
+    return {
+      month: found.month ?? String(Number(month.slice(5))),
+      year: found.year ?? month.slice(0, 4),
+      yearFirst: Object.keys(found)[0] === 'year',
+    };
   };
   return {
     month: (month) => withYear(monthFormat, `${month}-01`),
+    title,
     weekdayShort: (n) => headers[n] as string,
     weekdayLong: (n) => longFormat.format(weekday(n)),
     day: (date) => dayFormat.format(toUtcDate(date)),

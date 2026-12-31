@@ -1411,3 +1411,70 @@ describe('DatePicker: what a commit compares with, and what else drops a kept te
     expect(input()).toHaveValue('01/10/2026');
   });
 });
+
+describe('DatePicker: months, years and Today', () => {
+  const open = async () => {
+    const user = userEvent.setup();
+    await user.click(button());
+    return user;
+  };
+
+  it('the first Escape goes back to the days, the second closes; the same in a Dialog, which stays open', async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Edit</DialogTitle>
+          <DatePicker {...BASE} aria-label="Due date" />
+        </DialogContent>
+      </Dialog>,
+    );
+    const user = await open();
+    await user.click(button('Choose year, 2026'));
+    expect(screen.getByRole('gridcell', { name: '2026' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(popover()).toBeInTheDocument();
+    expect(button('Choose year, 2026')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(popover()).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Edit' })).toBeInTheDocument();
+  });
+
+  it('a click on the month or the year shown never changes the value', async () => {
+    const onValueChange = vi.fn();
+    render(<Controlled initial="2026-03-05" onValueChange={onValueChange} />);
+    const user = await open();
+    await user.click(button('Choose month, March'));
+    await user.click(screen.getByRole('gridcell', { name: 'March 2026' }));
+    expect(popover()).toBeInTheDocument();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('value')).toHaveTextContent('2026-03-05');
+  });
+
+  it.each([
+    ['click', async (user: ReturnType<typeof userEvent.setup>) => user.click(button('Today'))],
+    [
+      'Enter',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        act(() => button('Today').focus());
+        await user.keyboard('{Enter}');
+      },
+    ],
+  ])('Today (%s) picks today and closes; already selected, it closes with no callback', async (_, press) => {
+    const onValueChange = vi.fn();
+    render(<Controlled initial="2026-05-05" onValueChange={onValueChange} />);
+    const user = await open();
+    await press(user);
+    expect(popover()).toBeNull();
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-03-10');
+    await user.click(button());
+    await press(user);
+    expect(popover()).toBeNull();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the calendar's labels reach it, and its defaults fill in the rest", async () => {
+    render(<DatePicker {...BASE} aria-label="Due date" labels={{ today: 'Now', chooseYear: (year) => `Year ${year}` }} />);
+    await open();
+    for (const name of ['Now', 'Year 2026', 'Choose month, March', 'Previous year', 'Next month']) expect(button(name)).toBeInTheDocument();
+  });
+});
