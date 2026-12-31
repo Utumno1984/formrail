@@ -9,6 +9,12 @@ const option = (page: Page, name: string) => page.getByRole('option', { name });
 const backToBack = async (page: Page, ...keys: string[]) => {
   await Promise.all(keys.map((key) => page.keyboard.press(key)));
 };
+/** A press outside the open list. Radix listens for it only from a timer of 0 ms after the opening: a press that comes
+ *  sooner, as a script can send, leaves the list open. Two frames and a timer let that one run first. */
+const pressOutside = async (page: Page, x: number, y: number) => {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+  await page.mouse.click(x, y);
+};
 
 test('Escape, then ArrowDown at once: the list opens again, every time @engines', async ({ page }) => {
   await gotoStory(page, 'forms-select--manual');
@@ -55,7 +61,7 @@ for (const [where, story] of [
     await expect(listbox(page)).toBeVisible();
     const dialog = page.locator('[role="dialog"]');
     const box = (await dialog.count()) ? (await dialog.boundingBox())! : { x: 0, y: 0, width: 1000, height: 700 };
-    await page.mouse.click(box.x + box.width - 12, box.y + box.height - 12);
+    await pressOutside(page, box.x + box.width - 12, box.y + box.height - 12);
     await expect(listbox(page)).toHaveCount(0);
     await expect(trigger(page)).toBeFocused();
   });
@@ -102,7 +108,7 @@ for (const [what, target] of [
     await openCountry(page);
     const events = page.locator('output[aria-label="Country events"]');
     await expect(events).toHaveText('focus blur');
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await pressOutside(page, box.x + box.width / 2, box.y + box.height / 2);
     await expect(listbox(page)).toHaveCount(0);
     await expect(country(page)).toBeFocused();
     await expect(events).toHaveText('focus blur focus');
@@ -113,7 +119,7 @@ test('a press outside says nothing about the next closing: Escape, then ArrowDow
   await gotoStory(page, FIXTURE);
   for (let i = 0; i < 5; i++) {
     await openCountry(page);
-    await page.mouse.click(700, 500);
+    await pressOutside(page, 700, 500);
     await expect(country(page)).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await expect(option(page, 'Italy'), `round ${i}`).toBeFocused();
@@ -125,7 +131,7 @@ test('a press outside says nothing about the next closing: Escape, then ArrowDow
 });
 
 for (const [how, close] of [
-  ['a press outside', (page: Page) => page.mouse.click(700, 500)],
+  ['a press outside', (page: Page) => pressOutside(page, 700, 500)],
   ['Escape', (page: Page) => page.keyboard.press('Escape')],
 ] as const) {
   test(`the page scrolled while the list is open, then ${how}: the focus is back and the page does not move @engines`, async ({ page }) => {
@@ -143,7 +149,7 @@ for (const [how, close] of [
 for (const [how, close] of [
   ['Escape', (page: Page) => page.keyboard.press('Escape')],
   ['a pick', (page: Page) => option(page, 'France').click()],
-  ['a press outside', (page: Page) => page.mouse.click(700, 500)],
+  ['a press outside', (page: Page) => pressOutside(page, 700, 500)],
 ] as const) {
   test(`closed by ${how}, left with a press on empty space and opened again: the trigger gets no onFocus and no onBlur @engines`, async ({ page }) => {
     await gotoStory(page, FIXTURE);
