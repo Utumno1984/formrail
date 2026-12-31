@@ -45,8 +45,8 @@ interface MenuContextValue {
   contentRef: { current: HTMLDivElement | null };
   openedBy: { current: OpenedBy };
   mounted: { current: boolean };
-  /** Set by the Tab that closes the menu: moves the focus on, in place of its return to the trigger. */
-  moveOn: { current: (() => void) | null };
+  /** The Tab that asked to close the menu, and where it takes the focus in place of the trigger (`null`: nowhere to go). */
+  moveOn: { current: { tab: Event; to: HTMLElement | null } | null };
   /** The page behind is inert: `modal`, and always behind a panel. */
   modal: boolean;
   /** The open menu is a panel (`presentation` of `MenuContent`). */
@@ -118,7 +118,7 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   const contentRef = useRef<HTMLDivElement | null>(null);
   const openedBy = useRef<OpenedBy>('first');
   const mounted = useRef(true);
-  const moveOn = useRef<(() => void) | null>(null);
+  const moveOn = useRef<{ tab: Event; to: HTMLElement | null } | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const openRef = useRef(open);
@@ -158,11 +158,15 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
     // (ticket #463). Opened from the keyboard the trigger has the focus already; opened from the
     // `open` state the focused element is the opener, as before.
     opener: () => (openedBy.current === 'pointer' ? triggerRef.current : null),
-    skipWhen: () => {
-      // Closed by Tab: the focus goes on from the trigger, which never takes it.
-      if (moveOn.current) {
-        moveOn.current();
-        return true;
+    skipWhen: (lastInput) => {
+      // Closed by Tab, at once or later by an application that takes its time: the focus goes on from the trigger, which
+      // never takes it. Only while that Tab is the last thing the user did: the application can have kept the menu open,
+      // and the next key or press closes it for its own reason. A focus already elsewhere stays there.
+      const next = moveOn.current;
+      if (next && next.tab === lastInput && !focusLeft(contentRef.current)) {
+        if (!next.to) return true;
+        // Gone, disabled or hidden since the Tab, it does not take the focus, which returns as after any other close.
+        next.to.focus();
       }
       // Another overlay (a Dialog opened by an item) held the focus when the menu closed: it returns the focus on its
       // own close, to its opener or its `returnFocusRef`, so the menu leaves the focus to it, whatever the order of
@@ -570,14 +574,10 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           event.stopPropagation();
           const from = triggerRef.current;
           const target = from ? adjacentTabbable(from, event.shiftKey, contentRef.current) : null;
-          // In the return of the focus, so in this task. Nowhere to go (a trigger that is the last or first tabbable of
-          // the page): the focus ends on `body`, as it would have from the trigger itself.
-          moveOn.current = () => target?.focus();
+          // The return of the focus takes it there, whenever the application closes the menu. Nowhere to go (a trigger that
+          // is the last or first tabbable of the page): the focus ends on `body`, as it would have from the trigger itself.
+          moveOn.current = { tab: event.nativeEvent, to: target };
           setOpen(false);
-          // Not for a later close, when the application kept the menu open.
-          setTimeout(() => {
-            moveOn.current = null;
-          });
         }}
         // A press outside a panel closes it on its click, on the backdrop, unless it was refused here. Radix would close on
         // the press, and the click would reach the page.

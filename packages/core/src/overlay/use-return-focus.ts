@@ -14,8 +14,10 @@ export interface UseReturnFocusOptions {
    * Checked when the focus is about to be returned: when it answers `true` the focus is left where
    * it is. For a caller whose return is delayed (an exit animation) and that knows another overlay
    * can have taken the focus in the meantime. Default: always return, as before.
+   *
+   * It receives the last key, press or click on the page since the opening, `null` when there was none.
    */
-  skipWhen?: () => boolean;
+  skipWhen?: (lastInput: Event | null) => boolean;
   /**
    * Read at the moment `open` turns true: an element returned here is remembered as the
    * opener instead of the focused one. For a trigger that does not take the focus when pressed (a
@@ -220,11 +222,14 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
   // `document`: React can render the close in the microtask between the two. Not `window.event`: Firefox has none in a
   // microtask. A press right after a key is a press.
   const gestureRef = useRef<KeyboardEvent | MouseEvent | null>(null);
+  const lastInputRef = useRef<Event | null>(null);
   useLayoutEffect(() => {
     if (!open) return undefined;
+    lastInputRef.current = null;
     // What made the last press since the opening. WebKit gives the click of a tap the type of a mouse.
     let pressedWith = '';
     const onGesture = (event: KeyboardEvent | MouseEvent) => {
+      lastInputRef.current = event;
       if (event.type === 'click' && (pressedWith !== 'mouse' || (event as PointerEvent).pointerType !== 'mouse')) return;
       gestureRef.current = event;
       setTimeout(() => {
@@ -232,6 +237,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
       });
     };
     const onPointerDown = (event: PointerEvent) => {
+      lastInputRef.current = event;
       pressedWith = event.pointerType;
       gestureRef.current = null;
     };
@@ -253,7 +259,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
     let cancelled = false;
     const giveBack = () => {
       pendingReturnRef.current = false;
-      if (skipWhenRef.current?.()) return;
+      if (skipWhenRef.current?.(lastInputRef.current)) return;
       const [heir, options] = heirOf(openerRef.current);
       const target = [openerRef.current, fallbackRefRef.current?.current, heir].find(canTakeFocus);
       target?.focus(target === heir ? options : undefined);
