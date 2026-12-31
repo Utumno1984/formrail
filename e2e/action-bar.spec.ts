@@ -26,6 +26,9 @@ const resize = (page: Page, width: number) =>
     width,
   );
 
+/** Two painted frames: enough for a line that does not wait for the end of a press to be split again. */
+const frames = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
 test.describe('Primitives/ActionBar', () => {
   test('the Playground play function passes; axe is clean, with the menu open too', async ({ page }) => {
     await expectPlayToPass(page, `${ID}playground`);
@@ -263,10 +266,10 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
 
   // The room changes with the menu open, then a press on a button that the new split moves, or takes off the line.
   const cases = {
-    wider: { from: 330, to: 560, name: 'Publish', before: ['Duplicate', 'More actions', 'Publish'], after: ['Duplicate', 'Export', 'Archive', 'Share', 'Publish'] },
-    narrower: { from: 400, to: 330, name: 'Export', before: ['Duplicate', 'Export', 'More actions', 'Publish'], after: ['Duplicate', 'More actions', 'Publish'] },
+    wider: { from: 330, to: 560, name: 'Publish', focus: 'Publish', before: ['Duplicate', 'More actions', 'Publish'], after: ['Duplicate', 'Export', 'Archive', 'Share', 'Publish'] },
+    narrower: { from: 400, to: 330, name: 'Export', focus: 'More actions', before: ['Duplicate', 'Export', 'More actions', 'Publish'], after: ['Duplicate', 'More actions', 'Publish'] },
   };
-  const press = async (page: Page, { from, to, name, before, after }: typeof cases.wider, how: (x: number, y: number) => Promise<void>) => {
+  const press = async (page: Page, { from, to, name, focus, before, after }: typeof cases.wider, how: (x: number, y: number) => Promise<void>) => {
     await page.setViewportSize({ width: 1280, height: 700 });
     await gotoStory(page, 'internal-actionbarfixture--changing');
     const line = page.locator('[role="toolbar"] button');
@@ -285,7 +288,7 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
     await expect(line).toHaveText(after);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(bar(page).locator(':focus')).toHaveCount(1);
+    await expect(button(page, focus)).toBeFocused();
   };
 
   for (const [name, values] of Object.entries(cases)) {
@@ -299,8 +302,13 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
 
   test.describe('under a finger', () => {
     test.use({ hasTouch: true });
-    test('the bar gets wider, then a tap on the line: the menu closes and the action runs @engines', async ({ page }) => {
-      await press(page, cases.wider, (x, y) => page.touchscreen.tap(x, y));
+    test('the bar gets wider, then a tap on the line: the menu closes and the action runs', async ({ page }) => {
+      const cdp = await page.context().newCDPSession(page);
+      await press(page, cases.wider, async (x, y) => {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+        await frames(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      });
     });
   });
 });

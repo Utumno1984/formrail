@@ -1048,13 +1048,14 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
   });
 
-  it.each([
+  it.each<[string, boolean, string, number, boolean?]>([
     ['the button of the menu is gone: the focus goes to the bar', false, 'aaaa', 1000],
     // As the selection bar of the List Report does.
     ['the bar is gone: the focus goes where the part of the page around it says', true, 'Heir', 1000],
     // The search went round for ever when the bar answered with this same button.
     ['the bar is gone with the button of the menu, its Tab stop: the same', true, 'Heir', 120],
-  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to, room) => {
+    ['the bar is gone, opened from the line: the same', true, 'Heir', 120, true],
+  ])('a dialog opened from the menu, closed when %s', async (_case, barGoes, to, room, fromLine = false) => {
     page.resizeTo(120);
     const Page = ({ gone = false }) => {
       const [asks, setAsks] = useState(false);
@@ -1075,7 +1076,8 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
       );
     };
     const { rerender } = render(<Page />);
-    await open();
+    if (fromLine) act(() => screen.getByRole('button', { name: 'aaaa' }).focus());
+    else await open();
     page.resizeTo(room);
     await userEvent.keyboard('{Enter}');
     await settled();
@@ -1137,6 +1139,23 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     await settled();
     expect(onLine()).toEqual(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee', 'pppp']);
     expect(screen.getByRole('button', { name: 'eeee' })).toHaveFocus();
+  });
+
+  it.each<[string, string, string, string[], () => ActionBarAction[]]>([
+    ['the action is in the menu', 'bbbb', 'More', ['aaaa', 'More'], five],
+    ['the action took itself away', 'bbbb', 'More', ['aaaa', 'More'], () => five().filter(({ id }) => id !== 'bbbb')],
+    ['the action is gone with the menu', 'bbbb', 'aaaa', ['aaaa'], () => five().slice(0, 1)],
+  ])('a dialog opened from the line, closed when %s', async (_case, from, to, left, actions) => {
+    page.resizeTo(120);
+    const { rerender } = render(<PageWithDialog actions={five()} />);
+    act(() => screen.getByRole('button', { name: from }).focus());
+    await userEvent.keyboard('{Enter}');
+    page.resizeTo(80);
+    rerender(<PageWithDialog actions={actions()} />);
+    await userEvent.keyboard('{Escape}');
+    await settled();
+    expect(onLine()).toEqual(left);
+    expect(screen.getByRole('button', { name: to })).toHaveFocus();
   });
 
   it('a dialog closed when the bar cannot take the focus leaves no Tab stop on it', async () => {

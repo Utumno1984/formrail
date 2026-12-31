@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type FocusEvent,
   type HTMLAttributes,
   type KeyboardEvent,
   type PointerEvent,
@@ -295,13 +296,13 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
       cancelAnimationFrame(frame);
     };
   }, [open, frozen]);
-  // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the line, as when that button
-  // goes away with the focus. With the bar gone too, what is found in it is gone as well, and the part around it says where:
-  // never this very button, or the search would go round for ever.
+  // A dialog opened from the menu or from the line, closed when the button it gives the focus back to is gone: the focus goes to
+  // the button of the menu, else to the line, as when that button goes away with the focus. With the bar gone too, never to what
+  // is in it (they would send the search to one another for ever): the part around it says where.
   const primaryAt = useRef(0);
-  const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
-    const bar = trigger?.parentElement;
-    if (bar) setFocusHeir(trigger, () => [heirOfTrigger(bar, primaryAt.current)]);
+  const inherit = useCallback((el: HTMLElement | null) => {
+    const bar = el?.closest<HTMLElement>('[role="toolbar"]');
+    if (bar) setFocusHeir(el!, () => [bar.isConnected ? (bar.querySelector<HTMLElement>(`[${OVERFLOW_MORE}]`) ?? heirOfTrigger(bar, primaryAt.current)) : bar]);
   }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);
@@ -311,7 +312,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     indexes.map((index) => actions[index]!).filter((action) => !action.disabled || presentReason(action.disabledReason)).map(stopOf);
   const stops = [...stopsOf(line), ...(hasMenu ? [MORE] : []), ...stopsOf(last)];
   const current = stop !== null && stops.includes(stop) ? stop : stops[0];
-  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: () => setStop(key), onBlur: () => void (held.current = null) });
+  const tabStop = (key: string) => ({ tabIndex: key === current ? 0 : -1, onFocus: (event: FocusEvent<HTMLElement>) => (inherit(event.currentTarget), setStop(key)), onBlur: () => void (held.current = null) });
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -378,7 +379,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
       {hasMenu ? (
         // Not modal: a modal menu locks the scroll of the page, and the scrollbar that goes changes the room of the bar.
         <Menu modal={false} open={open} onOpenChange={onOpenChange}>
-          <MenuTrigger ref={moreRef} asChild {...tabStop(MORE)}>
+          <MenuTrigger ref={inherit} asChild {...tabStop(MORE)}>
             {moreName ? (
               <Button size="icon-md" aria-label={moreName(hidden.length)} className={cn(BUTTON, 'shrink-0')} {...{ [OVERFLOW_MORE]: '' }}>
                 {moreIcon ?? dotsIcon}
