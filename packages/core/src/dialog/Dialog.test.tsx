@@ -396,3 +396,31 @@ describe('DialogContent style (#615)', () => {
     expect(style.getPropertyValue('--rop-keyboard-inset')).toBe('120px');
   });
 });
+
+describe('Dialog body: the smallest height of an Object Page inside (#615)', () => {
+  const ROOM = '--rop-object-page-min-height';
+  it('is given by the body, not by the panel, which does not scroll', () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-label="Panel">
+          <DialogBody data-testid="body" />
+        </DialogContent>
+      </Dialog>,
+    );
+    expect(screen.getByTestId('body').style.getPropertyValue(ROOM)).toBe('10rem');
+    expect(screen.getByRole('dialog').style.getPropertyValue(ROOM)).toBe('');
+  });
+
+  it('a style of the application is kept, and wins', () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-label="Panel">
+          <DialogBody data-testid="body" style={{ maxWidth: 300, [ROOM as string]: '0px' }} />
+        </DialogContent>
+      </Dialog>,
+    );
+    const { style } = screen.getByTestId('body');
+    expect(style.maxWidth).toBe('300px');
+    expect(style.getPropertyValue(ROOM)).toBe('0px');
+  });
+});

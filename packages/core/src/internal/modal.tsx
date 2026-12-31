@@ -296,6 +296,12 @@ export function modalPanelClass(placement: string): string {
 // declares no such property.
 const KEYBOARD_COUNTED = /* @__PURE__ */ (() => ({ '--rop-keyboard-inset': '0px' }) as CSSProperties)();
 
+// The smallest height of the scroll area of an Object Page in the panel's body: a short screen with the keyboard open
+// leaves the body less than the page's own pinned header and save bar take. Below it the page is taller than the body,
+// which scrolls it. 10rem: the pinned header (at most 40%) and a whole Field with its margins. On the body, not on the
+// panel: a page placed straight in the panel, which clips and does not scroll, would lose its save bar.
+const OBJECT_PAGE_ROOM = /* @__PURE__ */ (() => ({ '--rop-object-page-min-height': '10rem' }) as CSSProperties)();
+
 /** Longest animation duration + delay in effect on the node, in ms (0 when it has none). */
 function animationTotalMs(node: HTMLElement): number {
   const ms = (list: string) =>
@@ -821,7 +827,7 @@ export const ModalDescription = /* @__PURE__ */ forwardRef<ElementRef<typeof Rad
  * can scroll it. A wide child (table) scrolls horizontally inside it; the panel never widens.
  */
 export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function ModalBody(
-  { className, tabIndex, ...rest },
+  { className, style, tabIndex, ...rest },
   ref,
 ) {
   const node = useRef<HTMLDivElement | null>(null);
@@ -850,6 +856,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       {...rest}
       ref={setRef}
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
+      style={{ ...OBJECT_PAGE_ROOM, ...style }}
       className={cn(
         // Clear of the edge: the body reaches the edges of the panel, which clips what it holds.
         'min-h-0 min-w-0 flex-1 overflow-auto supports-[overscroll-behavior:contain]:overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,

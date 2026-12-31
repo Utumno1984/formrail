@@ -103,6 +103,7 @@ test.describe('Dialog / Sheet: the keyboard is counted once (#615)', () => {
     for (const viewport of [
       { width: 390, height: 844 },
       { width: 412, height: 830 },
+      { width: 412, height: 915 },
     ]) {
       for (const content of ['input', 'textarea', 'object-page'] as const) {
         test(`the keyboard is counted once: ${content} in a ${name} at ${viewport.width}x${viewport.height}`, async ({ page }) => {
@@ -299,6 +300,79 @@ test.describe('Dialog / Sheet: the focused field stays in the body the keyboard 
           await setKeyboard(page, px);
           expect((await look(page)).scrollTop, `keyboard closing, ${px}px left`).toBe(away);
         }
+      });
+    });
+  }
+});
+
+/**
+ * An Object Page in the panel scrolls inside a body that scrolls too. px of the focused control and of its Field hidden
+ * by any of them, by the page's pinned header or by the keyboard; and how much of the save bar the content covers.
+ */
+async function lookInPage(page: Page) {
+  await settleMotion(page);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  return page.evaluate(() => {
+    const scroller = document.querySelector('[data-object-page-scroller]') as HTMLElement;
+    const inner = scroller.getBoundingClientRect();
+    let body = scroller.parentElement as HTMLElement;
+    while (getComputedStyle(body).overflowY !== 'auto') body = body.parentElement!;
+    const outer = body.getBoundingClientRect();
+    const pinned = parseFloat(scroller.style.getPropertyValue('--rop-object-page-sticky-offset')) || 0;
+    const top = Math.max(outer.top, inner.top + pinned);
+    const bottom = Math.min(outer.bottom, inner.bottom, window.visualViewport!.height);
+    const hidden = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return Math.round(Math.max(0, top - box.top, box.bottom - bottom));
+    };
+    const control = document.activeElement as HTMLElement;
+    const bar = document.querySelector('[data-object-page-footer-slot]')!.getBoundingClientRect();
+    return {
+      control: hidden(control),
+      field: hidden(control.closest('[data-state]')!),
+      barCovered: Math.round(Math.max(0, inner.bottom - bar.top)),
+    };
+  });
+}
+
+test.describe('Object Page in a side Sheet on a short screen: the panel scrolls it when it has no room (#615)', () => {
+  for (const [width, height, whole] of [
+    [390, 500, 'field'],
+    [667, 375, 'control'],
+  ] as const) {
+    test.describe(`${width}x${height}`, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await open(page, 'sheet', 'object-page');
+        await focusLow(page);
+      });
+
+      const keyboard = keyboardOf(height);
+      // The last one grows by a suggestion bar once open.
+      for (const [name, heights] of [
+        ['opens at once', [keyboard]],
+        ['opens in steps of 20px', inSteps(keyboard, 20)],
+        ['grows by 44px once open', [keyboard, keyboard + 44]],
+      ] as const) {
+        test(`@engines the keyboard ${name}: the ${whole} is whole, the save bar under the content`, async ({ page }) => {
+          for (const px of heights) await setKeyboard(page, px);
+          const seen = await lookInPage(page);
+          expect(seen[name.startsWith('grows') ? 'control' : whole], `px of the ${whole} hidden`).toBe(0);
+          expect(seen.barCovered).toBe(0);
+        });
+      }
+
+      test('@engines the save bar is reached by scrolling the panel with the keyboard open', async ({ page }) => {
+        await setKeyboard(page, keyboard);
+        const apply = page.getByRole('button', { name: 'Apply' });
+        await apply.evaluate((button) => {
+          let body = button.parentElement as HTMLElement;
+          while (getComputedStyle(body).overflowY !== 'auto') body = body.parentElement!;
+          body.scrollTop = body.scrollHeight;
+        });
+        // Nothing covers it: a click reaches it.
+        await apply.click({ trial: true });
+        await expect(apply).toBeInViewport({ ratio: 1 });
       });
     });
   }

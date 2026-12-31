@@ -14,7 +14,7 @@ interface Box {
 }
 
 function place(node: HTMLElement, { top, height, clientTop = 0, clientHeight = height, scrollHeight = clientHeight }: Box) {
-  node.getBoundingClientRect = () => ({ top, bottom: top + height }) as DOMRect;
+  node.getBoundingClientRect = () => ({ top, bottom: top + height, height }) as DOMRect;
   for (const [key, value] of Object.entries({ clientTop, clientHeight, scrollHeight, offsetHeight: height })) {
     Object.defineProperty(node, key, { value, configurable: true });
   }
@@ -157,6 +157,52 @@ describe('keepFieldInView: the container that scrolls the field (#615)', () => {
       const inner: Box = { top: 80, height: 320, scrollHeight: 900 };
       const field: Box = { top: 150, height: 250 };
       expect(run(build([PANEL, ['overflow-y: auto', BODY], ['overflow-y: auto', inner]], field, out))).toEqual(['field', 'control']);
+    });
+  });
+
+  // The browser's own scroll is a stub here: what is left to do is what `keepFieldInView` does by itself.
+  describe('a container too low for the control with its margins, which the browser leaves where it is', () => {
+    const LOW: Box = { top: 100, height: 40, scrollHeight: 900 };
+    /** How far the containers have scrolled, outside in, with a control of these margins. */
+    const moved = (containers: [string, Box][], control: Box, [above, below] = [48, 8]) => {
+      const field = build([PANEL, ...containers], { top: control.top - 28, height: control.height + 48 }, control);
+      const input = field.querySelector('input')!;
+      input.style.scrollMarginTop = `${above}px`;
+      input.style.scrollMarginBottom = `${below}px`;
+      const nodes: HTMLElement[] = [];
+      for (let node = field.parentElement!; node.style.position !== 'fixed'; node = node.parentElement!) nodes.unshift(node);
+      for (const node of nodes) node.scrollTop = 200;
+      run(field);
+      return nodes.map((node) => node.scrollTop - 200);
+    };
+    const low: [string, Box] = ['overflow-y: auto', LOW];
+
+    it.each([
+      ['under the lower edge: up to that edge', { top: 148, height: 36 }, 44],
+      ['cut by the upper edge: down to it', { top: 90, height: 36 }, -10],
+      ['whole: it stays', { top: 102, height: 36 }, 0],
+      ['taller than it and filling it: it stays', { top: 95, height: 60 }, 0],
+      ['taller than it, under its top: up to the top', { top: 110, height: 60 }, 10],
+      ['taller than it, over its bottom: down to the bottom', { top: 60, height: 60 }, -20],
+    ] as const)('%s', (_name, control, by) => {
+      expect(moved([low], control)).toEqual([by]);
+    });
+
+    it.each([
+      ['fits with its margins: the browser has scrolled it', [2, 2], 0],
+      ['1px too tall with its top margin', [3, 2], 44],
+      ['1px too tall with its bottom margin', [2, 3], 44],
+    ] as const)('a control that %s', (_name, margins, by) => {
+      expect(moved([low], { top: 148, height: 36 }, [...margins])).toEqual([by]);
+    });
+
+    it('measured inside the border', () => {
+      expect(moved([['overflow-y: auto', { ...LOW, clientTop: 5, clientHeight: 38 }]], { top: 148, height: 36 })).toEqual([41]);
+    });
+
+    it('nested: only the container that is too low moves', () => {
+      const inner: Box = { top: 60, height: 160, scrollHeight: 900 };
+      expect(moved([low, ['overflow-y: auto', inner]], { top: 148, height: 36 })).toEqual([44, 0]);
     });
   });
 });

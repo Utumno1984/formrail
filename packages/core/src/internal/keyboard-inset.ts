@@ -46,6 +46,22 @@ function scrollersInPanel(field: Element): HTMLElement[] | undefined {
   return undefined;
 }
 
+/**
+ * Moves `node` by the least that shows the most of `control`, margins left out. For a container too low for the control
+ * with its scroll margins: the browser takes them for part of the control, finds that it fills the container, and does
+ * not scroll, although the control alone fits (an Object Page's margins hold its pinned header, which is not in the way
+ * in the panel's body around it).
+ */
+function showControlIn(node: HTMLElement, control: Element): void {
+  const { scrollMarginTop, scrollMarginBottom } = getComputedStyle(control);
+  const box = control.getBoundingClientRect();
+  const margins = (parseFloat(scrollMarginTop) || 0) + (parseFloat(scrollMarginBottom) || 0);
+  if (box.height + margins <= node.clientHeight) return;
+  const top = node.getBoundingClientRect().top + node.clientTop;
+  // The one in the middle: 0 when the control is whole, or fills the container.
+  node.scrollTop += [0, box.top - top, box.bottom - top - node.clientHeight].sort((a, b) => a - b)[1]!;
+}
+
 const sticksOut = (box: DOMRect, top: number, bottom: number): boolean => box.top < top || box.bottom > bottom;
 
 /**
@@ -73,5 +89,7 @@ export function keepFieldInView(field: Element, view: { offsetTop: number; heigh
   };
   if (sticksOut(field.getBoundingClientRect(), view.offsetTop, view.offsetTop + view.height) || (change < 0 && clipped())) {
     scrollFieldIntoView(field, room);
+    const control = controlOfTallField(field, room);
+    if (control) scrollers?.forEach((node) => showControlIn(node, control));
   }
 }
