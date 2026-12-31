@@ -28,6 +28,7 @@ interface DemoArgs {
   delayDuration: number;
   onOpenChange: (open: boolean) => void;
   // Only the Playground has these controls.
+  relationship?: 'description' | 'label';
   sideOffset?: number;
   disabled?: boolean;
   disabledTriggerFocusable?: boolean;
@@ -108,24 +109,26 @@ export const Example: Story = {
 
 /**
  * Controls: every prop (`content`, `side`, `align`, `sideOffset`, `delayDuration`, plus `disabled`
- * and `disabledTriggerFocusable` on the trigger); `onOpenChange` appears in Actions. The play
+ * and `disabledTriggerFocusable` on the trigger, and `relationship`); `onOpenChange` appears in Actions. The play
  * function follows what the controls say: it hovers the icon-only button (the tooltip opens after
- * the delay and describes the button) and checks that Escape closes it; with an empty `content`, or a
+ * the delay and, with `relationship="description"`, describes the button) and checks that Escape closes it; with an empty `content`, or a
  * disabled trigger, it checks that nothing opens (or, with `disabledTriggerFocusable`, that Tab does).
  */
 export const Playground: Story = {
   tags: ['playground'],
   decorators,
-  args: { sideOffset: 6, disabled: false, disabledTriggerFocusable: false },
+  args: { sideOffset: 6, disabled: false, disabledTriggerFocusable: false, relationship: 'description' },
   argTypes: {
+    relationship: { control: 'radio', options: ['description', 'label'] },
     sideOffset: { control: { type: 'number', min: 0, max: 24, step: 2 } },
     disabled: storyControl({ control: 'boolean', description: 'Makes the trigger button `disabled` (see `disabledTriggerFocusable`).' }),
     disabledTriggerFocusable: { control: 'boolean' },
   },
-  render: ({ content, side, align, sideOffset, delayDuration, disabled, disabledTriggerFocusable, onOpenChange }) => (
+  render: ({ content, relationship, side, align, sideOffset, delayDuration, disabled, disabledTriggerFocusable, onOpenChange }) => (
     <Page>
       <Tooltip
         content={content}
+        relationship={relationship}
         side={side}
         align={align}
         sideOffset={sideOffset}
@@ -158,7 +161,8 @@ export const Playground: Story = {
     await userEvent.hover(button);
     const tooltip = await within(document.body).findByRole('tooltip', undefined, { timeout: 3000 });
     await expect(tooltip).toHaveTextContent(args.content);
-    await expect(button).toHaveAttribute('aria-describedby', tooltip.id);
+    if (args.relationship === 'label') await expect(button).not.toHaveAttribute('aria-describedby');
+    else await expect(button).toHaveAttribute('aria-describedby', tooltip.id);
     await expect(args.onOpenChange).toHaveBeenLastCalledWith(true);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(within(document.body).queryByRole('tooltip')).toBeNull());
@@ -444,7 +448,8 @@ export const AutoFocus: Story = {
 /**
  * `TooltipProvider`: a toolbar of adjacent icon buttons sharing one provider, which sets the
  * `delayDuration` and `skipDelayDuration` of the tooltips below it. Moving the pointer from one
- * button to the next opens the second at once (`skipDelayDuration`) and closes the first.
+ * button to the next opens the second at once (`skipDelayDuration`) and closes the first. Each text only
+ * shows the button's own name, so the tooltips are `relationship="label"`: no description is added.
  */
 export const Toolbar: Story = {
   decorators,
@@ -455,7 +460,7 @@ export const Toolbar: Story = {
       <TooltipProvider delayDuration={600} skipDelayDuration={400}>
         <div style={{ display: 'flex', gap: 4 }}>
           {['Edit', 'Duplicate', 'Archive'].map((label) => (
-            <Tooltip key={label} content={label}>
+            <Tooltip key={label} content={label} relationship="label">
               <TrashButton label={label} />
             </Tooltip>
           ))}

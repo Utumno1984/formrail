@@ -37,7 +37,7 @@ export default defineConfig({
     // `useForm` calls React's hooks, which must be this workspace's React 18. TanStack Form too (#508), with its store.
     server: {
       deps: {
-        inline: [/@radix-ui/, /react-remove-scroll/, /react-style-singleton/, /use-callback-ref/, /use-sidecar/, /react-hook-form/, /@tanstack\//],
+        inline: [/@radix-ui/, /@floating-ui\/react-dom/, /react-remove-scroll/, /react-style-singleton/, /use-callback-ref/, /use-sidecar/, /react-hook-form/, /@tanstack\//],
       },
     },
     // Core sources import tokens.css as text (`?raw`); Vitest would blank it otherwise.

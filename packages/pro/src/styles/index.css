@@ -31,16 +31,16 @@
     border: 1px solid var(--color-rop-border);
   }
 
-  /* As tall as a summary with one entry (two lines: 44px of content, 78px with padding and border), so
-     the box does not jump when the first change appears (a long or stacked entry grows it, as any
-     content does). The box is `content-box` here (no preflight), hence the content height. A
-     `min-h-*` utility in `className` still wins. */
   .rop-pro-change-summary--empty {
-    @apply flex min-h-11 items-center;
+    @apply flex items-center;
   }
 
+  /* As tall as a summary with one entry (two lines: 44px of content, 78px with the padding and the border of the box), so
+     the box does not jump when the first change appears (a long or stacked entry grows it, as any
+     content does). Here and not on the box: this element has no padding, so its height is the same whatever
+     `box-sizing` the application gives to the page. */
   .rop-pro-change-summary__empty {
-    @apply flex min-w-0 items-center gap-2 text-rop-text-muted;
+    @apply flex min-h-11 min-w-0 items-center gap-2 text-rop-text-muted;
   }
 
   .rop-pro-change-summary__empty > svg {
