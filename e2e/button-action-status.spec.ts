@@ -20,7 +20,7 @@ test('one box in every state: an icon-only button in the header and the footer o
   await page.setViewportSize({ width: 375, height: 812 });
   await gotoStory(page, `${FIXTURES}page`);
   const boxes = () =>
-    page.locator('button').evaluateAll((all) =>
+    page.locator('#storybook-root button:visible').evaluateAll((all) =>
       all.map((el) => {
         const { x, y, width, height } = el.getBoundingClientRect();
         return [x, y, width, height];
