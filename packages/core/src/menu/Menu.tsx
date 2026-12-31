@@ -45,8 +45,8 @@ interface MenuContextValue {
   contentRef: { current: HTMLDivElement | null };
   openedBy: { current: OpenedBy };
   mounted: { current: boolean };
-  /** Set by Tab when there is nowhere to go: the focus leaves the page, it is not given back to the trigger. */
-  skipReturn: { current: boolean };
+  /** Set by the Tab that closes the menu: moves the focus on, in place of its return to the trigger. */
+  moveOn: { current: (() => void) | null };
   /** The page behind is inert: `modal`, and always behind a panel. */
   modal: boolean;
   /** The open menu is a panel (`presentation` of `MenuContent`). */
@@ -118,7 +118,7 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   const contentRef = useRef<HTMLDivElement | null>(null);
   const openedBy = useRef<OpenedBy>('first');
   const mounted = useRef(true);
-  const skipReturn = useRef(false);
+  const moveOn = useRef<(() => void) | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const openRef = useRef(open);
@@ -142,7 +142,7 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   );
 
   // Decided when the menu closes, the moment its return of the focus is scheduled: an item that opened another
-  // overlay (a Dialog) has handed the focus to it already. The frame that returns the focus can run after that
+  // overlay (a Dialog) has handed the focus to it already. The return of the focus can run after that
   // overlay has closed too (slow frames), when the focus is on `body` again: the menu must not take it back then.
   const handedOff = useRef(false);
   useEffect(() => {
@@ -159,21 +159,20 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
     // `open` state the focused element is the opener, as before.
     opener: () => (openedBy.current === 'pointer' ? triggerRef.current : null),
     skipWhen: () => {
-      // Tab with nothing tabbable beyond the trigger: the focus leaves the page, as it would have
-      // from the trigger itself, instead of bouncing back to it.
-      if (skipReturn.current) {
-        skipReturn.current = false;
+      // Closed by Tab: the focus goes on from the trigger, which never takes it.
+      if (moveOn.current) {
+        moveOn.current();
         return true;
       }
       // Another overlay (a Dialog opened by an item) held the focus when the menu closed: it returns the focus on its
       // own close, to its opener or its `returnFocusRef`, so the menu leaves the focus to it, whatever the order of
-      // the two frames. Or something took the focus since the menu closed: leave it there.
+      // the two returns. Or something took the focus since the menu closed: leave it there.
       return handedOff.current || focusLeft(contentRef.current);
     },
   });
 
   const value = useMemo(
-    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, skipReturn, modal, panel, setPanel }),
+    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, moveOn, modal, panel, setPanel }),
     [open, setOpen, modal, panel],
   );
   return (
@@ -364,8 +363,9 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
    * Called once the menu has closed and left the DOM. It does not control the focus: the menu
    * returns it itself: to the trigger when the menu was opened from it (pointer or keyboard), else
    * to the element that had it before opening (when Tab closed the menu, the focus moves on to the
-   * next element instead). So `event.preventDefault()` has no effect, and a focus moved from
-   * here can race with that return, which may run right after this call.
+   * next element instead). So `event.preventDefault()` has no effect. Closed by a key, the focus is
+   * already back when this is called, and a focus moved from here stays; closed in another way, it can
+   * race with that return, which comes with the next animation frame.
    */
   onCloseAutoFocus?: RadixMenuContentProps['onCloseAutoFocus'];
   /**
@@ -520,7 +520,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       children,
       ...rest
     } = props;
-    const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, skipReturn } = useMenuContext('MenuContent');
+    const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, moveOn } = useMenuContext('MenuContent');
     const composed = useMemo(
       () =>
         composeRefs(ref, contentRef, (node: HTMLDivElement | null) => {
@@ -570,11 +570,14 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           event.stopPropagation();
           const from = triggerRef.current;
           const target = from ? adjacentTabbable(from, event.shiftKey, contentRef.current) : null;
-          // Nowhere to go (a trigger that is the last or first tabbable of the page): do not let
-          // `useReturnFocus` bounce the focus back to the trigger; it ends on `body`.
-          if (!target) skipReturn.current = true;
+          // In the return of the focus, so in this task. Nowhere to go (a trigger that is the last or first tabbable of
+          // the page): the focus ends on `body`, as it would have from the trigger itself.
+          moveOn.current = () => target?.focus();
           setOpen(false);
-          requestAnimationFrame(() => target?.focus());
+          // Not for a later close, when the application kept the menu open.
+          setTimeout(() => {
+            moveOn.current = null;
+          });
         }}
         // A press outside a panel closes it on its click, on the backdrop, unless it was refused here. Radix would close on
         // the press, and the click would reach the page.
