@@ -1,4 +1,5 @@
 // @vitest-environment node
+// Not named `.ssr.test.tsx` while the hook is internal: those files are the public list of the Introduction (`SSR_MODULES`).
 import { renderToString } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { useOverlayPresentation, type OverlayPresentationPreference } from './presentation';
