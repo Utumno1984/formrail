@@ -140,7 +140,8 @@ for (const how of ['key', 'mouse'] as const)
       await waitForOutsidePressArmed(page, page.getByRole('menu'));
       const before = (await events(page).textContent())!;
       await page.mouse.move(700, 450);
-      await Promise.all([...(keyFirst ? [page.keyboard.press('ArrowDown')] : []), page.mouse.down()]);
+      // Home does nothing on the trigger: sent together, Firefox can deliver the press first.
+      await Promise.all([...(keyFirst ? [page.keyboard.press('Home')] : []), page.mouse.down()]);
       await page.mouse.up();
       await expect(page.getByRole('menu')).toHaveCount(0);
       await expect(actions(page)).toBeFocused();
