@@ -361,6 +361,58 @@ test.describe('months, years and Today', () => {
     }
   });
 
+  /** Opens the calendar and the years, and gives the centre of 2024. */
+  async function year2024(page: Page) {
+    await button(page).click();
+    await popover(page).getByRole('button', { name: 'Choose year, 2026' }).click();
+    const r = (await day(page, '2024').boundingBox())!;
+    return [r.x + r.width / 2, r.y + r.height / 2] as const;
+  }
+  const dayAt = (page: Page, [x, y]: readonly [number, number]) =>
+    page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-iso]')?.getAttribute('data-iso') ?? null, [x, y]);
+
+  test('a double click on a year picks no date and leaves the popover open, also over the selected day @engines', async ({ page }) => {
+    await gotoStory(page, STORY('manual'));
+    const point = await year2024(page);
+    await page.mouse.click(...point, { clickCount: 2 });
+    const under = (await dayAt(page, point))!;
+    expect(under).toMatch(/^2024-03-/);
+    await expect(page.getByTestId('value')).toHaveText('none');
+    await page.mouse.click(...point);
+    await expect(popover(page)).toHaveCount(0);
+    await expect(page.getByTestId('value')).toHaveText(under);
+    // Again, with that day selected: the second click is no pick of the same date either.
+    await button(page).click();
+    await popover(page).getByRole('button', { name: 'Choose year, 2024' }).click();
+    const r = (await day(page, '2024').boundingBox())!;
+    const again = [r.x + r.width / 2, r.y + r.height / 2] as const;
+    await page.mouse.click(...again, { clickCount: 2 });
+    await expect(popover(page).getByRole('button', { name: 'Choose year, 2024' })).toBeFocused();
+    await expect(popover(page)).toBeVisible();
+  });
+
+  test.describe('touch', () => {
+    test.use({ hasTouch: true });
+    test('a double tap on a year picks no date and leaves the popover open; a tap 600 ms later picks @engines', async ({ page }) => {
+      // The time of the events is the one of this clock, never the real one.
+      await page.clock.install({ time: new Date('2026-03-10T10:00:00') });
+      await gotoStory(page, STORY('manual'));
+      const point = await year2024(page);
+      await page.clock.pauseAt(new Date('2026-03-10T11:00:00'));
+      await page.touchscreen.tap(...point);
+      await expect(popover(page).getByRole('button', { name: 'Choose year, 2024' })).toHaveAttribute('aria-expanded', 'false');
+      const under = (await dayAt(page, point))!;
+      expect(under).toMatch(/^2024-03-/);
+      await page.clock.runFor(120);
+      await page.touchscreen.tap(...point);
+      await page.clock.runFor(480);
+      await expect(page.getByTestId('value')).toHaveText('none');
+      await expect(popover(page)).toBeVisible();
+      await page.touchscreen.tap(...point);
+      await expect(page.getByTestId('value')).toHaveText(under);
+    });
+  });
+
   for (const [width, height] of [
     [375, 667],
     [667, 375],

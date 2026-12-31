@@ -424,6 +424,100 @@ test.describe('months, years and Today', () => {
     expect(await border()).not.toBe(closed);
   });
 
+  /** Opens the panel and gives the centre of the choice `to`. */
+  async function openAt(page: Page, button: RegExp, to: string | RegExp) {
+    await title(page, button).click();
+    const r = (await page.getByRole('gridcell', { name: to }).boundingBox())!;
+    return [r.x + r.width / 2, r.y + r.height / 2] as const;
+  }
+  /** The day at a point: the tests below are about one that is really there. */
+  const dayAt = (page: Page, [x, y]: readonly [number, number]) =>
+    page.evaluate(([px, py]) => document.elementFromPoint(px!, py!)?.closest('[data-iso]')?.getAttribute('data-iso') ?? null, [x, y]);
+  const CHOICES = [
+    ['month', /^Choose month/, /^June/],
+    ['year', /^Choose year/, '2030'],
+  ] as const;
+
+  for (const [what, button, to] of CHOICES) {
+    test(`a double click on a ${what} chooses it and selects no day; a click after it does @engines`, async ({ page }) => {
+      await gotoStory(page, STORY('manual'));
+      const point = await openAt(page, button, to);
+      await page.mouse.click(...point, { clickCount: 2 });
+      const under = await dayAt(page, point);
+      expect(under).not.toBeNull();
+      await expect(title(page, button)).toBeFocused();
+      await expect(page.getByTestId('value')).toHaveText('none');
+      await page.mouse.click(...point);
+      await expect(page.getByTestId('value')).toHaveText(under!);
+    });
+  }
+
+  test.describe('touch', () => {
+    test.use({ hasTouch: true });
+    for (const [what, button, to] of CHOICES) {
+      test(`a double tap on a ${what} chooses it and selects no day; a tap 600 ms later does @engines`, async ({ page }) => {
+        // The time of the events is the one of this clock, never the real one.
+        await page.clock.install({ time: new Date('2026-03-10T10:00:00') });
+        await gotoStory(page, STORY('manual'));
+        const point = await openAt(page, button, to);
+        await page.clock.pauseAt(new Date('2026-03-10T11:00:00'));
+        await page.touchscreen.tap(...point);
+        await expect(title(page, button)).toHaveAttribute('aria-expanded', 'false');
+        const under = await dayAt(page, point);
+        expect(under).not.toBeNull();
+        await page.clock.runFor(120);
+        await page.touchscreen.tap(...point);
+        await page.clock.runFor(480);
+        await expect(page.getByTestId('value')).toHaveText('none');
+        await page.touchscreen.tap(...point);
+        await expect(page.getByTestId('value')).toHaveText(under!);
+      });
+    }
+  });
+
+  for (const key of ['Enter', 'Space']) {
+    test(`${key} held down on a year chooses it once, and does not open the years again @engines`, async ({ page }) => {
+      await gotoStory(page, STORY('manual'));
+      const year = title(page, /^Choose year/);
+      await year.focus();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ArrowRight');
+      for (let i = 0; i < 4; i++) await page.keyboard.down(key);
+      await page.keyboard.up(key);
+      await expect(year).toHaveText('2027');
+      await expect(year).toHaveAttribute('aria-expanded', 'false');
+      await expect(year).toBeFocused();
+      await page.keyboard.press(key);
+      await expect(year).toHaveAttribute('aria-expanded', 'true');
+    });
+  }
+
+  for (const locale of ['fa-IR', 'en-u-ca-islamic']) {
+    test(`${locale}: the months of another year say it, on one line and in the same room`, async ({ page }) => {
+      for (const width of [320, 412]) {
+        await page.setViewportSize({ width, height: 800 });
+        await gotoStory(page, STORY('manual'), `locale:${locale};defaultMonth:2026-01`);
+        const before = await box(page);
+        await page.locator('button[id$="-months"]').click();
+        expect(await box(page)).toEqual(before);
+        const faces = await page.getByRole('gridcell').evaluateAll((cells) =>
+          cells.map((cell) => {
+            const face = cell.firstElementChild!;
+            const range = document.createRange();
+            range.selectNodeContents(face);
+            return { text: face.textContent!, lines: new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size, spare: face.clientWidth - range.getBoundingClientRect().width, w: face.clientWidth, h: face.clientHeight };
+          }),
+        );
+        expect(faces.filter((f) => /\d{4}|[۰-۹]{4}/.test(f.text)).length).toBeGreaterThan(5);
+        expect(new Set(faces.map((f) => `${f.w}x${f.h}`)).size).toBe(1);
+        for (const f of faces) {
+          expect(f.lines, f.text).toBe(1);
+          expect(f.spare, f.text).toBeGreaterThanOrEqual(0);
+        }
+      }
+    });
+  }
+
   test('no axe violations with the months and the years open', async ({ page }) => {
     await gotoStory(page, STORY('months-and-years'));
     await expectNoA11yViolations(page);

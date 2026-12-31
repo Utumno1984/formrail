@@ -1479,6 +1479,20 @@ describe('DatePicker: months, years and Today', () => {
     expect(popover()).toBeInTheDocument();
   });
 
+  it('a double click on a year whose second click falls on the selected day: no pick, the popover stays open', async () => {
+    const onValueChange = vi.fn();
+    render(<DatePicker {...BASE} aria-label="Due date" value="2027-03-10" onValueChange={onValueChange} />);
+    await open();
+    act(() => button('Choose year, 2027').click());
+    const click = (detail: number, name: string) => fireEvent.click(screen.getByRole('gridcell', { name }), { detail });
+    click(1, '2027');
+    click(2, 'Wednesday, March 10, 2027');
+    expect(popover()).toBeInTheDocument();
+    click(1, 'Wednesday, March 10, 2027');
+    expect(popover()).toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
   it("the calendar's labels reach it, and its defaults fill in the rest", async () => {
     render(<DatePicker {...BASE} aria-label="Due date" labels={{ today: 'Now', chooseYear: (year) => `Year ${year}` }} />);
     await open();
