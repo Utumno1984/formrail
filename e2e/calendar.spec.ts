@@ -512,7 +512,8 @@ test.describe('months, years and Today', () => {
     });
   }
 
-  for (const locale of ['fa-IR', 'ps-AF', 'ckb-IR', 'en-u-ca-islamic']) {
+  // Not ps-AF: Chromium has no data for it and writes English months.
+  for (const locale of ['fa-IR', 'ckb-IR', 'en-u-ca-islamic']) {
     test(`${locale}: the months of another year say it, on one line and in the same room`, async ({ page }) => {
       for (const width of [320, 412]) {
         await page.setViewportSize({ width, height: 800 });
