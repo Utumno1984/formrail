@@ -11,12 +11,15 @@ const PHONES = [
   { width: 412, height: 830 },
 ];
 const PHONE = PHONES[2]!;
+const LONG_TITLE = 'Delivery address of the warehouse that receives the replacement parts';
 
 const fieldOf = (page: Page) => page.locator('[data-form]');
 const panelOf = (page: Page) => page.locator('[role="dialog"][data-presentation="sheet"]');
 const searchOf = (page: Page) => page.getByRole('searchbox', { name: 'Search' });
 /** The part of the panel that scrolls. */
 const listOf = (page: Page) => panelOf(page).getByRole('listbox').locator('..');
+const largeText = (page: Page) => page.addStyleTag({ content: 'html { font-size: 200%; }' });
+const frames = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 
 const goto = (page: Page, args?: string) => gotoStory(page, 'internal-pickersheetfixture--manual', args);
@@ -64,6 +67,28 @@ async function stubKeyboard(page: Page) {
   });
   return (px: number, top = 0) =>
     page.evaluate(([a, b]) => (window as unknown as { __setKeyboard: (px: number, top: number) => void }).__setKeyboard(a!, b!), [px, top]);
+}
+
+/** What can be seen and pressed now: the search and Done whole (1px of tolerance), and how many whole rows between them. */
+async function inView(page: Page, visibleBottom: number) {
+  return panelOf(page).evaluate((panel, visible) => {
+    const { top, bottom } = panel.getBoundingClientRect();
+    const end = Math.min(bottom, visible);
+    const whole = (el: Element, from = top, to = end) => {
+      const box = el.getBoundingClientRect();
+      const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+      return box.top >= from - 1 && box.bottom <= to + 1 && el.contains(hit);
+    };
+    const search = panel.querySelector('input[type="search"]')!;
+    const done = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Done')!;
+    const [from, to] = [search.getBoundingClientRect().bottom, Math.min(end, done.getBoundingClientRect().top)];
+    return {
+      search: whole(search),
+      done: whole(done),
+      rows: [...panel.querySelectorAll('[role="option"]')].filter((row) => whole(row, from, to)).length,
+      title: panel.querySelector('h2')!.getBoundingClientRect().top >= top,
+    };
+  }, visibleBottom);
 }
 
 test.describe('popover or sheet', () => {
@@ -149,6 +174,20 @@ test.describe('focus', () => {
     expect(focused).toEqual([true, true, 'Search']);
   });
 
+  test('opened from the label of the field, the focus goes to the field at the close @engines', async ({ page }) => {
+    await goto(page);
+    for (let opening = 0; opening < 2; opening += 1) {
+      await page.locator('label', { hasText: 'City' }).click();
+      await expect(searchOf(page)).toBeFocused();
+      await settleMotion(page);
+      await page.keyboard.press('Escape');
+      await expect(panelOf(page)).toHaveCount(0);
+      await expect(fieldOf(page)).toBeFocused();
+      // The next opening starts from a page where nothing has the focus.
+      await fieldOf(page).evaluate((field: HTMLElement) => field.blur());
+    }
+  });
+
   test('opened from code, the search has the focus too', async ({ page }) => {
     await goto(page);
     await page.getByRole('button', { name: 'Open from code' }).click();
@@ -210,9 +249,10 @@ test.describe('focus', () => {
         await expect(panel).toHaveCount(0);
         await expect(outer).toBeVisible();
         await expect(fieldOf(page)).toBeFocused();
-        await page.mouse.move(200, 400);
+        // Near the top, where nothing of the outer one can take the wheel: only the lock keeps the page still.
+        await page.mouse.move(200, 20);
         await page.mouse.wheel(0, 400);
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await frames(page);
         expect(await scrollY(page)).toBe(0);
         await page.keyboard.press('Escape');
         await expect(outer).toHaveCount(0);
@@ -251,6 +291,107 @@ test.describe('on-screen keyboard', () => {
       });
     }
   }
+});
+
+// A long title, large text, a phone on its side with its keyboard up: the title gives its room, then the panel scrolls.
+test.describe('when the parts do not fit', () => {
+  for (const [width, height, percent, keyboard, title] of [
+    [320, 568, 200, 0, LONG_TITLE],
+    [375, 667, 200, 0, LONG_TITLE],
+    [667, 375, 200, 0, LONG_TITLE],
+    [320, 568, 200, 256, 'City'],
+    [375, 667, 200, 300, LONG_TITLE],
+    [667, 375, 100, 169, 'City'],
+    [667, 375, 100, 206, 'City'],
+    [667, 375, 100, 206, LONG_TITLE],
+  ] as const) {
+    test(`${width}x${height}, text at ${percent}%, keyboard of ${keyboard}px, ${title.length > 4 ? 'long' : 'short'} title: search, a row and Done in view, the title a scroll away @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, `footer:!true;title:${title}`);
+      if (percent === 200) await largeText(page);
+      const panel = await openPicker(page);
+      const page0 = await scrollY(page);
+      await setKeyboard(keyboard);
+      const bottom = height - keyboard;
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+      await expect(searchOf(page)).toBeFocused();
+      const now = () => inView(page, bottom);
+      await expect.poll(now).toMatchObject({ search: true, done: true, title: false });
+      expect((await now()).rows).toBeGreaterThanOrEqual(1);
+      // From the list, which has nothing above: the panel takes the scroll, the page does not.
+      const list = await rect(listOf(page));
+      await page.mouse.move(width / 2, list.top + 20);
+      await page.mouse.wheel(0, -2000);
+      await expect.poll(async () => (await now()).title).toBe(true);
+      expect(await scrollY(page)).toBe(page0);
+      await panel.getByRole('heading').hover();
+      await page.mouse.wheel(0, 2000);
+      await expect.poll(now).toMatchObject({ search: true, done: true });
+      expect(await scrollY(page)).toBe(page0);
+      expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    });
+  }
+
+  test('text at 200% on a phone on its side with the keyboard up: the search stays, a row and Done are a scroll away @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    const panel = await openPicker(page);
+    await setKeyboard(206);
+    const now = () => inView(page, 375 - 206);
+    await expect.poll(now).toMatchObject({ search: true, done: true });
+    let rows = 0;
+    // A few pixels at a time, as a finger does.
+    for (let step = 0; step < 12 && rows === 0; step += 1) {
+      await panel.evaluate((el) => el.scrollBy({ top: -10, behavior: 'instant' }));
+      const seen = await now();
+      expect(seen.search).toBe(true);
+      rows = seen.rows;
+    }
+    expect(rows).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a drag that starts on the list goes on to the panel, never to the page @touch', async ({ page }) => {
+    await page.setViewportSize(PHONES[0]!);
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    await openPicker(page);
+    const page0 = await scrollY(page);
+    const cdp = await page.context().newCDPSession(page);
+    const drag = async (from: number, by: number) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 160, y: from }] });
+      for (let step = 1; step <= 6; step += 1) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 160, y: from + (by * step) / 6 }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await frames(page);
+    };
+    for (let i = 0; i < 6 && !(await inView(page, 568)).title; i += 1) {
+      const { top } = await rect(listOf(page));
+      await drag(Math.min(top + 20, 300), 240);
+    }
+    expect((await inView(page, 568)).title).toBe(true);
+    // Past the start, and past the end.
+    await drag(300, 240);
+    for (let i = 0; i < 6; i += 1) await drag(400, -300);
+    await expect.poll(() => inView(page, 568)).toMatchObject({ search: true, done: true });
+    expect(await scrollY(page)).toBe(page0);
+  });
+
+  test('with room for everything the panel has nothing to scroll, and a short list is not stretched', async ({ page }) => {
+    for (const args of ['footer:!true', 'footer:!true;search:!false', 'search:!false;rows:1', 'search:!false;rows:0']) {
+      await page.setViewportSize(PHONE);
+      await goto(page, args);
+      const panel = await openPicker(page);
+      expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+      if (args.includes('rows')) {
+        const content = panel.locator('[role="option"], p');
+        expectNear((await rect(panel)).bottom - (await rect(content.first())).bottom, 8);
+      }
+    }
+  });
 });
 
 test.describe('size', () => {
@@ -300,9 +441,14 @@ test.describe('size', () => {
 
   test('text at 200% and a long title at 320px: the title wraps beside the close button, nothing scrolls sideways', async ({ page }) => {
     await page.setViewportSize(PHONES[0]!);
-    await goto(page, 'longTitle:!true');
-    await page.addStyleTag({ content: 'html { font-size: 200%; }' });
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
     const panel = await openPicker(page);
+    const seen = await inView(page, 568);
+    expect(seen).toMatchObject({ search: true, done: true });
+    expect(seen.rows).toBeGreaterThanOrEqual(1);
+    // The rest is about the start of the title.
+    await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
     const close = panel.getByRole('button', { name: /^Close:/ });
     const [title, button, search] = [await rect(panel.getByRole('heading')), await rect(close), await rect(searchOf(page))];
     expect(title.height).toBeGreaterThan(100);
@@ -351,7 +497,7 @@ test.describe('the page behind does not scroll', () => {
           await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: y === 4 ? y + step * 40 : y - step * 40 }] });
         }
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await frames(page);
         expect(await scrollY(page)).toBe(120);
       }
       await expect(panel).toBeVisible();

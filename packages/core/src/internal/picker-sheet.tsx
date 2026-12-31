@@ -21,10 +21,11 @@ const PANEL_CONTENT = 'max-h-[calc(var(--rop-vv-h)*0.85)]';
 const HEADER_WITH_SEARCH = 'border-b-0 pb-0';
 // In a panel that scrolls the title goes up and the search stays, less some of the room above it.
 const SEARCH_ROW = 'sticky -top-2 z-rop-sticky flex shrink-0 flex-col border-b border-rop-border bg-rop-surface px-6 py-3';
-// The least height of the list: two rows of 44px, one where the visible height is that of a phone on its side. It is a
-// `height` on a flex item with no overflow of its own: the item gets no shorter than that, nor than its content when
-// there is less of it (a `min-height` would stretch a short list), and `content` keeps it from being the starting size.
-const LIST_ROOM = 'flex h-[clamp(52px,calc(var(--rop-vv-h)*0.5-130px),96px)] flex-[1_1_content] flex-col';
+// The least height of the list: one row of 44px below its padding where the visible height is small (a phone on its side,
+// the keyboard), one and a half elsewhere, so the cut row says that there is more. It is the `height` of a flex item that
+// is not a scroller: the item gets no shorter than that, nor than its content when there is less of it (a `min-height`
+// would stretch a short list), and `content` keeps it from being the starting size.
+const LIST_ROOM = 'flex h-[clamp(44px+0.5rem,var(--rop-vv-h)*0.5-132px,66px+0.5rem)] flex-[1_1_content] flex-col';
 // 12px, and the 12px of a row: the texts of the rows start where the title does. A drag that starts on a list with
 // nothing more to scroll goes on to the panel, which keeps it from the page.
 const LIST = 'flex-auto px-3 py-2 supports-[overscroll-behavior:contain]:overscroll-auto';

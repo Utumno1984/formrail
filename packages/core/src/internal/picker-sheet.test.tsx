@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { StrictMode, useRef, useState, type ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, StrictMode, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
@@ -7,20 +7,23 @@ import { openInGesture, PickerSheet, type PickerSheetProps } from './picker-shee
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 interface HostProps extends Partial<Omit<PickerSheetProps, 'open' | 'onOpenChange' | 'search'>> {
   search?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onFieldFocus?: (event: FocusEvent) => void;
 }
 
-function Host({ search = true, onOpenChange, children, ...rest }: HostProps) {
+function Host({ search = true, onOpenChange, onFieldFocus, children, ...rest }: HostProps) {
   const [open, setOpen] = useState(false);
+  const fieldRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   return (
-    <Field label="City" name="city" error="Required">
-      <Input data-testid="field" inputMode="none" onClick={() => openInGesture(() => setOpen(true), searchRef)} />
+    <Field label="City" name="city" error="Required" onFocus={onFieldFocus} onBlur={onFieldFocus}>
+      <Input ref={fieldRef} data-testid="field" inputMode="none" onClick={() => openInGesture(() => setOpen(true), searchRef)} />
       <button type="button" onClick={() => setOpen(true)}>
         Open from code
       </button>
@@ -32,6 +35,7 @@ function Host({ search = true, onOpenChange, children, ...rest }: HostProps) {
         }}
         title="City"
         initialFocusRef={searchRef}
+        returnFocusRef={fieldRef}
         search={search ? <Input ref={searchRef} type="search" aria-label="Search" /> : undefined}
         {...rest}
       >
@@ -167,6 +171,77 @@ describe('PickerSheet', () => {
     act(() => screen.getByText('Rome').focus());
     fireEvent.click(screen.getByText('Rome'));
     expect(focus).not.toHaveBeenCalled();
+  });
+
+  it('opened by something that never had the focus, the focus goes to the field at the close', async () => {
+    render(<Host />);
+    // The click of a label in WebKit: the field is clicked before it is focused.
+    open();
+    expect(searchBox()).toHaveFocus();
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    await waitFor(() => expect(screen.getByTestId('field')).toHaveFocus());
+  });
+
+  it('openInGesture opens also when there is nothing to focus', () => {
+    const show = vi.fn();
+    expect(() => openInGesture(show, createRef<HTMLElement>())).not.toThrow();
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([undefined, null, false, ''])('search and footer given as %o are no part of the panel', (nothing) => {
+    const { unmount } = render(<PickerSheet open onOpenChange={() => undefined} title="City" />);
+    const [plain, parts] = [panel().className, panel().querySelectorAll('*').length];
+    unmount();
+    render(<PickerSheet open onOpenChange={() => undefined} title="City" search={nothing} footer={nothing} />);
+    expect(panel().className).toBe(plain);
+    expect(panel().querySelectorAll('*')).toHaveLength(parts);
+    cleanup();
+    render(<PickerSheet open onOpenChange={() => undefined} title="City" search={0} footer={0} />);
+    expect(panel().querySelectorAll('*')).toHaveLength(parts + 2);
+  });
+
+  it('a focus that moves in the panel is not one of the Field, and the focus is still kept in the panel', () => {
+    const seen: string[] = [];
+    render(<Host onFieldFocus={(event) => seen.push(`${event.type} ${(event.target as HTMLElement).dataset.testid ?? 'panel'}`)} />);
+    const field = screen.getByTestId('field');
+    act(() => field.focus());
+    open();
+    act(() => screen.getByText('Rome').focus());
+    act(() => searchBox().focus());
+    expect(seen).toEqual(['focus field', 'blur field']);
+    // The focus trap listens on the document: it still sees a focus that leaves.
+    act(() => field.focus());
+    expect(searchBox()).toHaveFocus();
+  });
+
+  it('a panel that has to scroll shows its end, at the opening and each time its height changes', () => {
+    const observed = new Map<Element, () => void>();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly run: () => void) {}
+        observe(el: Element) {
+          observed.set(el, this.run);
+        }
+        unobserve() {}
+        disconnect = disconnect;
+      },
+    );
+    render(<Host />);
+    open();
+    const dialog = panel();
+    Object.defineProperty(dialog, 'scrollHeight', { value: 700 });
+    act(() => observed.get(dialog)!());
+    expect(dialog.scrollTop).toBe(700);
+    dialog.scrollTop = 0;
+    act(() => observed.get(dialog)!());
+    expect(dialog.scrollTop).toBe(700);
+    disconnect.mockClear();
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // The one of the panel and the one of the list.
+    expect(disconnect).toHaveBeenCalledTimes(2);
   });
 
   it('the search does not take the id, the name and the state of the Field the sheet is rendered in', () => {

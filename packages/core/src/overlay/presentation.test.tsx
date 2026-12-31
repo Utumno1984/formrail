@@ -13,19 +13,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A screen whose width can change; `listeners` are the ones on its media queries. */
+/** A screen whose width can change; `listeners` are the ones on its media queries, each with its event and function. */
 function stubScreen(start: number) {
   let width = start;
-  // One entry per call, with the media query it is on: each `matchMedia` gives a new one, as in a browser.
-  const listeners = new Map<object, () => void>();
+  // Each `matchMedia` gives a new query, as in a browser; a listener goes away only for the event and function it was added with.
+  const listeners = new Set<{ media: object; type: string; listener: () => void }>();
   vi.stubGlobal('matchMedia', (query: string) => {
     const min = Number(/^\(min-width: (\d+)px\)$/.exec(query)![1]);
     const media = {
       get matches() {
         return width >= min;
       },
-      addEventListener: (_: string, listener: () => void) => void listeners.set(media, listener),
-      removeEventListener: () => void listeners.delete(media),
+      addEventListener: (type: string, listener: () => void) => void listeners.add({ media, type, listener }),
+      removeEventListener: (type: string, listener: () => void) =>
+        listeners.forEach((entry) => {
+          if (entry.media === media && entry.type === type && entry.listener === listener) listeners.delete(entry);
+        }),
     };
     return media;
   });
@@ -38,7 +41,9 @@ function stubScreen(start: number) {
     resize: (next: number) =>
       act(() => {
         width = next;
-        listeners.forEach((listener) => listener());
+        listeners.forEach((entry) => {
+          if (entry.type === 'change') entry.listener();
+        });
       }),
   };
 }
@@ -95,6 +100,13 @@ describe('useOverlayPresentation', () => {
     screen.set(830);
     rerender({ preference: 'auto', open: true });
     expect(result.current).toBe('popover');
+  });
+
+  it('mounted already open on a narrow screen it is the sheet, from the first render', () => {
+    stubScreen(375);
+    const seen: string[] = [];
+    renderHook(() => seen.push(useOverlayPresentation('auto', true)));
+    expect(new Set(seen)).toEqual(new Set(['sheet']));
   });
 
   it('a hundred controls share one listener, removed with the last of them', () => {
