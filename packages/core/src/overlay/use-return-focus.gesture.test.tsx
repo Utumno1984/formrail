@@ -40,6 +40,10 @@ function open() {
 }
 const key = (name: string) => new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true });
 const click = (pointerType?: string) => new PointerEvent('click', { bubbles: true, cancelable: true, pointerType });
+const pointer = (type: 'pointerdown' | 'pointercancel', pointerType: string) =>
+  new PointerEvent(type, { bubbles: true, pointerType });
+/** A press inside the open overlay, as before the click of every pointer. */
+const press = (pointerType: string) => void act(() => void inside().dispatchEvent(pointer('pointerdown', pointerType)));
 /** Closes the overlay from a listener of the event, in the task that dispatches it. */
 const closeBy = (event: Event, handle: (event: Event) => void = () => undefined) =>
   act(async () => {
@@ -98,15 +102,87 @@ describe('useReturnFocus, closed in a gesture', () => {
   it('the click of a mouse: in the task of the click', async () => {
     render(<Host />);
     open();
+    press('mouse');
     await closeBy(click('mouse'));
     expect(opener()).toHaveFocus();
   });
 
-  it.each(['touch', 'pen', ''])('a click with pointerType "%s": in the next frame', async (type) => {
+  it.each(['touch', 'pen', ''])('a click with pointerType "%s", also after a press of the mouse: in the next frame', async (type) => {
     render(<Host />);
     open();
+    press('mouse');
     await closeBy(click(type));
     expectInFrame();
+  });
+
+  // WebKit: `pointerdown` says what pressed, the `click` of a tap or of a pen says "mouse".
+  it.each(['touch', 'pen'])('a press with pointerType "%s" and a click that says "mouse": in the next frame', async (type) => {
+    render(<Host />);
+    open();
+    press(type);
+    await closeBy(click('mouse'));
+    expectInFrame();
+  });
+
+  it('the mouse after a tap: in the task of the click', async () => {
+    render(<Host />);
+    open();
+    press('touch');
+    act(() => void inside().dispatchEvent(click('mouse')));
+    press('mouse');
+    await closeBy(click('mouse'));
+    expect(opener()).toHaveFocus();
+  });
+
+  it('a tap after the mouse: in the next frame', async () => {
+    render(<Host />);
+    open();
+    press('mouse');
+    act(() => void inside().dispatchEvent(click('mouse')));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+    press('touch');
+    await closeBy(click('mouse'));
+    expectInFrame();
+  });
+
+  it('a touch the browser took for a scroll: a later click with no press waits, one with its own press does not', async () => {
+    render(<Host />);
+    open();
+    press('touch');
+    act(() => void inside().dispatchEvent(pointer('pointercancel', 'touch')));
+    await closeBy(click('mouse'));
+    expectInFrame();
+    open();
+    press('touch');
+    act(() => void inside().dispatchEvent(pointer('pointercancel', 'touch')));
+    press('mouse');
+    await closeBy(click('mouse'));
+    expect(opener()).toHaveFocus();
+  });
+
+  it('a click that says "mouse" with no press since the opening: in the next frame, also after a press at the one before', async () => {
+    render(<Host />);
+    open();
+    await closeBy(click('mouse'));
+    expectInFrame();
+    open();
+    press('mouse');
+    await closeBy(click('mouse'));
+    expect(opener()).toHaveFocus();
+    open();
+    await closeBy(click('mouse'));
+    expectInFrame();
+  });
+
+  it('a key whose default was prevented, then the click it makes: in the task of the key, also after a tap', async () => {
+    render(<Host />);
+    open();
+    press('touch');
+    await closeBy(key('Enter'), (event) => {
+      event.preventDefault();
+      (event.target as HTMLElement).click();
+    });
+    expect(opener()).toHaveFocus();
   });
 
   it('a press, also right after a key: in the next frame, after its mousedown', async () => {
@@ -165,6 +241,7 @@ describe('useReturnFocus, closed in a gesture', () => {
       document.addEventListener(type, close, true);
       try {
         open();
+        press('mouse');
         await act(async () => void inside().dispatchEvent(event()));
         expect(opener()).toHaveFocus();
         expect(frames).toHaveLength(0);

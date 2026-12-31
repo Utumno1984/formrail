@@ -204,13 +204,39 @@ for (const how of ['key', 'mouse'] as const)
     }
   });
 
-test('a tap on a day gives the focus back in the frame, not inside the gesture @touch', async ({ page }) => {
-  await openFixture(page);
-  await openWithKey(page, dateField(page), day(page), 'Alt+ArrowDown');
-  await hold(page);
-  await day(page).tap();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(dateField(page)).not.toBeFocused();
-  await release(page);
-  await expect(dateField(page)).toBeFocused();
+// A finger. WebKit gives the `pointerdown` of a tap the type of a touch and its `click` the type of a mouse, so these run
+// in the three engines; `hasTouch` is set here, not by a project.
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap on a day gives the focus back in the frame, not inside the gesture @engines', async ({ page }) => {
+    await openFixture(page);
+    for (let i = 0; i < 2; i += 1) {
+      await openWithKey(page, dateField(page), day(page), 'Alt+ArrowDown');
+      await hold(page);
+      await day(page).tap();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(dateField(page)).not.toBeFocused();
+      await release(page);
+      await expect(dateField(page)).toBeFocused();
+    }
+  });
+
+  for (const [name, opener, focused, key, layer] of [
+    ['Menu', actions, (page: Page) => item(page, 'Copy'), 'Enter', 'menu'],
+    ['DatePicker', dateField, day, 'Alt+ArrowDown', 'dialog'],
+  ] as const)
+    test(`a tap outside a ${name} gives the focus back in the frame, not inside the gesture @engines`, async ({ page }) => {
+      await openFixture(page);
+      for (let i = 0; i < 2; i += 1) {
+        await openWithKey(page, opener(page), focused(page), key);
+        await waitForOutsidePressArmed(page, page.getByRole(layer));
+        await hold(page);
+        await page.touchscreen.tap(700, 450);
+        await expect(page.getByRole(layer)).toHaveCount(0);
+        await expect(opener(page)).not.toBeFocused();
+        await release(page);
+        await expect(opener(page)).toBeFocused();
+      }
+    });
 });

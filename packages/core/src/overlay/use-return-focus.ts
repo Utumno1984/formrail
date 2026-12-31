@@ -80,7 +80,9 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   Escape, or a key whose default was prevented (the default of an Enter would press the button the focus returns to).
  * - Any other close returns it in the next animation frame, also after the content has unmounted. A press outside
  *   closes on `pointerdown`: its `mousedown`, still to come, would take the focus away again. A tap waits for the frame
- *   too: a focus given inside the gesture can open the virtual keyboard.
+ *   too: a focus given inside the gesture can open the virtual keyboard. A click is a mouse's only when the click and
+ *   the last press since the opening both say so (WebKit gives the click of a tap the type of a mouse); a click with no
+ *   such press waits for the frame.
  * - Closing and reopening before the return cancels it.
  *
  * Declared limits:
@@ -220,14 +222,17 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
   const gestureRef = useRef<KeyboardEvent | MouseEvent | null>(null);
   useLayoutEffect(() => {
     if (!open) return undefined;
+    // What made the last press since the opening. WebKit gives the click of a tap the type of a mouse.
+    let pressedWith = '';
     const onGesture = (event: KeyboardEvent | MouseEvent) => {
-      if (event.type === 'click' && (event as PointerEvent).pointerType !== 'mouse') return;
+      if (event.type === 'click' && (pressedWith !== 'mouse' || (event as PointerEvent).pointerType !== 'mouse')) return;
       gestureRef.current = event;
       setTimeout(() => {
         gestureRef.current = null;
       });
     };
-    const onPointerDown = () => {
+    const onPointerDown = (event: PointerEvent) => {
+      pressedWith = event.pointerType;
       gestureRef.current = null;
     };
     window.addEventListener('keydown', onGesture, true);
