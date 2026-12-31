@@ -118,8 +118,8 @@ export function CalendarPanel(props: CalendarPanelProps) {
                   aria-hidden={item.name ? true : undefined}
                   className={cn(
                     classes.face,
-                    'h-11 max-h-full w-18 max-w-full whitespace-nowrap',
-                    item.small && 'text-rop-caption @max-[17rem]:text-[0.5625rem]',
+                    'h-11 max-h-full max-w-full whitespace-nowrap',
+                    item.small ? 'w-22 text-rop-caption @max-[17rem]:text-[0.5625rem]' : 'w-18',
                     isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.underPointer,
                   )}
                 >

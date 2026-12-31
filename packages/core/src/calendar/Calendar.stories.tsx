@@ -38,8 +38,8 @@ const meta: Meta<DemoArgs> = {
   parameters: { layout: 'padded', docs: { description: { component: "Calendar: an inline month grid to pick one date, with keyboard navigation (arrows, Home/End, PageUp/PageDown), months and years chosen from the title, a \"Today\" button, `min` / `max` limits and `disabled` / `readOnly` states. Controlled with `value` / `onValueChange`." } } },
   // The props' rows take their description from the TSDoc; only the controls are set here.
   argTypes: {
-    // The last two have a calendar whose year does not start in January.
-    locale: { control: 'select', options: [...LOCALES, 'fa-IR', 'en-u-ca-islamic'] },
+    // The first two added here have the longest titles, the others a calendar whose year does not start in January.
+    locale: { control: 'select', options: [...LOCALES, 'ar-SA', 'vi-VN', 'fa-IR', 'ps-AF', 'ckb-IR', 'en-u-ca-islamic'] },
     // 'auto' = not passed: derived from the locale (Intl week info, else the CLDR region table, else Monday).
     weekStartsOn: {
       control: 'select',

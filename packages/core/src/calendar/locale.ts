@@ -90,6 +90,8 @@ export interface CalendarFormatters {
   month: (month: IsoMonth) => string;
   /** The month (its short or full name) and the year, apart. */
   title: (month: IsoMonth, width: 'short' | 'long') => CalendarTitle;
+  /** Some short title of the locale may be too wide for the room between the arrows: the same answer for every month. */
+  longTitle: boolean;
   /**
    * Weekday name for a column header ("Mon"), 0 = Sunday: the locale's short name, or its narrow
    * name ("M") when some short name of the locale is longer than 4 characters (e.g. `ar-EG`, whose
@@ -121,6 +123,14 @@ function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptio
 
 /** Longest short weekday name used as a column header; longer ones switch the locale to narrow names. */
 const MAX_HEADER_LENGTH = 4;
+
+/**
+ * Longest short title (month, space, year) kept between the arrows, in characters: 152px for the two buttons, of which 108px
+ * for the text. Measured in three engines on 86 locales, with 10% to spare for a wider system font. Arabic, Indic and other
+ * scripts have wider letters. An estimate, never a measure of the page: the server and the browser must agree.
+ */
+const MAX_INLINE_TITLE = 11;
+const WIDE_SCRIPT = /[\u0590-\u1dff]/;
 
 /** Formatters for `locale` (already resolved with `resolveLocale`). */
 export function createCalendarFormatters(locale: string | undefined): CalendarFormatters {
@@ -165,7 +175,14 @@ export function createCalendarFormatters(locale: string | undefined): CalendarFo
       yearFirst: at >= 0 && at < parts.findIndex((part) => part.type === 'month'),
     };
   };
+  // Steps of 28 days for more than a year: every month of any calendar, whenever it starts.
+  const longTitle = Array.from({ length: 14 }, (_, i) => {
+    const date = toUtcDate('2026-01-01');
+    date.setUTCDate(1 + i * 28);
+    return monthNames.short.format(date);
+  }).some((name) => name.length + 1 + title('2026-01', 'short').year.length > MAX_INLINE_TITLE - (WIDE_SCRIPT.test(name) ? 1 : 0));
   return {
+    longTitle,
     month: (month) => withYear(monthFormat, `${month}-01`),
     title,
     weekdayShort: (n) => headers[n] as string,

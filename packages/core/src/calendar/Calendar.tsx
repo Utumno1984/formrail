@@ -174,6 +174,10 @@ const ROOT =
 const HEADER = 'flex items-center @max-[17rem]:flex-wrap @max-[17rem]:justify-between';
 // The two buttons of the title wrap when a font wider than ours leaves no room for both: they never go under the arrows.
 const HEADING = 'flex min-w-0 flex-1 flex-wrap justify-center @max-[17rem]:order-first @max-[17rem]:basis-full';
+// The same own line at any width, in a locale with a title too long for the room between the arrows: for every month of it, so
+// the height never changes from one month to the next.
+const HEADER_LONG = 'flex-wrap justify-between';
+const HEADING_LONG = 'order-first basis-full';
 const TITLE_BUTTON = 'h-8 gap-0.5 whitespace-nowrap px-[3px] py-0 text-rop-title-sm font-[600]';
 // Open: the title says what is shown under it.
 const TITLE_BUTTON_OPEN = 'bg-rop-primary-subtle text-rop-primary forced-colors:border-[Highlight]';
@@ -520,7 +524,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const chosenAt = useRef<number | null>(null);
   const touch = useRef(false);
   const isEndOfChoice = ({ detail, timeStamp }: MouseEvent) =>
-    chosenAt.current !== null && (detail > 1 || (detail > 0 && touch.current && timeStamp - chosenAt.current < DOUBLE_TAP_MS));
+    chosenAt.current !== null && (touch.current ? detail > 0 && timeStamp - chosenAt.current < DOUBLE_TAP_MS : detail > 1);
   const choose = (value: number, clickedAt: number | null) => {
     chosenAt.current = clickedAt;
     setView('days');
@@ -679,10 +683,10 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     >
       <div className={BODY} onPointerDown={(event) => (touch.current = event.pointerType === 'touch')}>
         <div className="flex flex-col gap-2 @container">
-          <div ref={headerRef} className={HEADER}>
+          <div ref={headerRef} className={cn(HEADER, formatters.longTitle && HEADER_LONG)}>
             {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}
             {arrow('month', false, text.previousMonth, canPrevious, () => goToMonth(previousMonth!))}
-            <div className={HEADING}>{title.yearFirst ? titleButtons.reverse() : titleButtons}</div>
+            <div className={cn(HEADING, formatters.longTitle && HEADING_LONG)}>{title.yearFirst ? titleButtons.reverse() : titleButtons}</div>
             {arrow('month', true, text.nextMonth, canNext, () => goToMonth(nextMonth!))}
             {arrow('year', true, view === 'years' ? text.nextYears : text.nextYear, nextYear !== null, () => goToYear(nextYear))}
           </div>

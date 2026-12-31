@@ -1188,8 +1188,8 @@ describe('Calendar: months, years and Today', () => {
 
   it('two taps: the second one within 500 ms of the choice selects nothing, a later one does; a mouse is not timed', async () => {
     const { onValueChange } = setup();
-    const at = (el: Element, timeStamp: number, pointerType: string) => {
-      const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 });
+    const at = (el: Element, timeStamp: number, pointerType: string, detail = 1) => {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail });
       Object.defineProperty(event, 'timeStamp', { value: timeStamp });
       const down = new MouseEvent('pointerdown', { bubbles: true });
       Object.defineProperty(down, 'pointerType', { value: pointerType });
@@ -1202,6 +1202,11 @@ describe('Calendar: months, years and Today', () => {
     expect(onValueChange).not.toHaveBeenCalled();
     at(document.querySelector(dayCell)!, 1500, 'touch');
     expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-05-14');
+    // A click made by a script or an assistive technology (`detail` 0) is never the end of a double tap.
+    await click('Choose month, May');
+    at(cell('May 2026'), 1600, 'touch');
+    at(day('Friday, May 15, 2026'), 1700, 'touch', 0);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-15');
     await click('Choose month, May');
     at(cell('June 2026, Jun'), 2000, 'mouse');
     at(day('Thursday, June 11, 2026'), 2100, 'mouse');

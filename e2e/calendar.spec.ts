@@ -399,6 +399,26 @@ test.describe('months, years and Today', () => {
     });
   }
 
+  // The locales with the widest titles: they are never on one line in one month and on two in another.
+  for (const locale of ['ar-EG', 'ar-SA', 'vi-VN', 'fa-IR']) {
+    test(`${locale}: twelve months, the same height, also with a font 10% wider @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 800 });
+      await gotoStory(page, STORY('manual'), `locale:${locale};defaultMonth:2026-01`);
+      const heading = page.locator('button[id$="-months"]').locator('..');
+      const before = await box(page);
+      for (const wider of [false, true]) {
+        if (wider) await heading.evaluate((el) => el.querySelectorAll('button').forEach((b) => (b.style.fontSize = '17.6px')));
+        await title(page, 'Previous year').click();
+        for (let i = 0; i < 12; i++) {
+          expect(await box(page)).toEqual(before);
+          // The two buttons side by side, not one under the other.
+          expect(new Set(await heading.getByRole('button').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().top))).size).toBe(1);
+          await title(page, 'Next month').click();
+        }
+      }
+    });
+  }
+
   test('text at 200%, 320px: no overflow, the title whole on its own line', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await gotoStory(page, STORY('manual'));
@@ -492,7 +512,7 @@ test.describe('months, years and Today', () => {
     });
   }
 
-  for (const locale of ['fa-IR', 'en-u-ca-islamic']) {
+  for (const locale of ['fa-IR', 'ps-AF', 'ckb-IR', 'en-u-ca-islamic']) {
     test(`${locale}: the months of another year say it, on one line and in the same room`, async ({ page }) => {
       for (const width of [320, 412]) {
         await page.setViewportSize({ width, height: 800 });
@@ -505,11 +525,11 @@ test.describe('months, years and Today', () => {
             const face = cell.firstElementChild!;
             const range = document.createRange();
             range.selectNodeContents(face);
-            return { text: face.textContent!, lines: new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size, spare: face.clientWidth - range.getBoundingClientRect().width, w: face.clientWidth, h: face.clientHeight };
+            return { text: face.textContent!, lines: new Set(Array.from(range.getClientRects(), (r) => Math.round(r.top))).size, spare: face.clientWidth - range.getBoundingClientRect().width, cell: `${cell.clientWidth}x${cell.clientHeight}` };
           }),
         );
-        expect(faces.filter((f) => /\d{4}|[۰-۹]{4}/.test(f.text)).length).toBeGreaterThan(5);
-        expect(new Set(faces.map((f) => `${f.w}x${f.h}`)).size).toBe(1);
+        expect(faces.filter((f) => /\d{4}|[۰-۹]{4}|[٠-٩]{4}/.test(f.text)).length).toBeGreaterThan(5);
+        expect(new Set(faces.map((f) => f.cell)).size).toBe(1);
         for (const f of faces) {
           expect(f.lines, f.text).toBe(1);
           expect(f.spare, f.text).toBeGreaterThanOrEqual(0);

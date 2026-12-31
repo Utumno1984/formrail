@@ -161,6 +161,12 @@ describe('createCalendarFormatters', () => {
     // A calendar without a plain year still has both texts.
     for (const text of [title('zh-u-ca-chinese').month, title('zh-u-ca-chinese').year]) expect(text).not.toBe('');
   });
+  it('a locale with a title too long for the room between the arrows says so, whatever the month', () => {
+    const long = (locale: string) => createCalendarFormatters(locale).longTitle;
+    for (const locale of ['ar-EG', 'ar-SA', 'fa-IR', 'ckb-IR', 'vi-VN', 'si-LK', 'en-u-ca-islamic']) expect(long(locale), locale).toBe(true);
+    // Eleven characters: long in Arabic, not in Latin letters (hu-HU "szept. 2026", fi-FI "marras 2026").
+    for (const locale of ['en-US', 'it-IT', 'de-DE', 'fr-FR', 'es-ES', 'ja-JP', 'ru-RU', 'hu-HU', 'fi-FI']) expect(long(locale), locale).toBe(false);
+  });
   it('toUtcDate rejects an invalid date', () => {
     expect(() => toUtcDate('2026-02-30')).toThrow(RangeError);
   });
