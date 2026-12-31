@@ -202,7 +202,10 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   view: the split cannot feed back into itself. The room is read from an empty element, the last of the header: the header
   itself cannot be observed (its height follows the actions), nor can a sibling of the bar (a "ResizeObserver loop"). An action
   comes back with 8px to spare, more than a scrollbar takes from the share. The primary action, else the one with the highest
-  priority that is not destructive, is always in view. "⋯" opens a panel below 640px, a menu from there up. In the condensed row the title keeps
+  priority that is not destructive, is always in view. "⋯" opens a panel below 640px, a menu from there up.
+  From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
+  these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
+  knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps
   5rem, the actions the rest, wrapped between words and with no sideways scroll; with a header narrower than 16rem (text at
   200% on a phone) the title is on a line of its own above them. While the menu is open the actions stay where they are and
   shrink when the header does. A press that closes the menu is followed by the new split 400ms after the last click, so that
