@@ -646,8 +646,9 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
   /**
    * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
    * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
-   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel is at most as
-   * wide as the list, `w-full` included: a `max-w-*` utility has no effect there, `style={{ maxWidth }}` does.
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel with
+   * `w-full` is as wide as the list; `min-w-full` adds its padding. A `max-w-*` utility has an effect there only where
+   * your CSS wins over the library's layer, `style={{ maxWidth }}` always does.
    */
   className?: string;
   /**
@@ -819,8 +820,9 @@ export interface MenuLinkItemProps
   /**
    * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
    * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
-   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel is at most as
-   * wide as the list, `w-full` included: a `max-w-*` utility has no effect there, `style={{ maxWidth }}` does.
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel with
+   * `w-full` is as wide as the list; `min-w-full` adds its padding. A `max-w-*` utility has an effect there only where
+   * your CSS wins over the library's layer, `style={{ maxWidth }}` always does.
    */
   className?: string;
   /** Where the item leads: it is rendered as a real `<a href>`. Without one the item is meaningless: use a `MenuItem` for an action. Not rendered while `disabled`. */
