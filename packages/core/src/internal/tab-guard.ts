@@ -34,7 +34,7 @@ function openPopover(panel: HTMLElement): Element | undefined {
  * 1. from the last stop Tab goes to the first, from the first Shift+Tab goes to the last. With a popover open, Tab goes
  *    from the last stop into the popover, as it does without the guard;
  * 2. from anywhere else the browser moves the focus. If it takes it out of the panel (from the panel itself or its title,
- *    a group of radios, a positive `tabindex`, a shadow root), the focus comes back to where it was.
+ *    a group of radios, a positive `tabindex`, a ShadowRoot), the focus comes back to where it was.
  *
  * A key from a layer above (React sends it here through the portals) and a key already handled are left alone.
  */

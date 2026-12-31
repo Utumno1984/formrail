@@ -6,6 +6,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DatePicker } from '../date-picker/DatePicker';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
+import { overlayLayer } from '../overlay/layers';
 import { Select } from '../select/Select';
 import { Sheet, SheetContent, SheetTitle } from '../sheet/Sheet';
 
@@ -24,7 +25,7 @@ const CONTROLS = {
     <Popover.Root>
       <Popover.Trigger>Details</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content style={{ position: 'relative', zIndex: 9999, background: '#fff' }}>
+        <Popover.Content className={overlayLayer.popover} style={{ background: '#fff' }}>
           <button type="button">In the popover</button>
         </Popover.Content>
       </Popover.Portal>
