@@ -213,6 +213,7 @@ it('leaves a move to any stop of the open layer alone', async () => {
 it.each([
   ['a closed layer', { role: 'dialog', 'data-state': 'closed', tabIndex: -1 }],
   ['an open element that is not a dialog', { 'data-state': 'open', tabIndex: -1 }],
+  ['a dialog that is not a focus scope', { role: 'dialog', 'data-state': 'open' }],
   // Hidden from assistive technology or inert, itself or through an ancestor: not a layer that is open to the user.
   ['a dialog that is aria-hidden', { role: 'dialog', 'data-state': 'open', tabIndex: -1, 'aria-hidden': true }],
   ['a dialog that is inert', { role: 'dialog', 'data-state': 'open', tabIndex: -1, inert: true }],
