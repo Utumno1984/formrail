@@ -193,6 +193,34 @@ it.each([
   expect(await press('title', BACK)).toBe('title');
 });
 
+it('leaves a move to any stop of the open layer alone', async () => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(plainLayer, document.body)}
+    </Page>,
+  );
+  const enter = (event: Event) => {
+    event.preventDefault();
+    el('second in layer').focus();
+  };
+  window.addEventListener('keydown', enter, { once: true });
+  expect(await press('middle', TAB)).toBe('second in layer');
+});
+
+it.each([
+  ['a closed layer', { 'data-state': 'closed', tabIndex: -1 }],
+  ['a toast', { 'data-state': 'open', tabIndex: 0 }],
+])('wraps with %s after the panel', async (_, props) => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(<div {...props}>{stop('x')}</div>, document.body)}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('first');
+});
+
 it.each([
   ['closed', stop('x')],
   ['open', 'Text only'],
