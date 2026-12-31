@@ -221,6 +221,12 @@ const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disab
 const DAY_TODAY_UNSELECTED_DISABLED =
   'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 
+/**
+ * Two taps closer than this (ms) are a double tap, the usual double-click time of the systems. Only for touch, where Firefox
+ * and Safari count each tap as a single click (`detail` 1); for a mouse, `detail` tells.
+ */
+const DOUBLE_TAP_MS = 500;
+
 const ARROWS = { month: 'M10 3 5 8l5 5', year: 'M8 3 3 8l5 5m5-10L8 8l5 5' };
 
 // Decorative glyphs (the buttons are named by aria-label). The arrows are drawn for "previous" and mirrored for "next", the
@@ -349,13 +355,21 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     return clampMonth(monthOf(today), { min, max });
   });
   const visibleMonth: IsoMonth = monthControlled && isIsoMonth(monthProp) ? monthProp : internalMonth;
+  const year = Number(visibleMonth.slice(0, 4));
+  const monthNumber = Number(visibleMonth.slice(5));
+  // The page of years follows the visible year, also when it changes from outside with the years open.
+  const [page, setPage] = useState(() => yearPageOf(year));
+  const [previousVisibleYear, setPreviousVisibleYear] = useState(year);
+  if (previousVisibleYear !== year) {
+    setPreviousVisibleYear(year);
+    setPage(yearPageOf(year));
+  }
 
   // An external selection outside the visible month brings its month into view (uncontrolled month
   // only), during render so there is no frame on the old month, and without any callback (no echo).
   // A new selection also resets the remembered focus, so the tab stop follows the new value.
   // It also goes back from the months or the years to the days: the new date is there to be seen.
   const [view, setView] = useState<'days' | 'months' | 'years'>('days');
-  const [page, setPage] = useState(0);
   const [focused, setFocused] = useState<IsoDate | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selected);
   if (previousSelected !== selected) {
@@ -486,7 +500,6 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const nextMonth = addMonthsToMonth(visibleMonth, 1);
   const canPrevious = !disabled && canReach(previousMonth);
   const canNext = !disabled && canReach(nextMonth);
-  const year = Number(visibleMonth.slice(0, 4));
   // The double arrows: a year, or a page of years while the years are shown.
   const previousYear = view === 'years' ? stepYearPage(page, -1, limits) : stepYear(visibleMonth, -1, limits);
   const nextYear = view === 'years' ? stepYearPage(page, 1, limits) : stepYear(visibleMonth, 1, limits);
@@ -500,9 +513,18 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     setPage(yearPageOf(year));
     setView(view === next ? 'days' : next);
   };
-  const choose = (value: number) => {
+  // The month a year leads to: the same month, or the nearest one `min`/`max` allow.
+  const monthInYear = (value: number) => clampMonth(formatIsoMonth(value, monthNumber), limits);
+  // A double click on a month or a year is one choice, but its second click falls on the day that has come under the
+  // pointer: it neither selects it nor takes the focus. `chosenAt` lasts until the next click of its own.
+  const chosenAt = useRef<number | null>(null);
+  const touch = useRef(false);
+  const isEndOfChoice = ({ detail, timeStamp }: MouseEvent) =>
+    chosenAt.current !== null && (detail > 1 || (detail > 0 && touch.current && timeStamp - chosenAt.current < DOUBLE_TAP_MS));
+  const choose = (value: number, clickedAt: number | null) => {
+    chosenAt.current = clickedAt;
     setView('days');
-    goToMonth(view === 'months' ? formatIsoMonth(year, value) : clampMonth(formatIsoMonth(value, Number(visibleMonth.slice(5))), limits));
+    goToMonth(view === 'months' ? formatIsoMonth(year, value) : monthInYear(value));
   };
   const moveInPanel = (from: number, index: number, key: GridNavigationKey, isRtl: boolean): number => {
     if (view === 'months') {
@@ -510,7 +532,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       return to < 1 || to > 12 ? from : to;
     }
     const to = from + (key === 'PageUp' ? -YEARS_PER_PAGE : key === 'PageDown' ? YEARS_PER_PAGE : getPanelStep(index, key, 4, isRtl));
-    if (yearPageOf(to) === page) return to;
+    if (yearPageOf(to) === page) return to < MIN_YEAR || to > MAX_YEAR ? from : to;
     // Another page: the same place in the nearest one with an allowed year.
     const next = stepYearPage(page, to < from ? -1 : 1, limits);
     if (next === null) return from;
@@ -559,6 +581,9 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     goToMonth(month);
   };
   const handleClick = (event: MouseEvent<HTMLTableElement>) => {
+    // Prevented: the DatePicker around leaves it alone too.
+    if (isEndOfChoice(event)) return event.preventDefault();
+    chosenAt.current = null;
     const date = dateOf(event.target);
     if (date) select(date);
   };
@@ -577,12 +602,20 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const weekdays = Array.from({ length: 7 }, (_, i) => ((weekStartsOn + i) % 7) as Weekday);
   const interactive = !disabled && !readOnly;
   const titleId = `${headingId}-title`;
-  const yearText = (value: number) => formatters.title(formatIsoMonth(value, 1), 'short').year;
+  const title = formatters.title(visibleMonth, 'short');
+  // In a calendar whose year does not start in January (Persian, Islamic) the year depends on the month: a cell says the year
+  // the title will show, and the current one the year it shows.
+  const yearText = (value: number) =>
+    formatters.title(value !== year && isYearNavigable(value, limits) ? monthInYear(value) : formatIsoMonth(value, monthNumber), 'short').year;
   const panelItems = (): (PanelItem | null)[] =>
     view === 'months'
       ? Array.from({ length: 12 }, (_, i) => {
           const month = formatIsoMonth(year, i + 1);
-          return { value: i + 1, text: formatters.title(month, 'short').month, name: withShown(formatters.month(month), formatters.title(month, 'short').month), unavailable: !isMonthNavigable(month, limits) };
+          const { month: name, year: itsYear, yearFirst } = formatters.title(month, 'short');
+          // The months of another year than the one in the title say it (same calendars as above).
+          const withYear = itsYear !== title.year;
+          const text = !withYear ? name : yearFirst ? `${itsYear} ${name}` : `${name} ${itsYear}`;
+          return { value: i + 1, text, small: withYear, name: withShown(formatters.month(month), text), unavailable: !isMonthNavigable(month, limits) };
         })
       : Array.from({ length: YEARS_PER_PAGE }, (_, i) => {
           const value = page + i;
@@ -604,7 +637,6 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       <Glyph path={ARROWS[unit]} className={rtl !== next && '[transform:scaleX(-1)]'} />
     </Button>
   );
-  const title = formatters.title(visibleMonth, 'short');
   const titleButton = (shows: 'months' | 'years', name: string, shown: string) => (
     <Button
       key={shows}
@@ -617,6 +649,8 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       aria-expanded={view === shows}
       disabled={disabled}
       onClick={(event) => toggleView(shows, event.currentTarget)}
+      // The key that chose a month or a year, still held down when the focus comes back here, does not open them again.
+      onKeyDown={(event) => event.repeat && (event.key === 'Enter' || event.key === ' ') && event.preventDefault()}
       className={cn(TITLE_BUTTON, !disabled && 'text-rop-text', view === shows && TITLE_BUTTON_OPEN)}
     >
       {shown}
@@ -643,7 +677,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       data-invalid={invalid || undefined}
       className={cn(ROOT, invalid && !disabled && 'border-rop-error', disabled && ROOT_DISABLED, readOnly && ROOT_READONLY, className)}
     >
-      <div className={BODY}>
+      <div className={BODY} onPointerDown={(event) => (touch.current = event.pointerType === 'touch')}>
         <div className="flex flex-col gap-2 @container">
           <div ref={headerRef} className={HEADER}>
             {arrow('year', false, view === 'years' ? text.previousYears : text.previousYear, previousYear !== null, () => goToYear(previousYear))}
@@ -667,6 +701,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
               className={GRID}
               style={hiddenUnderPanel}
               onKeyDown={handleKeyDown}
+              onMouseDown={(event) => isEndOfChoice(event) && event.preventDefault()}
               onClick={handleClick}
               onFocus={handleFocus}
               onBlur={handleBlur}
@@ -734,7 +769,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
                 key={view}
                 columns={view === 'months' ? 3 : 4}
                 items={panelItems()}
-                current={view === 'months' ? Number(visibleMonth.slice(5)) : year}
+                current={view === 'months' ? monthNumber : year}
                 labelledBy={`${titleId}-${view}`}
                 disabled={disabled}
                 fieldName={fieldName}

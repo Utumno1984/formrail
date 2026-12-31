@@ -17,7 +17,7 @@ const WEEK_STARTS = ['auto', '0', '1', '2', '3', '4', '5', '6'] as const;
 const isWeekend = (date: IsoDate) => dayOfWeek(date) === 0 || dayOfWeek(date) === 6;
 
 interface DemoArgs {
-  locale: (typeof LOCALES)[number];
+  locale: string;
   weekStartsOn: (typeof WEEK_STARTS)[number];
   defaultMonth: IsoMonth;
   today: IsoDate;
@@ -38,7 +38,8 @@ const meta: Meta<DemoArgs> = {
   parameters: { layout: 'padded', docs: { description: { component: "Calendar: an inline month grid to pick one date, with keyboard navigation (arrows, Home/End, PageUp/PageDown), months and years chosen from the title, a \"Today\" button, `min` / `max` limits and `disabled` / `readOnly` states. Controlled with `value` / `onValueChange`." } } },
   // The props' rows take their description from the TSDoc; only the controls are set here.
   argTypes: {
-    locale: { control: 'select', options: LOCALES },
+    // The last two have a calendar whose year does not start in January.
+    locale: { control: 'select', options: [...LOCALES, 'fa-IR', 'en-u-ca-islamic'] },
     // 'auto' = not passed: derived from the locale (Intl week info, else the CLDR region table, else Monday).
     weekStartsOn: {
       control: 'select',

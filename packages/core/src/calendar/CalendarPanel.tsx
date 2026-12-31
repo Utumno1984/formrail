@@ -12,6 +12,8 @@ export interface PanelItem {
   /** Accessible name, when the text alone is not enough. */
   name?: string | undefined;
   unavailable: boolean;
+  /** A longer text (a month with its year), in smaller letters so that it stays on one line in the same room. */
+  small?: boolean;
 }
 
 interface CalendarPanelProps {
@@ -28,7 +30,8 @@ interface CalendarPanelProps {
   opener: RefObject<HTMLButtonElement | null>;
   /** Where a key moves the focus (the owner may turn the page), or the same value. */
   onMove: (from: number, index: number, key: GridNavigationKey, rtl: boolean) => number;
-  onChoose: (value: number) => void;
+  /** `clickedAt`: the `timeStamp` of the click, `null` when chosen with a key. */
+  onChoose: (value: number, clickedAt: number | null) => void;
   classes: { cell: string; face: string; available: string; underPointer: string; unavailable: string; current: string };
 }
 
@@ -63,8 +66,8 @@ export function CalendarPanel(props: CalendarPanelProps) {
     const cell = (target as HTMLElement).closest<HTMLElement>('[data-value]');
     return cell ? Number(cell.dataset.value) : null;
   };
-  const choose = (value: number | null) => {
-    if (value !== null && !disabled && !find(value)?.unavailable) onChoose(value);
+  const choose = (value: number | null, clickedAt: number | null) => {
+    if (value !== null && !disabled && !find(value)?.unavailable) onChoose(value, clickedAt);
   };
   const handleKeyDown = (event: KeyboardEvent) => {
     const from = valueOf(event.target);
@@ -72,7 +75,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       // Not the repeat of the key that opened the panel, still held down.
-      if (!event.repeat) choose(from);
+      if (!event.repeat) choose(from, null);
     } else if (isGridNavigationKey(event.key)) {
       event.preventDefault();
       setMoved(onMove(from, items.findIndex((item) => item?.value === from), event.key, isRtl()));
@@ -89,7 +92,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
       aria-disabled={disabled || undefined}
       className="absolute inset-0 flex flex-col motion-safe:animate-rop-overlay-in"
       onKeyDown={handleKeyDown}
-      onClick={(event) => choose(valueOf(event.target))}
+      onClick={(event) => choose(valueOf(event.target), event.timeStamp)}
       onFocus={(event) => setMoved(valueOf(event.target))}
       onBlur={(event: FocusEvent<HTMLElement>) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMoved(null);
@@ -116,6 +119,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
                   className={cn(
                     classes.face,
                     'h-11 max-h-full w-18 max-w-full whitespace-nowrap',
+                    item.small && 'text-rop-caption @max-[17rem]:text-[0.5625rem]',
                     isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.underPointer,
                   )}
                 >

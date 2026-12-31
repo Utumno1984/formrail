@@ -204,6 +204,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * DatePicker: a text input in the locale's numeric format plus a button that opens a `Calendar` in
  * a popover. The value is a calendar date `YYYY-MM-DD`, like the Calendar's.
  *
+ * The phone's own date picker is not used: it cannot refuse single dates (`isDateDisabled`), and it follows the phone's
+ * language, not `locale`. An application that prefers it can put an `<Input type="date">` in a `Field`.
+ *
  * The typed input sets no `inputMode`: the locale format contains separators that the numeric keypad of
  * iOS lacks. `inputMode` and `enterKeyHint` given by the consumer reach the input.
  *
@@ -637,7 +640,8 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
                 locale={locale}
                 weekStartsOn={weekStartsOn}
                 labels={labels}
-                onClick={(event) => reselect(event.target)}
+                // Prevented: the second click of a double click on a month or a year, which is not a pick.
+                onClick={(event) => !event.defaultPrevented && reselect(event.target)}
                 onKeyDown={(event) => {
                   // On a day only: "Today" is a button, which these keys click.
                   if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).dataset.iso) reselect(event.target);
