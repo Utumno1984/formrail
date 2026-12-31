@@ -59,7 +59,8 @@ async function measure(page: Page, { story, viewport, root, touch, heights, css 
   await expectPlayToPass(page, story);
   const box = page.locator(root).first();
   await expect(box).toBeVisible();
-  expect(await page.evaluate(() => getComputedStyle(document.body).boxSizing)).toBe(reset ? 'border-box' : 'content-box');
+  // The reset is there, or not: read on an element that neither Storybook nor the library styles.
+  expect(await page.evaluate(() => getComputedStyle(document.head).boxSizing)).toBe(reset ? 'border-box' : 'content-box');
   if (css) await page.addStyleTag({ content: css });
   await prepare?.(page);
   await settle(box);
