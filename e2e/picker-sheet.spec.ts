@@ -92,6 +92,43 @@ async function inView(page: Page, visibleBottom: number) {
   }, visibleBottom);
 }
 
+/** The element with the focus, and whether all of it is in view: in the panel, above the keyboard, not under the search. */
+async function focused(page: Page, visibleBottom: number) {
+  return panelOf(page).evaluate((panel, visible) => {
+    const el = document.activeElement!;
+    const search = panel.querySelector('input[type="search"]')!;
+    const box = el.getBoundingClientRect();
+    const { top, bottom } = panel.getBoundingClientRect();
+    const hits = [box.top + 3, (box.top + box.bottom) / 2, box.bottom - 3].every((y) =>
+      el.contains(document.elementFromPoint((box.left + box.right) / 2, y)),
+    );
+    const name =
+      el === search
+        ? 'search'
+        : el.matches('[data-rop-default-close]')
+          ? 'close'
+          : el.textContent === 'Done'
+            ? 'done'
+            : el.getAttribute('role') === 'option'
+              ? 'row'
+              : el.querySelector('[role="listbox"]') && el !== panel
+                ? 'list'
+                : el.tagName;
+    return { name, inView: panel.contains(el) && hits && box.top >= top - 1 && box.bottom <= Math.min(bottom, visible) + 1 };
+  }, visibleBottom);
+}
+
+/** From a script: these fields are partly out of the screen, and `Field` scrolls the page between press and release. */
+async function openFromScript(page: Page) {
+  await fieldOf(page).evaluate((field: HTMLElement) => {
+    field.focus();
+    field.click();
+  });
+  await expect(panelOf(page)).toBeVisible();
+  await settleMotion(page);
+  return panelOf(page);
+}
+
 test.describe('popover or sheet', () => {
   for (const [width, presentation, expected] of [
     [767, 'auto', 'sheet'],
@@ -188,6 +225,28 @@ test.describe('focus', () => {
       await fieldOf(page).evaluate((field: HTMLElement) => field.blur());
     }
   });
+
+  // What takes the focus as the label is pressed is the box around the field. WebKit sends the click before the focus.
+  for (const around of ['a Dialog', 'a Sheet', 'a page that can take the focus'] as const) {
+    test(`opened from the label of a field in ${around}, the focus goes to the field at the close @engines`, async ({ page }) => {
+      await goto(page, around === 'a Dialog' ? 'inside:dialog' : around === 'a Sheet' ? 'inside:sheet' : undefined);
+      if (around === 'a page that can take the focus') await page.locator('#storybook-root').evaluate((root) => root.setAttribute('tabindex', '-1'));
+      else {
+        await page.getByRole('button', { name: 'Edit order' }).click();
+        await expect(page.getByRole('dialog', { name: 'Order' })).toBeVisible();
+        await settleMotion(page);
+      }
+      for (let opening = 0; opening < 2; opening += 1) {
+        await page.locator('label', { hasText: 'City' }).click();
+        await expect(searchOf(page)).toBeFocused();
+        await settleMotion(page);
+        await page.keyboard.press('Escape');
+        await expect(panelOf(page)).toHaveCount(0);
+        await expect(fieldOf(page)).toBeFocused();
+        expect(await scrollY(page)).toBe(0);
+      }
+    });
+  }
 
   test('opened from code, the search has the focus too', async ({ page }) => {
     await goto(page);
@@ -296,17 +355,6 @@ test.describe('on-screen keyboard', () => {
 
 // A long title, large text, a phone on its side with its keyboard up: the title gives its room, then the panel scrolls.
 test.describe('when the parts do not fit', () => {
-  /** From a script: these fields are partly out of the screen, and `Field` scrolls the page between press and release. */
-  async function openFromScript(page: Page) {
-    await fieldOf(page).evaluate((field: HTMLElement) => {
-      field.focus();
-      field.click();
-    });
-    await expect(panelOf(page)).toBeVisible();
-    await settleMotion(page);
-    return panelOf(page);
-  }
-
   for (const [width, height, percent, keyboard, title] of [
     [320, 568, 200, 0, LONG_TITLE],
     [375, 667, 200, 0, LONG_TITLE],
@@ -371,6 +419,125 @@ test.describe('when the parts do not fit', () => {
       await panel.evaluate((el) => el.scrollBy({ top: -8, behavior: 'instant' }));
     }
     expect(reached).toEqual({ row: true, done: true });
+  });
+
+  for (const [width, height, percent, keyboard, title, args] of [
+    [667, 375, 100, 206, 'City', ''],
+    [320, 256, 100, 0, LONG_TITLE, ''],
+    [320, 568, 200, 0, LONG_TITLE, ''],
+    [320, 568, 200, 0, LONG_TITLE, ';inside:dialog'],
+    [320, 568, 200, 0, LONG_TITLE, ';strict:!true'],
+  ] as const) {
+    test(`${width}x${height}, text at ${percent}%, keyboard of ${keyboard}px, ${title.length > 4 ? 'long' : 'short'} title${args}: Tab goes round the panel, both ways, and what has the focus is in view @engines`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height });
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, `footer:!true;title:${title}${args}`);
+      if (percent === 200) await largeText(page);
+      if (args === ';strict:!true') await page.evaluate(() => (document.documentElement.dir = 'rtl'));
+      if (args === ';inside:dialog') await page.getByRole('button', { name: 'Edit order' }).click();
+      const panel = await openFromScript(page);
+      await setKeyboard(keyboard);
+      const bottom = height - keyboard;
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+      const page0 = await scrollY(page);
+      const now = () => focused(page, bottom);
+      await expect.poll(now).toEqual({ name: 'search', inView: true });
+      const forward = ['list', 'done', 'close', 'search'];
+      // One step back and one forward, then the whole round each way: each crosses the ends of the focus trap.
+      for (const [key, names] of [
+        ['Shift+Tab', ['close']],
+        ['Tab', ['search', ...forward]],
+        ['Shift+Tab', ['close', 'done', 'list', 'search', 'close']],
+      ] as const) {
+        for (const name of names) {
+          await page.keyboard.press(key);
+          await expect.poll(now, `${key} to ${name}`).toEqual({ name, inView: true });
+        }
+      }
+      expect(await scrollY(page)).toBe(page0);
+    });
+  }
+
+  test('the keyboard goes away with the focus on the close button: it stays in view @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    const panel = await openFromScript(page);
+    await setKeyboard(300);
+    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(367);
+    for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab');
+    await expect.poll(() => focused(page, 367)).toEqual({ name: 'close', inView: true });
+    await setKeyboard(0);
+    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(667);
+    await frames(page);
+    expect(await focused(page, 667)).toEqual({ name: 'close', inView: true });
+  });
+
+  test('a keyboard that comes and goes a step at a time, and a rotation: what has the focus stays in view @engines', async ({ page }) => {
+    await page.addInitScript(() => {
+      // The message of a ResizeObserver that loops is an error of the window, not of the console.
+      const errors: string[] = ((window as unknown as { __errors: string[] }).__errors = []);
+      window.addEventListener('error', (event) => errors.push(event.message));
+    });
+    const setKeyboard = await stubKeyboard(page);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    const panel = await openFromScript(page);
+    // A row far enough down to be out of the list once it gets shorter.
+    await page.getByRole('option').evaluateAll((rows) => rows.forEach((row) => row.setAttribute('tabindex', '-1')));
+    for (const name of ['search', 'done', 'close', 'row'] as const) {
+      const target = {
+        search: searchOf(page),
+        done: page.getByRole('button', { name: 'Done' }),
+        close: panel.getByRole('button', { name: /^Close:/ }),
+        row: page.getByRole('option').nth(3),
+      }[name];
+      // From code, with no scroll of its own.
+      await target.evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
+      expect(await focused(page, 667)).toEqual({ name, inView: true });
+      for (const keyboard of [1, 60, 140, 220, 300, 301, 220, 100, 0]) {
+        await setKeyboard(keyboard);
+        await frames(page);
+        expect(await focused(page, 667 - keyboard), `${name}, keyboard of ${keyboard}px`).toEqual({ name, inView: true });
+      }
+      for (const [width, height] of [
+        [667, 375],
+        [375, 667],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(height);
+        await frames(page);
+        expect(await focused(page, height), `${name}, ${width}x${height}`).toEqual({ name, inView: true });
+      }
+    }
+    expect(await scrollY(page)).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)).toEqual([]);
+  });
+
+  test('scrolled up to the title, a press on a row that is partly in view chooses it @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    const panel = await openFromScript(page);
+    // The list starts 60px above the bottom of the screen: its first row is there, most of the list is not.
+    await panel.evaluate((el) => {
+      const list = el.querySelector('[role="listbox"]')!.parentElement!;
+      el.scrollTop -= el.getBoundingClientRect().bottom - 60 - list.getBoundingClientRect().top;
+    });
+    await frames(page);
+    const row = await rect(page.getByRole('option').first());
+    expect(row.top).toBeLessThan(655);
+    await page.mouse.move(187, row.top + 8);
+    await page.mouse.down();
+    await frames(page);
+    expect((await rect(page.getByRole('option').first())).top).toBe(row.top);
+    await page.mouse.up();
+    await expect(panel).toHaveCount(0);
+    await expect(fieldOf(page)).toHaveValue('City 1');
   });
 
   test('a drag that starts on the list goes on to the panel, never to the page @touch', async ({ page }) => {

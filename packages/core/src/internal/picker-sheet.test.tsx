@@ -23,7 +23,7 @@ function Host({ search = true, onOpenChange, onFieldFocus, children, ...rest }: 
   const searchRef = useRef<HTMLInputElement>(null);
   return (
     <Field label="City" name="city" error="Required" onFocus={onFieldFocus} onBlur={onFieldFocus}>
-      <Input ref={fieldRef} data-testid="field" inputMode="none" onClick={() => openInGesture(() => setOpen(true), searchRef)} />
+      <Input ref={fieldRef} data-testid="field" inputMode="none" onClick={() => openInGesture(() => setOpen(true), searchRef, fieldRef)} />
       <button type="button" onClick={() => setOpen(true)}>
         Open from code
       </button>
@@ -184,7 +184,7 @@ describe('PickerSheet', () => {
 
   it('openInGesture opens also when there is nothing to focus', () => {
     const show = vi.fn();
-    expect(() => openInGesture(show, createRef<HTMLElement>())).not.toThrow();
+    expect(() => openInGesture(show, createRef<HTMLElement>(), createRef<HTMLElement>())).not.toThrow();
     expect(show).toHaveBeenCalledTimes(1);
   });
 
@@ -214,34 +214,239 @@ describe('PickerSheet', () => {
     expect(searchBox()).toHaveFocus();
   });
 
-  it('a panel that has to scroll shows its end, at the opening and each time its height changes', () => {
-    const observed = new Map<Element, () => void>();
-    const disconnect = vi.fn();
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(private readonly run: () => void) {}
-        observe(el: Element) {
-          observed.set(el, this.run);
-        }
-        unobserve() {}
-        disconnect = disconnect;
-      },
+  it.each([
+    ['nothing', () => document.body.focus()],
+    ['another element, as a label in WebKit leaves it', () => screen.getByRole('main').focus()],
+  ])('openInGesture with the focus on %s: the field takes it first, once and with no scroll, and gets it back at the close', async (_, before) => {
+    const seen: string[] = [];
+    render(
+      <main tabIndex={-1}>
+        <Host onFieldFocus={(event) => seen.push(event.type)} />
+      </main>,
     );
-    render(<Host />);
+    const field = screen.getByTestId('field');
+    act(before);
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     open();
-    const dialog = panel();
-    Object.defineProperty(dialog, 'scrollHeight', { value: 700 });
-    act(() => observed.get(dialog)!());
-    expect(dialog.scrollTop).toBe(700);
-    dialog.scrollTop = 0;
-    act(() => observed.get(dialog)!());
-    expect(dialog.scrollTop).toBe(700);
-    disconnect.mockClear();
+    expect(searchBox()).toHaveFocus();
+    expect(focus.mock.contexts[0]).toBe(field);
+    expect(focus.mock.calls[0]).toEqual([{ preventScroll: true }]);
+    expect(seen).toEqual(['focus', 'blur']);
     fireEvent.keyDown(searchBox(), { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).toBeNull();
-    // The one of the panel and the one of the list.
-    expect(disconnect).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(field).toHaveFocus());
+  });
+
+  describe('a panel that has to scroll', () => {
+    /** The visible heights: a panel at 0, and in it, from the top of its content, the parts below. */
+    const PARTS = { close: [16, 40], title: [16, 440], search: [460, 540], list: [540, 640], row: [540, 584], far: [1000, 1044], done: [650, 690] } as const;
+    const CONTENT = 700;
+    const LIST_CONTENT = 600;
+
+    /** jsdom has no layout: this one follows the two scroll positions, with the search that sticks to the top. */
+    function layout() {
+      const observers = new Map<Element, () => void>();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          private readonly targets = new Set<Element>();
+          constructor(private readonly run: () => void) {}
+          observe(el: Element) {
+            this.targets.add(el);
+            observers.set(el, () => {
+              if (this.targets.has(el)) this.run();
+            });
+          }
+          unobserve(el: Element) {
+            this.targets.delete(el);
+          }
+          disconnect() {
+            this.targets.clear();
+          }
+        },
+      );
+      // Whether the focus is shown is a guess of jsdom's: the test says it.
+      const shown = { focus: true };
+      const { matches } = Element.prototype;
+      vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+        return selector === ':focus-visible' ? shown.focus : matches.call(this, selector);
+      });
+      render(
+        <Host footer={<button type="button">Done</button>}>
+          <button type="button">Rome</button>
+          <button type="button">Milan</button>
+        </Host>,
+      );
+      const size = { height: 300 };
+      const scroller = (el: HTMLElement, content: number, visible: () => number) => {
+        let position = 0;
+        const max = () => Math.max(0, content - visible());
+        Object.defineProperties(el, {
+          scrollHeight: { get: () => Math.max(content, visible()) },
+          clientHeight: { get: visible },
+          scrollTop: { get: () => Math.min(position, max()), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
+        });
+      };
+      open();
+      const dialog = panel();
+      const list = screen.getByText('Rome').parentElement!;
+      const row = searchBox().parentElement!;
+      scroller(dialog, CONTENT, () => size.height);
+      scroller(list, LIST_CONTENT, () => 100);
+      list.style.overflowY = 'auto';
+      const place = (el: Element, part: keyof typeof PARTS, inList = false) => {
+        el.getBoundingClientRect = () => {
+          const [from, to] = PARTS[part];
+          let top = from - dialog.scrollTop - (inList ? list.scrollTop : 0);
+          if (part === 'search') top = Math.max(top, -8);
+          return new DOMRect(0, top, 100, to - from);
+        };
+      };
+      dialog.getBoundingClientRect = () => new DOMRect(0, 0, 100, size.height);
+      const close = screen.getByRole('button', { name: 'Close: City' });
+      const done = screen.getByText('Done');
+      place(close, 'close');
+      place(row, 'search');
+      place(searchBox(), 'search');
+      place(list, 'list');
+      place(screen.getByText('Rome'), 'row', true);
+      place(screen.getByText('Milan'), 'far', true);
+      place(done, 'done');
+      const resize = (height: number = size.height) => {
+        size.height = height;
+        act(() => observers.get(dialog)!());
+      };
+      return { dialog, list, close, done, resize, shown };
+    }
+    const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
+
+    it('starts from its end, and comes back to it with the search focused', () => {
+      const { dialog, resize } = layout();
+      resize();
+      expect(dialog.scrollTop).toBe(400);
+      dialog.scrollTop = 0;
+      resize(200);
+      expect(dialog.scrollTop).toBe(500);
+    });
+
+    it('stays at its end with the focus elsewhere, at each step of a keyboard that comes and goes', () => {
+      const { dialog, done, resize } = layout();
+      resize();
+      focus(done);
+      for (const height of [290, 250, 200, 250, 300]) {
+        resize(height);
+        expect(dialog.scrollTop).toBe(CONTENT - height);
+      }
+    });
+
+    it('scrolled away from its end, it stays there when its height changes', () => {
+      const { dialog, close, resize } = layout();
+      resize();
+      focus(close);
+      dialog.scrollTop = 4;
+      for (const height of [299, 250, 300]) {
+        resize(height);
+        expect(dialog.scrollTop).toBe(4);
+      }
+    });
+
+    it('with room for everything it does not move, and the close button is in view as soon as there is not', () => {
+      const { dialog, close, resize } = layout();
+      resize(700);
+      focus(close);
+      expect(dialog.scrollTop).toBe(0);
+      resize(690);
+      expect(dialog.scrollTop).toBe(10);
+      resize(600);
+      expect(dialog.scrollTop).toBe(8);
+      resize(300);
+      expect(dialog.scrollTop).toBe(8);
+    });
+
+    it('the element that takes the focus is brought into view, one in view moves nothing', () => {
+      const { dialog, list, close, done, resize } = layout();
+      resize();
+      focus(close);
+      // 8px above it.
+      expect(dialog.scrollTop).toBe(8);
+      focus(done);
+      expect(dialog.scrollTop).toBe(398);
+      // All it needs is there already.
+      focus(list.querySelector('button')!);
+      expect(dialog.scrollTop).toBe(398);
+      focus(close);
+      // The search brings the end with it.
+      focus(searchBox());
+      expect(dialog.scrollTop).toBe(400);
+      dialog.scrollTop = 390;
+      focus(done);
+      focus(searchBox());
+      expect(dialog.scrollTop).toBe(390);
+    });
+
+    it('an element under the search, which stays in place, is not in view', () => {
+      const { dialog, done, list, resize } = layout();
+      // 72px of search and 28px of list.
+      resize(100);
+      expect(dialog.scrollTop).toBe(600);
+      focus(done);
+      // Done starts at 50, under the search: it goes to 72 + 8.
+      expect(dialog.scrollTop).toBe(570);
+      expect(list.scrollTop).toBe(0);
+    });
+
+    it('a row out of the list is brought into view in the list', () => {
+      const { dialog, list, resize } = layout();
+      resize();
+      focus(screen.getByText('Milan'));
+      expect(list.scrollTop).toBe(412);
+      expect(dialog.scrollTop).toBe(400);
+      list.scrollTop = 0;
+      resize();
+      expect(list.scrollTop).toBe(412);
+    });
+
+    it('an element taller than its room shows its start', () => {
+      const { dialog, list, resize } = layout();
+      // 28px below the search, for a list of 100.
+      resize(200);
+      dialog.scrollTop = 430;
+      focus(list.querySelector('button')!);
+      dialog.scrollTop = 420;
+      resize(140);
+      // The row, 540 to 584, has 60px of room.
+      expect(dialog.scrollTop).toBe(452);
+      act(() => list.setAttribute('tabindex', '0'));
+      focus(list);
+      // The list, 540 to 640, is taller: its top is at the search.
+      expect(dialog.scrollTop).toBe(460);
+    });
+
+    it('a focus given by a press moves nothing: the click would miss what was pressed', () => {
+      const { dialog, close, resize, shown } = layout();
+      resize();
+      shown.focus = false;
+      focus(close);
+      expect(dialog.scrollTop).toBe(400);
+    });
+
+    it('a panel that has the focus itself, or none in it, is not moved', () => {
+      const { dialog, resize } = layout();
+      resize();
+      dialog.scrollTop = 100;
+      focus(dialog);
+      resize(290);
+      expect(dialog.scrollTop).toBe(100);
+    });
+
+    it('is not watched any more once closed', () => {
+      const { dialog, resize } = layout();
+      resize();
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      dialog.scrollTop = 0;
+      resize();
+      expect(dialog.scrollTop).toBe(0);
+    });
   });
 
   it('the search does not take the id, the name and the state of the Field the sheet is rendered in', () => {

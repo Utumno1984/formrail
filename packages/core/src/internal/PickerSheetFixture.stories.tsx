@@ -62,9 +62,9 @@ function Picker({ presentation: preference, search, footer, rows, title }: Fixtu
           value={value}
           onChange={() => undefined}
           data-form={presentation}
-          onClick={() => openInGesture(show, searchRef)}
+          onClick={() => openInGesture(show, searchRef, fieldRef)}
           onKeyDown={(event: KeyboardEvent) => {
-            if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) openInGesture(show, searchRef);
+            if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) openInGesture(show, searchRef, fieldRef);
           }}
         />
         <PickerSheet

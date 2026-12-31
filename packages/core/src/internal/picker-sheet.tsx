@@ -46,8 +46,9 @@ export interface PickerSheetProps {
   /** What takes the focus when the opening did not go through `openInGesture`. Default: the first thing that can, the search. */
   initialFocusRef?: RefObject<HTMLElement | null>;
   /**
-   * The field, for the focus at the close when it did not have it at the opening: a click on its label (WebKit sends the
-   * click before the focus), a button in Safari.
+   * The field, for the focus at the close when what had it at the opening cannot take it, or nothing had it (an opening
+   * from code). It is not asked first: an opening by the user goes through `openInGesture`, which gives the field the
+   * focus to come back to.
    */
   returnFocusRef?: RefObject<HTMLElement | null>;
 }
@@ -67,21 +68,59 @@ function keepFromField(event: FocusEvent) {
 /**
  * Opens and moves the focus within the event of the user: iOS shows its keyboard only for a focus given there. For a
  * `click` or a `keydown` handler, never an effect or a render.
+ *
+ * `field` is what was pressed, and gets the focus back at the close. It takes it before the opening, because it may not
+ * have it: WebKit sends the click of a label before its focus, and Safari gives none to a button. What has it then is
+ * whatever focusable box is around, a `<main tabindex="-1">` or the Dialog the field is in, and the focus would go back
+ * there. On a field that has the focus this does nothing, and sends no event.
  */
-export function openInGesture(open: () => void, target: RefObject<HTMLElement | null>): void {
+export function openInGesture(open: () => void, target: RefObject<HTMLElement | null>, field: RefObject<HTMLElement | null>): void {
+  field.current?.focus({ preventScroll: true });
   flushSync(open);
   target.current?.focus({ preventScroll: true });
 }
 
-function SearchRow({ open, children }: { open: boolean; children: ReactNode }) {
-  const row = useRef<HTMLDivElement>(null);
+/** Around an element that had to be moved into view. */
+const REVEAL_GAP = 8;
+
+/**
+ * Keeps the element with the focus in view: the focus trap moves the focus with no scroll, and a panel that changes
+ * height moves what is in it. Only the scrollers from the element up to the panel are moved, by hand: `scrollIntoView()`
+ * would move the page too. An element that is in view moves nothing.
+ */
+function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | null) {
+  if (!el || el === panel || !panel.contains(el)) return;
+  const inSearch = !!search?.contains(el);
+  // The list and the footer go under the search when the panel scrolls. Not the close button, last in the DOM but on top.
+  const underSearch =
+    !!search && !inSearch && !el.matches('[data-rop-default-close]') && !!(search.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  for (let box = el.parentElement; box; box = box.parentElement) {
+    if (box === panel || /auto|scroll/.test(getComputedStyle(box).overflowY)) {
+      const { top, bottom } = el.getBoundingClientRect();
+      const edges = box.getBoundingClientRect();
+      const bar = box === panel && underSearch ? search.getBoundingClientRect() : null;
+      const above = top - Math.max(edges.top, bar?.bottom ?? edges.top);
+      const below = bottom - edges.bottom;
+      // Half a pixel: the edges of a scrolled box are not whole numbers.
+      if (above < -0.5 || below > 0.5) {
+        // The search brings the list and the footer with it, as at the opening. An element taller than its room shows
+        // its start.
+        if (inSearch && box === panel) box.scrollTop = box.scrollHeight;
+        else box.scrollTop += above < 0 ? above - REVEAL_GAP : Math.min(below + REVEAL_GAP, top - edges.top - (bar?.height ?? 0));
+      }
+    }
+    if (box === panel) return;
+  }
+}
+
+function SearchRow({ open, row, children }: { open: boolean; row: RefObject<HTMLDivElement | null>; children: ReactNode }) {
   // At the close the panel takes the focus from the search, so the keyboard goes down with it. In an effect of a child:
   // the panel's own effect, which runs next, makes everything in it `inert`.
   useLayoutEffect(() => {
     if (!open && row.current?.contains(document.activeElement)) {
       row.current.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
     }
-  }, [open]);
+  }, [open, row]);
   return (
     <div ref={row} className={SEARCH_ROW}>
       {children}
@@ -90,21 +129,28 @@ function SearchRow({ open, children }: { open: boolean; children: ReactNode }) {
 }
 
 /**
- * The last part: the room of the safe area. A panel that has to scroll starts from here, and comes back here when its
- * height changes (the keyboard, a rotation): the search, the list and the footer are in view, and what is above is the
- * title. Where everything fits there is nothing to scroll.
+ * The last part: the room of the safe area. A panel that has to scroll starts from here: the search, the list and the
+ * footer are in view, and what is above is the title. When its height changes (the keyboard, a rotation) it comes back
+ * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. Where
+ * everything fits there is nothing to scroll.
  */
-function PanelEnd() {
+function PanelEnd({ search }: { search: RefObject<HTMLElement | null> }) {
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const panel = end.current?.closest('[role="dialog"]');
+    const panel = end.current?.closest<HTMLElement>('[role="dialog"]');
     if (!panel || typeof ResizeObserver === 'undefined') return undefined;
+    // The farthest scroll position at the last height; 0 before the first, so the panel starts from its end.
+    let last = 0;
     const observer = new ResizeObserver(() => {
-      panel.scrollTop = panel.scrollHeight;
+      const max = panel.scrollHeight - panel.clientHeight;
+      const active = document.activeElement;
+      if (panel.scrollTop >= Math.min(last, max) - 1 || search.current?.contains(active)) panel.scrollTop = max;
+      last = max;
+      reveal(panel, active, search.current);
     });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, []);
+  }, [search]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
 
@@ -120,6 +166,7 @@ export function PickerSheet({
   returnFocusRef,
 }: PickerSheetProps) {
   const searchable = isShown(search);
+  const searchRow = useRef<HTMLDivElement>(null);
   return (
     // Rendered inside the Field of its control: without this the search would take the id and the state of that control.
     <FieldContext.Provider value={null}>
@@ -130,7 +177,11 @@ export function PickerSheet({
           aria-describedby={undefined}
           labels={{ close: closeLabel }}
           returnFocusRef={returnFocusRef}
-          onFocus={keepFromField}
+          onFocus={(event) => {
+            keepFromField(event);
+            // Not for a press: the panel would move under the finger, and the row it is on would not get its click.
+            if (event.target.matches(':focus-visible')) reveal(event.currentTarget, event.target, searchRow.current);
+          }}
           onBlur={keepFromField}
           className={cn(PANEL, searchable ? PANEL_FULL : PANEL_CONTENT)}
           onOpenAutoFocus={(event) => {
@@ -143,12 +194,16 @@ export function PickerSheet({
           <SheetHeader className={searchable ? HEADER_WITH_SEARCH : undefined}>
             <SheetTitle>{title}</SheetTitle>
           </SheetHeader>
-          {searchable ? <SearchRow open={open}>{search}</SearchRow> : null}
+          {searchable ? (
+            <SearchRow open={open} row={searchRow}>
+              {search}
+            </SearchRow>
+          ) : null}
           <div className={LIST_ROOM}>
             <SheetBody className={LIST}>{children}</SheetBody>
           </div>
           {isShown(footer) ? <SheetFooter>{footer}</SheetFooter> : null}
-          <PanelEnd />
+          <PanelEnd search={searchRow} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>
