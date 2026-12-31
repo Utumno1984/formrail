@@ -1160,14 +1160,20 @@ describe('Calendar: months, years and Today', () => {
   // jsdom has no layout: the width of a month's cell and of its text are given.
   describe('a month name wider than its cell', () => {
     const widths = (cell: number, text: (month: string) => number) => {
-      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.matches('[data-value]') ? cell : 0;
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return { width: this.matches('[data-value]') ? cell : 0 } as DOMRect;
       });
-      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.parentElement?.parentElement?.matches('[data-value]') ? text(this.textContent!) : 0;
+      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        value(this: Range) {
+          return { width: text(this.startContainer.textContent!) };
+        },
       });
     };
-    afterEach(() => vi.restoreAllMocks());
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+    });
     const rows = () => within(grid()).getAllByRole('row').map((row) => within(row).getAllByRole('gridcell').length);
 
     it('one is enough for 2 columns: the focus stays on the current month, and the arrows step by 2', async () => {

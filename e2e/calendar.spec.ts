@@ -554,20 +554,22 @@ test.describe('months, years and Today', () => {
     });
   }
 
-  // The text itself (a Range), not the box around it: every line of it inside its cell, 1px clear of the sides, so that it
-  // never touches the text of the next cell.
+  // The text itself (a Range), not the box around it: inside its cell, and 2px or more from the text next to it.
   const spilling = (page: Page) =>
-    page.getByRole('gridcell').evaluateAll((cells) =>
-      cells.flatMap((cell) => {
+    page.getByRole('gridcell').evaluateAll((cells) => {
+      const all = cells.map((cell) => {
         const range = document.createRange();
         range.selectNodeContents(cell.firstElementChild!);
-        const c = cell.getBoundingClientRect();
-        const out = Array.from(range.getClientRects()).some(
-          (r) => r.left < c.left + 1 || r.right > c.right - 1 || r.top < c.top - 0.5 || r.bottom > c.bottom + 0.5,
+        return { name: cell.textContent, cell: cell.getBoundingClientRect(), text: range.getBoundingClientRect() };
+      });
+      return all.flatMap(({ name, cell, text }, i) => {
+        const out = text.left < cell.left - 0.5 || text.right > cell.right + 0.5 || text.top < cell.top - 0.5 || text.bottom > cell.bottom + 0.5;
+        const touching = all.some(
+          (other, j) => j !== i && Math.abs(other.cell.top - cell.top) < 1 && other.text.left >= text.left && other.text.left - text.right < 2,
         );
-        return out ? [cell.textContent] : [];
-      }),
-    );
+        return out || touching ? [name] : [];
+      });
+    });
   const LONG_NAMES = [
     { size: 100, widths: [320, 412], locales: ['ar-SA', 'ar-SA-u-ca-islamic-umalqura', 'ar-EG-u-ca-islamic', 'ar-u-ca-islamic-civil'] },
     { size: 200, widths: [320, 375], locales: ['vi-VN', 'fa-IR', 'en-US'] },
@@ -580,14 +582,19 @@ test.describe('months, years and Today', () => {
           await page.setViewportSize({ width, height: 800 });
           await gotoStory(page, STORY('manual'), `locale:${locale};defaultMonth:2026-03`);
           if (size !== 100) await page.addStyleTag({ content: `:root { font-size: ${size}%; }` });
-          const before = await box(page);
+          // The size, not the place: at 200% the page scrolls to the button pressed.
+          const sizeOf = async () => {
+            const { width: w, height: h } = await box(page);
+            return { w, h };
+          };
+          const before = await sizeOf();
           for (const view of ['months', 'years']) {
             const opener = page.locator(`button[id$="-${view}"]`);
             await opener.click();
             await expect(page.getByRole('gridcell')).toHaveCount(view === 'months' ? 12 : 24);
             await settleMotion(page);
             expect(await spilling(page), `${view} at ${width}px`).toEqual([]);
-            expect(await box(page)).toEqual(before);
+            expect(await sizeOf()).toEqual(before);
             await opener.click();
           }
         }

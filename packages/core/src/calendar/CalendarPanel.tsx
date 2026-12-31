@@ -70,13 +70,16 @@ export function CalendarPanel(props: CalendarPanelProps) {
     if (!disabled && (refocus.current || ref.current?.contains(document.activeElement))) focusTabStop();
     refocus.current = false;
   });
-  // Measured after each render, never back to 3 columns while open. 1px of room on each side of a text.
+  // Measured after each render, never back to 3 columns while open: the text itself (its widest line), with 1px of room on
+  // each side. Both are read as drawn, so the opening animation scales them alike. No layout (jsdom): no `Range` box.
   useIsomorphicLayoutEffect(() => {
     const panel = ref.current!;
     if (columns !== 3) return;
-    const spills = Array.from(panel.querySelectorAll<HTMLElement>('[data-value]')).some(
-      (cell) => (cell.firstElementChild!.firstElementChild as HTMLElement).offsetWidth > Math.max(cell.clientWidth - 2, 0),
-    );
+    const text = document.createRange();
+    const spills = Array.from(panel.querySelectorAll<HTMLElement>('[data-value]')).some((cell) => {
+      text.selectNodeContents(cell.firstElementChild!);
+      return (text.getBoundingClientRect?.().width ?? 0) > Math.max(cell.getBoundingClientRect().width - 2, 0);
+    });
     if (spills) {
       refocus.current = panel.contains(document.activeElement);
       setTight(true);
@@ -144,8 +147,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
                     isCurrent ? classes.current : item.unavailable ? classes.unavailable : classes.underPointer,
                   )}
                 >
-                  {/* Its own box: as wide as its longest word, which is what is measured. */}
-                  <span>{item.text}</span>
+                  {item.text}
                 </span>
               </div>
             ) : (
