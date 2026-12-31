@@ -33,6 +33,13 @@ function readText(node: Node): string {
 const common = { locale: 'en-US', timeZone: 'UTC' } as const;
 
 describe('<ChangeSummary />', () => {
+  it('leaves the padding out of its smallest height, unless the `style` given says otherwise (#1218)', () => {
+    const { rerender } = render(<ChangeSummary entries={[]} data-testid="summary" style={{ color: 'red' }} />);
+    expect(screen.getByTestId('summary')).toHaveStyle({ boxSizing: 'content-box', color: 'rgb(255, 0, 0)' });
+    rerender(<ChangeSummary entries={[]} data-testid="summary" style={{ boxSizing: 'border-box' }} />);
+    expect(screen.getByTestId('summary').style.boxSizing).toBe('border-box');
+  });
+
   it('lists the entries in order with an accessible name, one listitem each', () => {
     const entries = [
       entry({ kind: 'changed', path: 'a', label: 'Amount', before: 100, after: 120 }),
