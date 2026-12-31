@@ -225,16 +225,20 @@ interface ButtonBaseProps
   /**
    * The status of the asynchronous action this button runs. Controlled: you set it. A spinner (`pending`), a circled check
    * (`success`), a circled cross (`error`) or a warning triangle (`partial`) takes the place of `leadingIcon` (of the whole
-   * content in the icon-only sizes), at the same size, so the width never changes; `idle` shows the icon.
+   * content in the icon-only sizes), at the same size, so the width never changes; `idle` shows the icon. With a status, the
+   * icon keeps only its look from its inline `style` (colour, opacity, fill, stroke, transforms, animations) and the size,
+   * margin, min, max and flex classes on it are cleared; an `!important` class still applies. An icon hidden by the `hidden` class or `display: none` shows.
    * - `pending`: `aria-busy` and `aria-disabled`, never `disabled`, so the focus stays, in the colours of the button. A
    *   click, a tap, Enter and Space do nothing, a `submit` or `reset` button included, and the `onClick` of its ancestors is
-   *   not called; nor does a menu or dialog trigger around it act. A form sent another way (another submit button,
+   *   not called; nor does a menu or dialog trigger around it act. Enter and Space (the arrows too on a popup trigger) do not
+   *   bubble to its containers. Your `onPointerDown` and `onMouseDown` are not called either, `onClickCapture` is; a press
+   *   started while pending and released after the outcome runs the action. A form sent another way (another submit button,
    *   `requestSubmit()`) is not blocked: guard it in `onSubmit`, which also sees each repeat of an Enter held down in a field.
    * - The block starts with the render that has `pending`: set it at once in `onClick`. If you delay it, ignore further
    *   activations yourself from the first one.
    * - An outcome: the button works, and a click runs the action again. The name never changes and nothing is announced:
    *   announce the outcome yourself (a toast, or a `role="status"` region).
-   * - With any status, Enter held down activates once.
+   * - With any status, Enter held down activates once, and the repeats of a held key do not bubble.
    * - `disabled` and `disabledReason` win over `pending` (no spinner, no `aria-busy`); an outcome still shows, in grey. Do not
    *   pass `disabled` while pending, nor use a `<fieldset disabled>`: the focus would be lost.
    *
@@ -315,44 +319,49 @@ function startsAction(event: KeyboardEvent<HTMLElement>): boolean {
   return (popup !== null && popup !== 'false') || event.currentTarget.getAttribute('role') === 'combobox';
 }
 
-const skipActionKeys = (handler: KeyHandler): KeyHandler =>
-  handler &&
-  ((event) => {
-    if (!startsAction(event)) handler(event);
-  });
+/** `stop` (pending): a key held back does not bubble either, so a shortcut of a container does not act on it. */
+const skipActionKeys = (handler: KeyHandler, stop: boolean): KeyHandler => (event) => {
+  if (!startsAction(event)) handler?.(event);
+  else if (stop) event.stopPropagation();
+};
 
 /**
  * Unavailable with a reason, or pending: the handlers that would start an action are held back, whoever passed them (a Radix
  * `asChild` trigger opens its menu on a pointer down or on Enter, Space and the arrow keys, not on the click).
  */
-function withoutActionHandlers(props: ActionHandlers): ActionHandlers {
+function withoutActionHandlers(props: ActionHandlers, stop: boolean): ActionHandlers {
   return {
     ...props,
     onPointerDown: undefined,
     onMouseDown: undefined,
-    onKeyDown: skipActionKeys(props.onKeyDown),
-    onKeyUp: skipActionKeys(props.onKeyUp),
+    onKeyDown: skipActionKeys(props.onKeyDown, stop),
+    onKeyUp: skipActionKeys(props.onKeyUp, stop),
   };
 }
 
 /** With an `actionStatus`: a key held down starts nothing again, so an action that ends meanwhile is not run in a loop. */
 const ignoreHeldKeys = (handler: KeyHandler): KeyHandler => (event) => {
   if (event.repeat && startsAction(event)) {
+    event.stopPropagation();
     // The click of a repeated Enter. Space clicks on release, once.
     if (event.key === 'Enter') event.preventDefault();
   } else handler?.(event);
 };
 
+// The inline styles of an icon that are only its look, so they cannot change the box of the slot.
+const ICON_LOOK = /^(color|opacity|fill|stroke|transform|translate|rotate|scale|animation|transition)/;
+
 /**
  * The one owner of the leading slot of a button with an `actionStatus`: the shape of the status, else the icon, else an empty
- * `<svg>`. Always at the size of the button, whatever size or margin the icon sets on itself, and never the target of the pointer: a
+ * `<svg>`. Always at the size of the button, whatever box the icon sets on itself, and never the target of the pointer: a
  * press on a shape that changes before the release is still a click on the button.
  */
 function slotIcon(shape: IconElement | undefined, icon: ReactNode, size: IconSize): ReactElement {
   const own = shape ?? iconElement(icon) ?? <svg />;
   const { style } = own.props;
+  const look = style && Object.fromEntries(Object.entries(style).filter(([key]) => ICON_LOOK.test(key)));
   return (
-    <Icon size={size} className={`${iconClass(size)} pointer-events-none m-0`} style={style && { ...style, width: undefined, height: undefined }}>
+    <Icon size={size} className={`${iconClass(size)} pointer-events-none m-0 min-w-0 min-h-0 max-w-none max-h-none flex-none`} style={look}>
       {own}
     </Icon>
   );
@@ -406,7 +415,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const status = asChild ? undefined : given;
   // Two separate conditions: pending holds the activation back, and does not look unavailable.
   const pending = status === 'pending' && !disabled && !unavailable;
-  const rest = unavailable || pending ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
+  const rest = unavailable || pending ? (withoutActionHandlers(own as ActionHandlers, pending) as typeof own) : own;
   // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
   // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
   const explained = 'disabledReason' in props;
