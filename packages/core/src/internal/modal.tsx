@@ -15,6 +15,7 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type ComponentType,
+  type CSSProperties,
   type ElementRef,
   type ForwardedRef,
   type HTMLAttributes,
@@ -277,20 +278,23 @@ export const MODAL_BACKDROP =
 // panel; its 1px border is drawn inset by the last two declarations: it takes no space, so the width
 // classes are the exact outer width (the stylesheet has no box-sizing reset, see the styles test; the
 // Tailwind scan reads comments too, so the bare utility name is not written here).
-// The panel already ends above the on-screen keyboard (those two variables), so the keyboard's height published by a
-// focused Field (`--rop-keyboard-inset`, on the document's root) is reset to 0px for what the panel holds: a control
-// keeps only its own small scroll margin, and a floorplan inside does not leave the keyboard's room a second time.
-// Layers portalled to the body (popovers, the toast) are outside the panel and still read the root's value.
 // A function, not a constant: callers build their class at module level, and a `/* @__PURE__ */`
 // call is dropped by the bundler when the component is not imported (a template literal is not).
 export function modalPanelClass(placement: string): string {
   return (
-    `[--rop-vv-top:0px] [--rop-vv-h:100dvh] [--rop-keyboard-inset:0px] ${placement} ` +
+    `[--rop-vv-top:0px] [--rop-vv-h:100dvh] ${placement} ` +
     'flex flex-col overflow-hidden bg-rop-surface font-rop-sans text-rop-text ' +
     'motion-safe:data-[state=open]:animate-rop-modal-in motion-safe:data-[state=closed]:animate-rop-modal-out data-[state=closed]:pointer-events-none ' +
     '[outline:1px_solid_var(--color-rop-border)] [outline-offset:-1px]'
   );
 }
+
+// The panel already ends above the on-screen keyboard (`--rop-vv-h`), so the keyboard's height published by a focused
+// Field (`--rop-keyboard-inset`, on the document's root) is reset to 0px for what the panel holds: a control keeps only
+// its own small scroll margin, and a floorplan inside does not leave the keyboard's room a second time. Layers
+// portalled to the body (popovers, the toast) are outside the panel and still read the root's value. Inline, not in a
+// class: the shipped CSS declares no such property.
+const KEYBOARD_COUNTED = /* @__PURE__ */ (() => ({ '--rop-keyboard-inset': '0px' }) as CSSProperties)();
 
 /** Longest animation duration + delay in effect on the node, in ms (0 when it has none). */
 function animationTotalMs(node: HTMLElement): number {
@@ -623,6 +627,7 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
             {...rest}
             ref={setNode}
             className={panelClassName}
+            style={{ ...KEYBOARD_COUNTED, ...rest.style }}
             onKeyDown={(event) => {
               onKeyDown?.(event);
               keepTabInside(event, contentNode.current);

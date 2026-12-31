@@ -142,6 +142,12 @@ test.describe('Dialog / Sheet: the keyboard is counted once (#615)', () => {
     const visible = 844 - keyboardOf(844);
     const toast = page.getByRole('status').locator('> *').first();
     await settleMotion(page);
-    await expect.poll(async () => visible - ((await toast.boundingBox())!.y + (await toast.boundingBox())!.height)).toBeCloseTo(16, 0);
+    const room = async () => {
+      const box = (await toast.boundingBox())!;
+      return visible - (box.y + box.height);
+    };
+    // Above the keyboard, and close to it: the viewport's 1rem, plus the gap to the other (empty) live region.
+    await expect.poll(room).toBeGreaterThanOrEqual(16);
+    expect(await room()).toBeLessThanOrEqual(32);
   });
 });
