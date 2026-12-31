@@ -315,27 +315,40 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     ['narrower', 1280, 640, 'Duplicate', ['Edit', 'Duplicate', 'Export', '+1', 'Approve'], ['Edit', '+3', 'Approve']],
   ] as const) {
     test(`the header gets ${name} with the menu open: a double click on an action is two clicks on it @engines`, async ({ page }) => {
-      await size(page, from, 800);
-      await gotoStory(page, DATA);
-      expect(await line(page)).toEqual(before);
-      await page.evaluate(() => {
-        const w = window as unknown as { ran: string[] };
-        w.ran = [];
-        document.addEventListener('click', (event) => w.ran.push((event.target as Element).closest('button')?.textContent || 'nothing'), true);
-      });
-      await more(page).focus();
-      await page.keyboard.press('Enter');
-      await expect(page.getByRole('menu')).toBeVisible();
-      await size(page, to, 800);
-      expect(await line(page)).toEqual(before);
-      const box = (await page.locator('[role="toolbar"] > button', { hasText: pressed }).boundingBox())!;
-      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-      await page.mouse.click(x, y, { delay: 40 });
-      await frames(page);
-      // The second click of a double one: `click` with a count of 2 would be two more.
-      await page.mouse.down({ clickCount: 2 });
-      await page.mouse.up({ clickCount: 2 });
-      expect(await page.evaluate(() => (window as unknown as { ran: string[] }).ran)).toEqual([pressed, pressed]);
+      test.slow();
+      let gap = Infinity;
+      // On a slow machine the second click can come after the 400ms the bar waits: that is not a double click. Only then, again.
+      for (let i = 0; i < 6 && gap > 390; i += 1) {
+        await size(page, from, 800);
+        await gotoStory(page, DATA);
+        expect(await line(page)).toEqual(before);
+        await page.evaluate(() => {
+          const w = window as unknown as { ran: string[]; at: number[] };
+          w.ran = [];
+          w.at = [];
+          document.addEventListener('pointerdown', (event) => w.at.push(event.timeStamp), true);
+          document.addEventListener('click', (event) => (w.at.push(event.timeStamp), w.ran.push((event.target as Element).closest('button')?.textContent || 'nothing')), true);
+        });
+        await more(page).focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('menu')).toBeVisible();
+        await size(page, to, 800);
+        expect(await line(page)).toEqual(before);
+        const box = (await page.locator('[role="toolbar"] > button', { hasText: pressed }).boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        await page.mouse.click(x, y, { delay: 40 });
+        await frames(page);
+        // The second click of a double one: `click` with a count of 2 would be two more.
+        await page.mouse.down({ clickCount: 2 });
+        await page.mouse.up({ clickCount: 2 });
+        const { ran, at } = await page.evaluate(() => {
+          const w = window as unknown as { ran: string[]; at: number[] };
+          return { ran: w.ran, at: w.at };
+        });
+        gap = at[2]! - at[1]!;
+        if (gap <= 390) expect(ran).toEqual([pressed, pressed]);
+      }
+      expect(gap, 'precondition: a double click').toBeLessThanOrEqual(390);
       await expect.poll(() => line(page)).toEqual(after);
     });
   }
