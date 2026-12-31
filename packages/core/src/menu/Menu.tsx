@@ -17,6 +17,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type SVGProps,
+  type CSSProperties,
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
@@ -447,7 +448,14 @@ const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywher
 // an inner box or a pseudo-element as tall as the row would be one more part of the item's own flex line, and move what
 // a `gap` or a `justify-*` of the consumer places. An item of the anchored menu has no height to keep, and no inline style.
 const PANEL_BODY =
-  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
+  'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-[var(--rop-menu-row-max,none)] pointer-coarse:[&_[role=menuitem]]:min-h-9';
+// A row of the panel with that box, given the whole width of the list by the application, would add its padding to it and be
+// cut at the end. Its largest width is then the list less the padding (`ps-3 pe-3`), read by PANEL_BODY in place of `none`.
+// A `style` of the application with another `boxSizing` has no such cap.
+const panelRowBox = (panel: boolean, own: CSSProperties | undefined) => {
+  const style: CSSProperties | undefined = panel ? { ...contentBox, ...own } : own;
+  return { style, cap: panel && style?.boxSizing === 'content-box' && '[--rop-menu-row-max:calc(100%-(--spacing(6)))]' };
+};
 // Its glyph ends where the icons of the items do. An icon alone, not a row of the list: the fill is the pointer's, and from
 // the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
@@ -638,7 +646,8 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
   /**
    * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
    * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
-   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does.
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel is at most as
+   * wide as the list, `w-full` included: a `max-w-*` utility has no effect there, `style={{ maxWidth }}` does.
    */
   className?: string;
   /**
@@ -771,6 +780,7 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
     const { panel } = useMenuContext('MenuItem');
     const content = withMark(tone, children);
+    const box = panelRowBox(panel, rest.style);
     useDisabledWithoutReasonWarning('MenuItem', !!disabled && !unavailable, node, rest.textValue);
     return (
       <RadixMenu.Item
@@ -789,8 +799,8 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
-        style={panel ? { ...contentBox, ...rest.style } : rest.style}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className, box.cap)}
+        style={box.style}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
@@ -809,7 +819,8 @@ export interface MenuLinkItemProps
   /**
    * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
    * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
-   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does.
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel is at most as
+   * wide as the list, `w-full` included: a `max-w-*` utility has no effect there, `style={{ maxWidth }}` does.
    */
   className?: string;
   /** Where the item leads: it is rendered as a real `<a href>`. Without one the item is meaningless: use a `MenuItem` for an action. Not rendered while `disabled`. */
@@ -888,6 +899,7 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
     const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuLinkItem', disabledProp && !unavailable, node, textValue);
     const { setOpen, triggerRef, contentRef, panel } = useMenuContext('MenuLinkItem');
+    const box = panelRowBox(panel, rest.style);
     // Radix turns Space (outside a typeahead search) into a click on the item, after this item's keydown handler.
     // Cancelling the keydown would also drop the Space from a typeahead search, so the click is stopped instead.
     // Cleared after the keydown's dispatch: a Space that started no click (typeahead) never blocks a later click.
@@ -952,8 +964,8 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
-          style={panel ? { ...contentBox, ...rest.style } : rest.style}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className, box.cap)}
+          style={box.style}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>

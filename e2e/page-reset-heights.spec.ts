@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { settle } from './helpers/motion';
-import { expectPlayToPass } from './helpers/story';
+import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // Touch heights and reserved room under the `box-sizing` reset most applications have, an unlayered rule (#1218). The
 // reset is there from the start, as in an application, so that what the library measures in script is covered too.
@@ -172,5 +172,44 @@ test.describe('A summary as wide and tall as its container under a border-box pa
       });
       expect(size).toEqual({ width: 600, height: 700 });
     });
+  }
+});
+
+// A row the application gives the whole width of the list (`w-full`) stays in the panel, what it has at its end included,
+// with and without the reset. The rows with a `box-sizing: border-box` of their own `style` are 36px, as declared.
+const ROW_HEIGHTS = { full: 48, 'full-long': 52, 'full-max': 48, 'full-border-box': 36, 'border-box': 36, plain: 48 };
+
+test.describe('Rows of a bottom panel as wide as the list, touch @touch', () => {
+  for (const direction of ['ltr', 'rtl']) {
+    for (const reset of [false, true]) {
+      test(`${direction}, ${reset ? 'with' : 'without'} the reset`, async ({ page }) => {
+        await page.setViewportSize(PHONE);
+        await page.addInitScript((dir) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.dir = dir)), direction);
+        if (reset) await fromTheStart(page, RESET);
+        await gotoStory(page, 'internal-menupanelrowfixture--wide-rows');
+        const panel = page.getByRole('menu');
+        await expect(panel).toHaveAttribute('data-presentation', 'sheet');
+        await expect(panel).toHaveCSS('direction', direction);
+        await settle(panel);
+        const rows = await panel.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [...el.querySelectorAll('[data-row]')].map((row) => {
+            const { left, right, width, height } = row.getBoundingClientRect();
+            const end = row.querySelector('[data-row-end]')!.getBoundingClientRect();
+            return {
+              row: row.getAttribute('data-row'),
+              // The list has 4px of padding on each side.
+              width: Math.round(width - (box.width - 8)),
+              height: Math.round(height),
+              inside: left >= box.left && right <= box.right && end.left >= left && end.right <= right,
+            };
+          });
+        });
+        const expected = ['item', 'link'].flatMap((part) =>
+          Object.entries(ROW_HEIGHTS).map(([id, height]) => ({ row: `${part}-${id}`, width: 0, height, inside: true })),
+        );
+        expect(rows).toEqual(expected);
+      });
+    }
   }
 });

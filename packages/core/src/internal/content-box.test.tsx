@@ -48,4 +48,23 @@ describe('contentBox', () => {
     render(<Page presentation={presentation} style={{ opacity: 0.5 }} />);
     expect(screen.getByTestId(part).style).toMatchObject({ boxSizing: '', opacity: '0.5' });
   });
+
+  // The cap of a row given the whole width of the list: only where the row has the inline box, which would add its padding.
+  const capped = (part: string) => screen.getByTestId(part).className.includes('--rop-menu-row-max');
+
+  it.each(['item', 'link'])('%s of a panel: capped to the list less its padding', (part) => {
+    render(<Page presentation="sheet" />);
+    expect(capped(part)).toBe(true);
+  });
+
+  it.each([
+    ['item', 'sheet', { boxSizing: 'border-box' }],
+    ['link', 'sheet', { boxSizing: 'border-box' }],
+    ['item', 'menu', undefined],
+    ['link', 'menu', undefined],
+    ['item', 'menu', { boxSizing: 'content-box' }],
+  ] as const)('%s (%s, %o): no cap without the inline box of the library', (part, presentation, style) => {
+    render(<Page presentation={presentation} style={style} />);
+    expect(capped(part)).toBe(false);
+  });
 });
