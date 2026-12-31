@@ -792,6 +792,23 @@ describe('Menu', () => {
     }
   });
 
+  it('Tab with nothing tabbable after the trigger: the focus leaves the page, it does not go back to the trigger', async () => {
+    const user = userEvent.setup();
+    // jsdom has no layout: nothing is tabbable, as after the last control of a page.
+    render(<Demo />);
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+    const frames = holdFrames();
+    const moves = recordFocus();
+    await user.keyboard('{Tab}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    frames.release();
+    moves.stop();
+    expect(moves.moves).toEqual([]);
+    expect(document.body).toHaveFocus();
+  });
+
   it('a Tab that the application refused to close on says nothing about the next close', async () => {
     const user = userEvent.setup();
     function Host() {
