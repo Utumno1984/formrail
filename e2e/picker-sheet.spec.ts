@@ -181,7 +181,7 @@ test.describe('focus', () => {
     await openPicker(page);
     await searchOf(page).evaluate((search) => {
       search.addEventListener('focusout', (event) => {
-        const next = event.relatedTarget as HTMLElement | null;
+        const next = (event as FocusEvent).relatedTarget as HTMLElement | null;
         (window as unknown as { __next: unknown }).__next = [next?.getAttribute('role') ?? 'nothing', search.isConnected];
       });
     });
