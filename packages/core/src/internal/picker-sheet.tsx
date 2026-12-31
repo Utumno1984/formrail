@@ -15,7 +15,7 @@ const PANEL_FULL = 'h-[calc(var(--rop-vv-h)-env(safe-area-inset-top)-0.5rem)] ma
 const PANEL_CONTENT = 'max-h-[calc(var(--rop-vv-h)*0.85)]';
 // The search closes the header: one line, below it.
 const HEADER_WITH_SEARCH = 'border-b-0 pb-0';
-const SEARCH_ROW = 'shrink-0 border-b border-rop-border px-6 py-3';
+const SEARCH_ROW = 'flex shrink-0 flex-col border-b border-rop-border px-6 py-3';
 // 12px, and the 12px of a row: the texts of the rows start where the title does.
 const LIST = 'px-3 py-2';
 
