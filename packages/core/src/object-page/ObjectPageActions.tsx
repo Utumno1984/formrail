@@ -19,7 +19,7 @@ export interface ObjectPageActionsProps {
    * the highest `priority` that is not destructive. The array may be a new one at every render. With none, nothing is rendered.
    */
   items: readonly ActionBarAction[];
-  /** Accessible name of the toolbar. Default `Page actions`. */
+  /** Accessible name of the toolbar. */
   'aria-label'?: string;
   /** Texts for localization. */
   labels?: ObjectPageActionsLabels;
