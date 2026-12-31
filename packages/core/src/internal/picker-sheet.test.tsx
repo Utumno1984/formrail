@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createRef, StrictMode, useRef, useState, type FocusEvent, type ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { openInGesture, PickerSheet, type PickerSheetProps } from './picker-sheet';
@@ -238,7 +238,7 @@ describe('PickerSheet', () => {
 
   describe('a panel that has to scroll', () => {
     /** The visible heights: a panel at 0, and in it, from the top of its content, the parts below. */
-    const PARTS = { close: [16, 40], title: [16, 440], search: [460, 540], list: [540, 640], row: [540, 584], far: [1000, 1044], done: [650, 690] } as const;
+    const PARTS = { close: [16, 40], link: [100, 130], search: [460, 540], list: [540, 640], row: [540, 584], far: [1000, 1044], done: [650, 690] } as const;
     const CONTENT = 700;
     const LIST_CONTENT = 600;
 
@@ -265,7 +265,7 @@ describe('PickerSheet', () => {
         },
       );
       render(
-        <Host footer={<button type="button">Done</button>}>
+        <Host title={<button type="button">City</button>} footer={<button type="button">Done</button>}>
           <button type="button">Rome</button>
           <button type="button">Milan</button>
         </Host>,
@@ -299,6 +299,7 @@ describe('PickerSheet', () => {
       const close = screen.getByRole('button', { name: 'Close: City' });
       const done = screen.getByText('Done');
       place(close, 'close');
+      place(screen.getByRole('button', { name: 'City' }), 'link');
       place(row, 'search');
       place(searchBox(), 'search');
       place(list, 'list');
@@ -320,6 +321,10 @@ describe('PickerSheet', () => {
       dialog.scrollTop = 0;
       resize(200);
       expect(dialog.scrollTop).toBe(500);
+      // Also with the search in view already.
+      dialog.scrollTop = 440;
+      resize(210);
+      expect(dialog.scrollTop).toBe(490);
     });
 
     it('stays at its end with the focus elsewhere, at each step of a keyboard that comes and goes', () => {
@@ -377,6 +382,30 @@ describe('PickerSheet', () => {
       expect(dialog.scrollTop).toBe(390);
     });
 
+    it('an element of the title, above the search, is not taken as under it', () => {
+      const { dialog, resize } = layout();
+      resize();
+      focus(screen.getByRole('button', { name: 'City' }));
+      expect(dialog.scrollTop).toBe(92);
+      resize(290);
+      expect(dialog.scrollTop).toBe(92);
+    });
+
+    it('a scroller in the row of the search moves by what is needed, not to its end', () => {
+      const { dialog, done, resize } = layout();
+      resize();
+      const row = searchBox().parentElement!;
+      row.style.overflowY = 'auto';
+      row.scrollTop = 30;
+      const { height, top } = row.getBoundingClientRect();
+      searchBox().getBoundingClientRect = () => new DOMRect(0, top - 10, 100, height / 2);
+      Object.defineProperty(row, 'scrollHeight', { value: 500 });
+      focus(done);
+      focus(searchBox());
+      expect(row.scrollTop).toBe(12);
+      expect(dialog.scrollTop).toBe(400);
+    });
+
     it('an element under the search, which stays in place, is not in view', () => {
       const { dialog, done, list, resize } = layout();
       // 72px of search and 28px of list.
@@ -432,9 +461,22 @@ describe('PickerSheet', () => {
       const { dialog, resize } = layout();
       resize();
       dialog.scrollTop = 100;
+      // What is around the panel can scroll, and what has the focus is out of it.
+      const around = [document.documentElement, document.body];
+      for (const [i, el] of around.entries()) {
+        el.style.overflowY = 'auto';
+        vi.spyOn(el, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 1000 * (i + 1), 100, 100));
+      }
+      onTestFinished(() => around.forEach((el) => el.removeAttribute('style')));
       focus(dialog);
       resize(290);
       expect(dialog.scrollTop).toBe(100);
+      focus(screen.getByText('Done'));
+      dialog.scrollTop = 100;
+      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+      resize(300);
+      expect(dialog.scrollTop).toBe(100);
+      expect(around.map((el) => el.scrollTop)).toEqual([0, 0]);
     });
 
     it('is not watched any more once closed', () => {
@@ -442,9 +484,8 @@ describe('PickerSheet', () => {
       resize();
       fireEvent.keyDown(searchBox(), { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
-      dialog.scrollTop = 0;
-      resize();
-      expect(dialog.scrollTop).toBe(0);
+      resize(200);
+      expect(dialog.scrollTop).toBe(400);
     });
   });
 

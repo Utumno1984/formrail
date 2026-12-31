@@ -144,7 +144,7 @@ function PanelEnd({ search }: { search: RefObject<HTMLElement | null> }) {
     const observer = new ResizeObserver(() => {
       const max = panel.scrollHeight - panel.clientHeight;
       const active = document.activeElement;
-      if (panel.scrollTop >= Math.min(last, max) - 1 || search.current?.contains(active)) panel.scrollTop = max;
+      if (panel.scrollTop >= last - 1 || search.current?.contains(active)) panel.scrollTop = max;
       last = max;
       reveal(panel, active, search.current);
     });
