@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+import { gotoStory } from './helpers/story';
+
+// #1215: Tab stays in a Dialog and in a Sheet while Radix's focus trap is paused. Radix resumes it in a timer of 0 ms after
+// a layer above has closed: the tests hold that timer, so "the focus is back, the trap is not" does not depend on the machine.
+type Held = Window & { __held?: (() => void)[] | null };
+
+const PANELS = ['Dialog', 'Sheet'] as const;
+const POSITIONS = { last: ['Tab'], first: ['Shift+Tab'], only: ['Tab', 'Shift+Tab'] };
+
+const open = async (page: Page, panel: string, control: string, position: string) => {
+  await page.addInitScript(() => {
+    const w = window as Held;
+    const original = w.setTimeout.bind(w) as (cb: () => void, ms?: number) => number;
+    w.setTimeout = ((cb: () => void, ms?: number) => (w.__held && !ms ? w.__held.push(cb) : original(cb, ms))) as typeof w.setTimeout;
+  });
+  await gotoStory(page, 'internal-modaltabguardfixture--manual', `panel:${panel};control:${control};position:${position}`);
+  await expect(page.getByRole('dialog')).toBeVisible();
+};
+const hold = (page: Page) => page.evaluate(() => void ((window as Held).__held = []));
+/** Runs what was held and says how many timers it was. */
+const release = (page: Page) =>
+  page.evaluate(() => {
+    const held = (window as Held).__held!;
+    (window as Held).__held = null;
+    held.forEach((run) => run());
+    return held.length;
+  });
+
+const name = (page: Page) => page.getByRole('textbox', { name: 'Name' });
+/** Where the focus is: in the panel, or the name of what has it outside. */
+const place = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement!;
+    return el.closest('[aria-modal="true"]') ? 'panel' : `outside: ${el.tagName} ${el.textContent!.slice(0, 20)}`;
+  });
+
+const CONTROLS = {
+  select: { opener: (page: Page) => page.getByRole('combobox'), key: 'ArrowDown', layer: '[role="option"]:focus' },
+  menu: { opener: (page: Page) => page.getByRole('button', { name: 'Actions' }), key: 'Enter', layer: '[role="menuitem"]:focus' },
+  // From its field, the first of the two stops of a DatePicker, or from its button, the last one.
+  date: { opener: (page: Page) => page.getByRole('button', { name: /Choose date/ }), key: 'Enter', layer: '[role="gridcell"]:focus, [role="gridcell"] :focus' },
+};
+
+for (const panel of PANELS)
+  for (const [control, { opener, key, layer }] of Object.entries(CONTROLS))
+    for (const [position, tabs] of Object.entries(POSITIONS))
+      test(`${panel}, ${control} as the ${position} stop: Tab before the trap resumes stays in the panel @engines`, async ({ page }) => {
+        await open(page, panel, control, position);
+        for (const tab of tabs)
+          for (const close of ['Escape', 'Enter', 'Escape']) {
+            const step = `${close} then ${tab}`;
+            const fromField = control === 'date' && tab === 'Shift+Tab';
+            const from = fromField ? page.getByRole('textbox', { name: 'Due date' }) : opener(page);
+            await from.focus();
+            await page.keyboard.press(fromField ? 'Alt+ArrowDown' : key);
+            await expect(page.locator(layer), step).toHaveCount(1);
+            await hold(page);
+            await page.keyboard.press(close);
+            await expect(from, step).toBeFocused();
+            await page.keyboard.press(tab);
+            expect(await place(page), step).toBe('panel');
+            if (position !== 'only') await expect(name(page), step).toBeFocused();
+            expect(await release(page), `${step}: the trap was still paused`).toBeGreaterThan(0);
+            await page.keyboard.press(tab);
+            expect(await place(page), `${step}, once more`).toBe('panel');
+          }
+      });
+
+for (const panel of PANELS)
+  for (const position of ['last', 'first'] as const)
+    test(`${panel}, Select as the ${position} stop: Escape or Enter and Tab with no pause @engines`, async ({ page }) => {
+      await open(page, panel, 'select', position);
+      for (const close of ['Escape', 'Enter', 'Escape', 'Enter']) {
+        await page.getByRole('combobox').focus();
+        await page.keyboard.press('ArrowDown');
+        await expect(page.locator('[role="option"]:focus')).toHaveCount(1);
+        await Promise.all([page.keyboard.press(close), page.keyboard.press(POSITIONS[position][0]!)]);
+        await expect(page.getByRole('listbox')).toHaveCount(0);
+        expect(await place(page), close).toBe('panel');
+      }
+    });
+
+test('with a popover open from the panel, Tab from the last stop goes into it @engines', async ({ page }) => {
+  await open(page, 'Dialog', 'popover', 'last');
+  const details = page.getByRole('button', { name: 'Details' });
+  await details.focus();
+  await page.keyboard.press('Enter');
+  const inside = page.getByRole('button', { name: 'In the popover' });
+  await expect(inside).toBeFocused();
+  await details.focus();
+  await page.keyboard.press('Tab');
+  await expect(inside).toBeFocused();
+  // Backwards from the first stop there is only the page: the focus stays in the panel.
+  await name(page).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(details).toBeFocused();
+});
+
+test('with an active trap a frame is still a stop of the panel @engines', async ({ page }) => {
+  await open(page, 'Sheet', 'frame', 'first');
+  await name(page).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('iframe')).toBeFocused();
+  await name(page).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('iframe')).toBeFocused();
+});
