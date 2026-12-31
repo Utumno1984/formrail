@@ -310,6 +310,27 @@ for (const [name, viewport] of VIEWPORTS) {
 
 type KeyboardWindow = { __setKeyboard: (px: number) => void };
 
+/** Replaces the visual viewport with one whose bottom `__setKeyboard(px)` raises (one `resize` per call). */
+const installKeyboard = (page: Page) =>
+  page.addInitScript(() => {
+    const target = new EventTarget();
+    let keyboard = 0;
+    const vv = Object.defineProperties(target, {
+      offsetTop: { value: 0 },
+      offsetLeft: { value: 0 },
+      pageTop: { value: 0 },
+      pageLeft: { value: 0 },
+      scale: { value: 1 },
+      height: { get: () => window.innerHeight - keyboard },
+      width: { get: () => window.innerWidth },
+    });
+    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+    (window as unknown as KeyboardWindow).__setKeyboard = (px) => {
+      keyboard = px;
+      target.dispatchEvent(new Event('resize'));
+    };
+  });
+
 // The virtual keyboard, with the visual viewport replaced by a controllable stand-in (the technique of
 // e2e/field.spec.ts and e2e/object-page-layout.spec.ts: chromium only, like every keyboard stand-in in the
 // repo). With the keyboard open, each field reached with Tab or Shift+Tab is below the Anchor Bar and above the
@@ -319,24 +340,7 @@ test.describe('Object Page: the focus is never under the Anchor Bar nor the virt
   const KEYBOARD = 380;
 
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      const target = new EventTarget();
-      let keyboard = 0;
-      const vv = Object.defineProperties(target, {
-        offsetTop: { value: 0 },
-        offsetLeft: { value: 0 },
-        pageTop: { value: 0 },
-        pageLeft: { value: 0 },
-        scale: { value: 1 },
-        height: { get: () => window.innerHeight - keyboard },
-        width: { get: () => window.innerWidth },
-      });
-      Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-      (window as unknown as KeyboardWindow).__setKeyboard = (px) => {
-        keyboard = px;
-        target.dispatchEvent(new Event('resize'));
-      };
-    });
+    await installKeyboard(page);
     await gotoStory(page, STORY);
     await page.locator(SCROLLER).evaluate((el) => {
       (document.activeElement as HTMLElement | null)?.blur();
@@ -373,3 +377,119 @@ test.describe('Object Page: the focus is never under the Anchor Bar nor the virt
     }
   });
 });
+
+// #683: a field partly covered by the save bar (11px of its control left above it), pressed with a real pointer, ends
+// whole above the bar: at once, before anything is typed, and after the first character. The keyboard of the second
+// half is the stand-in above (chromium only) and opens after the press, as on a phone.
+const PRESSED = 'Site name';
+const STRIP = 11;
+
+/** The focused control's Field against the scroller's edge and the keyboard, once the scroller stands still. */
+async function fieldSpot(page: Page) {
+  await settle(page);
+  return page.evaluate((selector) => {
+    const scroller = document.querySelector(selector) as HTMLElement;
+    const field = document.activeElement!.closest('[data-state]') as HTMLElement;
+    const box = field.getBoundingClientRect();
+    const edge = scroller.getBoundingClientRect();
+    return {
+      aboveBar: edge.bottom - box.bottom,
+      aboveKeyboard: window.visualViewport!.height - box.bottom,
+      underPinned: box.top - edge.top - parseFloat(getComputedStyle(scroller).getPropertyValue('--rop-object-page-sticky-offset')),
+    };
+  }, SCROLLER);
+}
+
+/** Scrolls so that only `visible` px of the control of `name` are above the save bar; returns the point to press. */
+async function leaveStrip(page: Page, name: string, visible: number) {
+  return page.getByRole('textbox', { name, exact: true }).evaluate(
+    (el, { selector, visible }) => {
+      const scroller = document.querySelector(selector) as HTMLElement;
+      scroller.scrollTop += el.getBoundingClientRect().top - (scroller.getBoundingClientRect().bottom - visible);
+      const box = el.getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: scroller.getBoundingClientRect().bottom - visible / 2 };
+    },
+    { selector: SCROLLER, visible },
+  );
+}
+
+for (const viewport of [
+  { width: 375, height: 667 },
+  { width: 412, height: 830 },
+  { width: 768, height: 1024 },
+]) {
+  for (const pointer of ['click', 'tap'] as const) {
+    const press = (page: Page, at: { x: number; y: number }) =>
+      pointer === 'click' ? page.mouse.click(at.x, at.y) : page.touchscreen.tap(at.x, at.y);
+
+    test.describe(`Object Page: a partly covered field pressed with a pointer (${pointer}, ${viewport.width}x${viewport.height})`, () => {
+      test.use({ viewport, hasTouch: pointer === 'tap' });
+      const input = (page: Page) => page.getByRole('textbox', { name: PRESSED, exact: true });
+
+      test('without the keyboard it ends whole above the save bar @engines', async ({ page }) => {
+        await gotoStory(page, STORY);
+        await press(page, await leaveStrip(page, PRESSED, STRIP));
+        await expect(input(page)).toBeFocused();
+        for (const moment of ['after the press', 'after one character']) {
+          if (moment === 'after one character') await page.keyboard.type('a');
+          const s = await fieldSpot(page);
+          expect(s.aboveBar, moment).toBeGreaterThanOrEqual(7);
+          expect(s.underPinned, moment).toBeGreaterThanOrEqual(-0.5);
+        }
+      });
+
+      test('with the keyboard it ends 8px above it', async ({ page }) => {
+        const keyboard = Math.round(viewport.height * 0.45);
+        await installKeyboard(page);
+        await gotoStory(page, STORY);
+        await press(page, await leaveStrip(page, PRESSED, STRIP));
+        await expect(input(page)).toBeFocused();
+        await page.evaluate((px) => (window as unknown as KeyboardWindow).__setKeyboard(px), keyboard);
+        for (const moment of ['after the keyboard', 'after one character']) {
+          if (moment === 'after one character') await page.keyboard.type('a');
+          const s = await fieldSpot(page);
+          expect(Math.abs(s.aboveKeyboard - 8), `${moment}: ${s.aboveKeyboard}px above the keyboard`).toBeLessThanOrEqual(1);
+          expect(s.aboveBar, moment).toBeGreaterThanOrEqual(0);
+          expect(s.underPinned, moment).toBeGreaterThanOrEqual(-0.5);
+        }
+      });
+
+      test('a field already whole on the screen does not move @engines', async ({ page }) => {
+        await gotoStory(page, STORY);
+        await leaveStrip(page, PRESSED, 200);
+        const before = await labelTops(page);
+        const box = (await input(page).boundingBox())!;
+        await press(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        await expect(input(page)).toBeFocused();
+        await settle(page);
+        expect(await labelTops(page)).toEqual(before);
+        await page.keyboard.type('a');
+        await settle(page);
+        expect(await labelTops(page)).toEqual(before);
+      });
+    });
+  }
+
+  test.describe(`Object Page: a save bar that grows while the user types (${viewport.width}x${viewport.height})`, () => {
+    test.use({ viewport });
+
+    test('the focused field stays whole above it @engines', async ({ page }) => {
+      await gotoStory(page, 'internal-growingsavebarfixture--manual');
+      const input = page.getByRole('textbox', { name: 'Reference', exact: true });
+      // Flush with the bar, as after the press above.
+      await input.evaluate((el, selector) => {
+        const scroller = document.querySelector(selector) as HTMLElement;
+        const field = el.closest('[data-state]')!;
+        scroller.scrollTop += field.getBoundingClientRect().bottom - (scroller.getBoundingClientRect().bottom - 8);
+      }, SCROLLER);
+      await input.focus();
+      const footer = page.locator('[data-object-page-footer]');
+      const heightBefore = (await footer.boundingBox())!.height;
+      await page.keyboard.type('abcde');
+      await expect(page.getByRole('button', { name: 'Show details' })).toBeVisible();
+      expect((await footer.boundingBox())!.height, 'the save bar grew').toBeGreaterThan(heightBefore + 8);
+      const s = await fieldSpot(page);
+      expect(s.aboveBar).toBeGreaterThanOrEqual(0);
+    });
+  });
+}
