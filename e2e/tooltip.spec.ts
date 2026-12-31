@@ -440,3 +440,16 @@ test.describe('touch @touch', () => {
     await expect(tooltips(page)).toHaveCount(0);
   });
 });
+
+// The Toolbar's tooltips only show the buttons' names (`relationship="label"`).
+test('a tooltip that is the label: on keyboard focus the name is there once and there is no description', async ({ page }) => {
+  await gotoStory(page, STORY('toolbar'));
+  await page.keyboard.press('Tab');
+  const trigger = page.getByRole('button', { name: 'Edit', exact: true });
+  await expect(trigger).toBeFocused();
+  await expect(tooltips(page)).toHaveText('Edit');
+  await expect(trigger).not.toHaveAttribute('aria-describedby');
+  await expect(trigger).toHaveAccessibleName('Edit');
+  await expect(trigger).toHaveAccessibleDescription('');
+  await expect(trigger).toMatchAriaSnapshot(`- button "Edit"`);
+});

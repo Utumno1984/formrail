@@ -1,8 +1,9 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createRef, useState } from 'react';
+import { createRef, forwardRef, StrictMode, useState, type ButtonHTMLAttributes } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Button } from '../button/Button';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Tooltip, TooltipProvider } from './Tooltip';
 
 beforeAll(() => {
@@ -474,5 +475,362 @@ describe('Tooltip: unmount', () => {
     rerender(<div />);
     expect(queryTooltip()).toBeNull();
     expect(document.body.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
+  });
+});
+
+const pause = (ms = 30) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+
+describe('Tooltip: relationship="label"', () => {
+  const byName = (name = 'Delete') => screen.getByRole('button', { name });
+
+  it('label: no description while open (hover)', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip content="Delete" relationship="label" delayDuration={0}>
+        <Button aria-label="Delete">x</Button>
+      </Tooltip>,
+    );
+    const button = byName();
+    await user.hover(button);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Delete');
+    // Radix did open it on this trigger.
+    expect(button).toHaveAttribute('data-state', 'delayed-open');
+    expect(button).not.toHaveAttribute('aria-describedby');
+    expect(button).toHaveAccessibleName('Delete');
+  });
+
+  it('label: no description while open (keyboard)', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip content="Delete" relationship="label">
+        <Button aria-label="Delete">x</Button>
+      </Tooltip>,
+    );
+    await user.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Delete');
+    expect(byName()).not.toHaveAttribute('aria-describedby');
+    expect(byName()).toHaveAccessibleName('Delete');
+  });
+
+  it('label: no description while open (controlled)', async () => {
+    render(
+      <Tooltip content="Delete" relationship="label" open>
+        <Button aria-label="Delete">x</Button>
+      </Tooltip>,
+    );
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Delete');
+    expect(byName()).not.toHaveAttribute('aria-describedby');
+  });
+
+  const OwnDescription = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement>>(function OwnDescription(
+    props,
+    ref,
+  ) {
+    return (
+      <button type="button" ref={ref} aria-describedby="own" {...props}>
+        Delete
+      </button>
+    );
+  });
+
+  for (const relationship of ['label', 'description'] as const) {
+    it(`${relationship}: the trigger's own description is kept, closed and open`, async () => {
+      const user = userEvent.setup();
+      render(
+        <>
+          <Tooltip content="Delete" relationship={relationship} delayDuration={0}>
+            <Button aria-describedby="hint error">Delete</Button>
+          </Tooltip>
+          <p id="hint">Hint</p>
+        </>,
+      );
+      expect(byName()).toHaveAttribute('aria-describedby', 'hint error');
+      await user.hover(byName());
+      const tooltip = await screen.findByRole('tooltip');
+      expect(byName().getAttribute('aria-describedby')!.split(' ').sort()).toEqual(
+        (relationship === 'label' ? ['hint', 'error'] : ['hint', 'error', tooltip.id]).sort(),
+      );
+    });
+  }
+
+  it('label: a description a custom trigger sets itself, before its props, is not erased', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip content="Delete" relationship="label" delayDuration={0}>
+        <OwnDescription />
+      </Tooltip>,
+    );
+    expect(byName()).toHaveAttribute('aria-describedby', 'own');
+    await user.hover(byName());
+    await screen.findByRole('tooltip');
+    expect(byName()).toHaveAttribute('aria-describedby', 'own');
+  });
+
+  it('the attribute follows a relationship that changes while open, and the trigger is not remounted', async () => {
+    const user = userEvent.setup();
+    const ref = vi.fn();
+    const at = (relationship: 'label' | 'description') => (
+      <Tooltip content="Delete" relationship={relationship} delayDuration={0}>
+        <Button ref={ref}>Delete</Button>
+      </Tooltip>
+    );
+    const { rerender } = render(at('description'));
+    const button = byName();
+    await user.tab();
+    const tooltip = await screen.findByRole('tooltip');
+    expect(button).toHaveAttribute('aria-describedby', tooltip.id);
+    ref.mockClear();
+    rerender(at('label'));
+    expect(button).not.toHaveAttribute('aria-describedby');
+    expect(byName()).toBe(button);
+    expect(button).toHaveFocus();
+    rerender(at('description'));
+    expect(button).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id);
+    expect(byName()).toBe(button);
+    expect(ref).not.toHaveBeenCalled();
+  });
+
+  it('a disabled trigger wrapped by disabledTriggerFocusable keeps the description and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const { container } = render(
+      <Tooltip content="Delete" relationship="label" disabledTriggerFocusable>
+        <Button disabled>Delete</Button>
+      </Tooltip>,
+    );
+    const span = container.querySelector<HTMLElement>('span[tabindex="0"]')!;
+    await user.tab();
+    const tooltip = await screen.findByRole('tooltip');
+    expect(span).toHaveAttribute('aria-describedby', tooltip.id);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('wrapped in a focusable span');
+  });
+
+  it('an enabled trigger with disabledTriggerFocusable is not described', async () => {
+    const user = userEvent.setup();
+    render(
+      <Tooltip content="Delete" relationship="label" disabledTriggerFocusable>
+        <Button>Delete</Button>
+      </Tooltip>,
+    );
+    await user.tab();
+    await screen.findByRole('tooltip');
+    expect(byName()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('empty content: no tooltip, no attribute, no warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const { container } = render(
+      <Tooltip content="" relationship="label" open>
+        <button type="button" />
+      </Tooltip>,
+    );
+    await user.tab();
+    await pause();
+    expect(queryTooltip()).toBeNull();
+    expect(container.querySelector('button')).not.toHaveAttribute('aria-describedby');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('content that is not a string is allowed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(
+      <Tooltip content={<kbd>Del</kbd>} relationship="label" open>
+        <Button aria-label="Delete">x</Button>
+      </Tooltip>,
+    );
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Del');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("another asChild trigger inside still gets its props and the consumer's ref", async () => {
+    const user = userEvent.setup();
+    const ref = createRef<HTMLButtonElement>();
+    render(
+      <Dialog>
+        <Tooltip content="Delete" relationship="label" delayDuration={0}>
+          <DialogTrigger asChild>
+            <Button ref={ref}>Delete</Button>
+          </DialogTrigger>
+        </Tooltip>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Confirm</DialogTitle>
+        </DialogContent>
+      </Dialog>,
+    );
+    const button = byName();
+    expect(ref.current).toBe(button);
+    expect(button).toHaveAttribute('aria-haspopup', 'dialog');
+    await user.hover(button);
+    await screen.findByRole('tooltip');
+    expect(button).not.toHaveAttribute('aria-describedby');
+    await user.click(button);
+    expect(await screen.findByRole('dialog', { name: 'Confirm' })).toBeInTheDocument();
+  });
+});
+
+describe('Tooltip: relationship="label" warns in development about a trigger with no name', () => {
+  const PREFIX = '[formrail] <Tooltip relationship="label">';
+  const spy = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('once per mount, when it opens, also in StrictMode', async () => {
+    const warn = spy();
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <Tooltip content="Delete" relationship="label" delayDuration={0}>
+          <button type="button" aria-label="  " />
+        </Tooltip>
+      </StrictMode>,
+    );
+    expect(warn).not.toHaveBeenCalled();
+    const button = screen.getByRole('button');
+    for (let i = 0; i < 2; i += 1) {
+      await user.tab();
+      await screen.findByRole('tooltip');
+      await user.keyboard('{Escape}');
+      expect(queryTooltip()).toBeNull();
+      act(() => button.blur());
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain(PREFIX);
+  });
+
+  for (const [label, child] of [
+    ['aria-label', <button key="a" type="button" aria-label="Delete" />],
+    ['aria-labelledby', <button key="b" type="button" aria-labelledby="name" />],
+    ['text', <button key="c" type="button">Delete</button>],
+  ] as const) {
+    it(`not for a trigger named by ${label}`, async () => {
+      const warn = spy();
+      render(
+        <>
+          <span id="name">Delete</span>
+          <Tooltip content="Delete" relationship="label" open>
+            {child}
+          </Tooltip>
+        </>,
+      );
+      await screen.findByRole('tooltip');
+      expect(warn).not.toHaveBeenCalled();
+    });
+  }
+
+  it('not for a description tooltip on the same nameless trigger', async () => {
+    const warn = spy();
+    render(
+      <Tooltip content="Delete" open>
+        <button type="button" />
+      </Tooltip>,
+    );
+    await screen.findByRole('tooltip');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('not in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const warn = spy();
+    render(
+      <Tooltip content="Delete" relationship="label" open>
+        <button type="button" />
+      </Tooltip>,
+    );
+    await screen.findByRole('tooltip');
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+// The gestures of a tooltip do not depend on what it is to its trigger (in StrictMode, too).
+describe.each(['description', 'label'] as const)('Tooltip: same gestures, relationship="%s"', (relationship) => {
+  function Pair({ delayDuration }: { delayDuration?: number }) {
+    return (
+      <StrictMode>
+        <TooltipProvider delayDuration={delayDuration}>
+          <Tooltip content="First" relationship={relationship}>
+            <Button>First</Button>
+          </Tooltip>
+          <Tooltip content="Second" relationship={relationship}>
+            <Button>Second</Button>
+          </Tooltip>
+        </TooltipProvider>
+      </StrictMode>
+    );
+  }
+  const first = () => screen.getByRole('button', { name: 'First' });
+
+  it('hover waits for the delay', async () => {
+    const user = userEvent.setup();
+    render(<Pair delayDuration={400} />);
+    await user.hover(first());
+    await pause(100);
+    expect(queryTooltip()).toBeNull();
+    expect(await screen.findByRole('tooltip', undefined, { timeout: 1500 })).toHaveTextContent('First');
+  });
+
+  it('Tab opens it, moving on opens the next one, Escape closes it and keeps the focus', async () => {
+    const user = userEvent.setup();
+    render(<Pair />);
+    await user.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('First');
+    await user.tab();
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Second'));
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    expect(queryTooltip()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Second' })).toHaveFocus();
+  });
+
+  it('a programmatic focus does not open it, a click closes it', async () => {
+    const user = userEvent.setup();
+    render(<Pair delayDuration={0} />);
+    act(() => first().focus());
+    await pause(50);
+    expect(queryTooltip()).toBeNull();
+    await user.hover(first());
+    await screen.findByRole('tooltip');
+    await user.click(first());
+    await act(async () => undefined);
+    expect(queryTooltip()).toBeNull();
+  });
+
+  it("the child's ref and handlers are kept", async () => {
+    const user = userEvent.setup();
+    const ref = createRef<HTMLButtonElement>();
+    const handlers = { onClick: vi.fn(), onFocus: vi.fn(), onBlur: vi.fn(), onPointerMove: vi.fn() };
+    render(
+      <Tooltip content="Ref" relationship={relationship}>
+        <Button ref={ref} {...handlers}>
+          Mine
+        </Button>
+      </Tooltip>,
+    );
+    const button = screen.getByRole('button', { name: 'Mine' });
+    expect(ref.current).toBe(button);
+    await user.hover(button);
+    await user.click(button);
+    await user.tab();
+    for (const handler of Object.values(handlers)) expect(handler).toHaveBeenCalled();
+  });
+
+  it("shares the one-at-a-time rule with a reason hint", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Button disabled disabledReason="Archived">
+          Remove
+        </Button>
+        <Tooltip content="Edit" relationship={relationship} delayDuration={5000}>
+          <Button>Edit</Button>
+        </Tooltip>
+      </>,
+    );
+    await user.tab();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Archived');
+    // Coming from the hint it opens at once, well before its own delay, and the hint closes.
+    await user.hover(screen.getByRole('button', { name: 'Edit' }));
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Edit'));
+    expect(screen.getAllByRole('tooltip')).toHaveLength(1);
   });
 });
