@@ -351,7 +351,7 @@ test.describe('months, years and Today', () => {
     await expect(page.getByRole('grid')).toHaveAccessibleName('March 2028');
     // From the months straight to the years, then back to the days by the same button.
     await title(page, /^Choose month/).click();
-    await expect(page.getByRole('gridcell', { name: 'March 2028' })).toBeFocused();
+    await expect(page.getByRole('gridcell', { name: 'March 2028, Mar' })).toBeFocused();
     await year.click();
     await expect(page.getByRole('gridcell', { name: '2028' })).toBeFocused();
     await year.click();
@@ -406,7 +406,7 @@ test.describe('months, years and Today', () => {
     const arrows = (await title(page, 'Next month').boundingBox())!;
     const year = (await title(page, 'Choose year, 2026').boundingBox())!;
     expect(year.y + year.height).toBeLessThanOrEqual(arrows.y);
-    for (const name of ['Choose year, 2026', 'Choose month, March']) {
+    for (const name of ['Choose year, 2026', 'Choose month, March, Mar']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       await expectNoHorizontalOverflow(root(page));
       await title(page, name).click();
@@ -420,7 +420,7 @@ test.describe('months, years and Today', () => {
     const closed = await border();
     await title(page, /^Choose month/).click();
     const face = (name: string) => page.getByRole('gridcell', { name }).locator('span').evaluate((el) => [getComputedStyle(el).borderTopColor, getComputedStyle(el).color].join());
-    expect(new Set([await face('March 2026'), await face('April 2026'), await face('July 2026')]).size).toBe(3);
+    expect(new Set([await face('March 2026, Mar'), await face('April 2026, Apr'), await face('July 2026, Jul')]).size).toBe(3);
     expect(await border()).not.toBe(closed);
   });
 

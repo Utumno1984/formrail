@@ -124,7 +124,7 @@ describe('Calendar: tab stop (roving tabindex)', () => {
         <button type="button">after</button>
       </>,
     );
-    for (const name of ['Previous year', 'Previous month', 'Choose month, March', 'Choose year, 2026', 'Next month', 'Next year']) {
+    for (const name of ['Previous year', 'Previous month', 'Choose month, March, Mar', 'Choose year, 2026', 'Next month', 'Next year']) {
       await user.tab();
       expect(screen.getByRole('button', { name })).toHaveFocus();
     }
@@ -916,36 +916,36 @@ describe('Calendar: months, years and Today', () => {
 
   it('a month: the focus goes to the visible one and back to the title; the same month reports nothing', async () => {
     const { months } = setup();
-    await click('Choose month, March');
-    expect(button('Choose month, March')).toHaveAttribute('aria-expanded', 'true');
-    expect(cell('March 2026')).toHaveFocus();
+    await click('Choose month, March, Mar');
+    expect(button('Choose month, March, Mar')).toHaveAttribute('aria-expanded', 'true');
+    expect(cell('March 2026, Mar')).toHaveFocus();
     press('Enter');
-    expect(button('Choose month, March')).toHaveFocus();
-    expect(button('Choose month, March')).toHaveAttribute('aria-expanded', 'false');
+    expect(button('Choose month, March, Mar')).toHaveFocus();
+    expect(button('Choose month, March, Mar')).toHaveAttribute('aria-expanded', 'false');
     expect(months()).toEqual([]);
-    await click('Choose month, March');
+    await click('Choose month, March, Mar');
     press('End');
     press('ArrowDown');
-    expect(cell('June 2026')).toHaveFocus();
+    expect(cell('June 2026, Jun')).toHaveFocus();
     press('Enter', { repeat: true });
-    expect(cell('June 2026')).toHaveFocus();
+    expect(cell('June 2026, Jun')).toHaveFocus();
     press(' ');
     expect(months()).toEqual(['2026-06']);
-    expect(button('Choose month, June')).toHaveFocus();
+    expect(button('Choose month, June, Jun')).toHaveFocus();
   });
 
   it('keys: one tab stop, arrows stop at the ends of the year, Page Up/Down and arrows turn the page of years', async () => {
     setup();
-    await click('Choose month, March');
+    await click('Choose month, March, Mar');
     press('ArrowUp');
-    expect(cell('March 2026')).toHaveFocus();
+    expect(cell('March 2026, Mar')).toHaveFocus();
     press('Home');
     press('ArrowLeft');
-    expect(cell('January 2026')).toHaveFocus();
+    expect(cell('January 2026, Jan')).toHaveFocus();
     expect(tabStops()).toHaveLength(1);
     // The focus leaves without a choice: the tab stop is the month shown again.
     act(() => button('Next year').focus());
-    expect(tabStops()).toEqual([cell('March 2026')]);
+    expect(tabStops()).toEqual([cell('March 2026, Mar')]);
     // From the months to the years.
     await click('Choose year, 2026');
     press('PageDown');
@@ -967,18 +967,18 @@ describe('Calendar: months, years and Today', () => {
 
   it('RTL: ArrowLeft moves forward in the panels', async () => {
     setup({ style: { direction: 'rtl' } });
-    await click('Choose month, March');
+    await click('Choose month, March, Mar');
     press('ArrowLeft');
-    expect(cell('April 2026')).toHaveFocus();
+    expect(cell('April 2026, Apr')).toHaveFocus();
   });
 
   it('limits: outside is disabled and chooses nothing; a limit year goes to its nearest month', async () => {
     const { months } = setup({ min: '2025-09-10', max: '2026-06-20' });
-    await click('Choose month, March');
-    expect(cell('July 2026')).toHaveAttribute('aria-disabled', 'true');
-    expect(cell('June 2026')).not.toHaveAttribute('aria-disabled');
-    await act(async () => cell('July 2026').click());
-    expect(cell('July 2026')).toBeInTheDocument();
+    await click('Choose month, March, Mar');
+    expect(cell('July 2026, Jul')).toHaveAttribute('aria-disabled', 'true');
+    expect(cell('June 2026, Jun')).not.toHaveAttribute('aria-disabled');
+    await act(async () => cell('July 2026, Jul').click());
+    expect(cell('July 2026, Jul')).toBeInTheDocument();
     await click('Choose year, 2026');
     expect(cell('2024')).toHaveAttribute('aria-disabled', 'true');
     expect(cell('2027')).toHaveAttribute('aria-disabled', 'true');

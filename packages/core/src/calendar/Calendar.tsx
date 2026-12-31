@@ -69,7 +69,8 @@ export interface CalendarLabels {
   nextYears?: string;
   /**
    * Name of the month in the title, a button that shows the months in place of the days, from the month written out in the
-   * locale. Default `Choose month, March`.
+   * locale. Default `Choose month, March`. The short name shown in the title follows it when it is another one:
+   * `Choose month, March, Mar`.
    */
   chooseMonth?: (month: string) => string;
   /** Name of the year in the title, a button that shows the years in place of the days. Default `Choose year, 2026`. */
@@ -240,6 +241,15 @@ function Glyph({ path, className }: { path: string; className: string | false })
       <path d={path} />
     </svg>
   );
+}
+
+/**
+ * The accessible name of a month, with the short name on the screen too when it is not a word of it: the visible text is
+ * part of the name (WCAG 2.5.3), so that a user can say what they see ("March 2026, Mar", but "May 2026").
+ */
+function withShown(name: string, shown: string): string {
+  const at = name.indexOf(shown);
+  return at >= 0 && !/^\p{L}/u.test(name.slice(at + shown.length)) ? name : `${name}, ${shown}`;
 }
 
 const isWeekday = (n: unknown): n is Weekday => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 6;
@@ -572,7 +582,7 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
     view === 'months'
       ? Array.from({ length: 12 }, (_, i) => {
           const month = formatIsoMonth(year, i + 1);
-          return { value: i + 1, text: formatters.title(month, 'short').month, name: formatters.month(month), unavailable: !isMonthNavigable(month, limits) };
+          return { value: i + 1, text: formatters.title(month, 'short').month, name: withShown(formatters.month(month), formatters.title(month, 'short').month), unavailable: !isMonthNavigable(month, limits) };
         })
       : Array.from({ length: YEARS_PER_PAGE }, (_, i) => {
           const value = page + i;
@@ -613,8 +623,9 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
       <Glyph path="m4 6 4 4 4-4" className="size-3" />
     </Button>
   );
+  const fullMonth = formatters.title(visibleMonth, 'long').month;
   const titleButtons = [
-    titleButton('months', text.chooseMonth(formatters.title(visibleMonth, 'long').month), title.month),
+    titleButton('months', withShown(text.chooseMonth(fullMonth), title.month), title.month),
     titleButton('years', text.chooseYear(title.year), title.year),
   ];
 

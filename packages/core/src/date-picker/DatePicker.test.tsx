@@ -1443,8 +1443,8 @@ describe('DatePicker: months, years and Today', () => {
     const onValueChange = vi.fn();
     render(<Controlled initial="2026-03-05" onValueChange={onValueChange} />);
     const user = await open();
-    await user.click(button('Choose month, March'));
-    await user.click(screen.getByRole('gridcell', { name: 'March 2026' }));
+    await user.click(button('Choose month, March, Mar'));
+    await user.click(screen.getByRole('gridcell', { name: 'March 2026, Mar' }));
     expect(popover()).toBeInTheDocument();
     expect(onValueChange).not.toHaveBeenCalled();
     expect(screen.getByTestId('value')).toHaveTextContent('2026-03-05');
@@ -1475,6 +1475,6 @@ describe('DatePicker: months, years and Today', () => {
   it("the calendar's labels reach it, and its defaults fill in the rest", async () => {
     render(<DatePicker {...BASE} aria-label="Due date" labels={{ today: 'Now', chooseYear: (year) => `Year ${year}` }} />);
     await open();
-    for (const name of ['Now', 'Year 2026', 'Choose month, March', 'Previous year', 'Next month']) expect(button(name)).toBeInTheDocument();
+    for (const name of ['Now', 'Year 2026', 'Choose month, March, Mar', 'Previous year', 'Next month']) expect(button(name)).toBeInTheDocument();
   });
 });

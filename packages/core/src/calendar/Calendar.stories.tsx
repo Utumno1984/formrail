@@ -194,9 +194,9 @@ export const MonthsAndYears: Story = {
     const year = birth.getByRole('button', { name: 'Choose year, 1984' });
     await expect(year).toHaveFocus();
     await userEvent.click(year);
-    await userEvent.click(start.getByRole('button', { name: 'Choose month, March' }));
-    await expect(start.getByRole('gridcell', { name: 'March 2026' })).toHaveFocus();
-    await expect(start.getByRole('gridcell', { name: 'July 2026' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(start.getByRole('button', { name: 'Choose month, March, Mar' }));
+    await expect(start.getByRole('gridcell', { name: 'March 2026, Mar' })).toHaveFocus();
+    await expect(start.getByRole('gridcell', { name: 'July 2026, Jul' })).toHaveAttribute('aria-disabled', 'true');
   },
 };
 
