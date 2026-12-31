@@ -279,7 +279,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     let frame = 0;
     let timer = 0;
     const split = () => void (frame ||= requestAnimationFrame(() => flushSync(() => setFrozen(null))));
-    // Any sign that the pointer is up will do: a release can be missed (a system dialog, a drag). Then the click, if there is one.
+    // Any sign that the pointer is up will do: a release can be missed (a drag, another window: the page gets the focus back). Then the click, if there is one.
     const up = (event: Event) => {
       if (!((event as MouseEvent).buttons & 1)) timer ||= window.setTimeout(split, CLICK_WAIT);
     };
@@ -287,7 +287,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     const { signal } = listeners;
     if (pressed.current) {
       for (const type of ['pointerup', 'pointercancel', 'pointermove']) window.addEventListener(type, up, { capture: true, signal });
-      window.addEventListener('blur', up, { signal });
+      window.addEventListener('focus', up, { signal });
       window.addEventListener('click', split, { capture: true, signal });
     } else split();
     return () => {

@@ -112,10 +112,15 @@ export function heirOfTrigger(line: HTMLElement, primary: number): HTMLElement {
   const others = [...line.children].filter((child) => !child.hasAttribute(OVERFLOW_MORE)).flatMap((el, index) => (index === primary ? [] : (focusable(el) ?? [])));
   const heir = others.find((el) => el.getAttribute('tabindex') === '0') ?? others.pop();
   if (heir) return heir;
-  const reset = () => line.removeAttribute('tabindex');
+  const reset = (event?: FocusEvent) => {
+    // The element that loses the focus to the line: Firefox gives none to a line that stops being focusable meanwhile.
+    if (event?.relatedTarget === line) return;
+    line.removeAttribute('tabindex');
+    line.removeEventListener('focusout', reset);
+  };
   line.tabIndex = -1;
-  line.addEventListener('focusout', reset, { once: true });
-  // Not focused after all: a line that is hidden, an overlay that gives the focus elsewhere.
+  line.addEventListener('focusout', reset);
+  // Not focused after all: a line that is hidden.
   queueMicrotask(() => document.activeElement !== line && reset());
   return line;
 }

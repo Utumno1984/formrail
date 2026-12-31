@@ -435,9 +435,13 @@ describe('ActionBar: focus', () => {
     page.resizeTo(1000);
     const bar = screen.getByRole('toolbar');
     expect(bar).toHaveFocus();
+    // Still there: Firefox does not focus an element that loses it while the focus moves.
+    expect(bar).toHaveAttribute('tabindex', '-1');
+    const removed = vi.spyOn(bar, 'removeEventListener');
     key('ArrowRight');
     expect(screen.getByRole('button', { name: 'pppp' })).toHaveFocus();
     expect(bar).not.toHaveAttribute('tabindex');
+    expect(removed).toHaveBeenCalledWith('focusout', expect.any(Function));
   });
 
   describe('another primary', () => {
@@ -1265,12 +1269,12 @@ describe('ActionBar: a press on the line closes the menu', () => {
     ['cancelled', () => fireEvent.pointerCancel(document.body)],
     ['released where the page does not see it, then the pointer moves', () => fireEvent.pointerMove(document.body)],
     ['released with another button still down', () => fireEvent.pointerMove(document.body, { buttons: 2 })],
-    ['cut by another window', () => fireEvent.blur(window)],
+    ['cut by another window, then the page has the focus again', () => fireEvent.focus(window)],
   ])('%s, with no click: the line is split again', async (_, end) => {
     await start();
     await press('aaaa');
     // Longer than the wait for the click: it starts at the end of the press. A focus that moves is not one.
-    fireEvent.blur(button('aaaa'));
+    fireEvent.focus(button('aaaa'));
     await waited(500);
     expect(onLine()).toEqual(frozen);
     end();
@@ -1330,7 +1334,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     });
     await press('aaaa');
     cleanup();
-    expect(remove.mock.calls.flat().sort()).toEqual(['blur', 'click', 'pointercancel', 'pointermove', 'pointerup']);
+    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointermove', 'pointerup']);
     expect(error).not.toHaveBeenCalled();
   });
 });

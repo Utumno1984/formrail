@@ -130,6 +130,17 @@ test.describe('Primitives/ActionBar', () => {
     await expect(button(page, 'Archive')).toBeFocused();
   });
 
+  test('the button of the menu goes away and only the primary is left: the focus is on the bar @engines', async ({ page }) => {
+    await gotoStory(page, 'internal-actionbarfixture--changing');
+    await button(page, 'More actions').focus();
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-actions', { detail: [{ id: 'publish', label: 'Publish', emphasis: 'primary' }] })));
+    await expect(bar(page).getByRole('button')).toHaveText(['Publish']);
+    await expect(bar(page)).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(button(page, 'Publish')).toBeFocused();
+    await expect(bar(page)).not.toHaveAttribute('tabindex');
+  });
+
   test('a menu open while the line grows stays open, with the focus; closed, the focus goes to the line @engines', async ({ page }) => {
     await gotoStory(page, `${ID}playground`, 'withDanger:!false');
     await resize(page, 260);
