@@ -296,11 +296,12 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     };
   }, [open, frozen]);
   // A dialog opened from the menu, closed when the button of the menu is gone: the focus goes to the line, as when that button
-  // goes away with the focus. With the bar gone too, never to what is in it (its Tab stop can be this very button): the part around it says where.
+  // goes away with the focus. With the bar gone too, what is found in it is gone as well, and the part around it says where:
+  // never this very button, or the search would go round for ever.
   const primaryAt = useRef(0);
   const moreRef = useCallback((trigger: HTMLButtonElement | null) => {
     const bar = trigger?.parentElement;
-    if (bar) setFocusHeir(trigger, () => [bar.isConnected ? heirOfTrigger(bar, primaryAt.current) : bar]);
+    if (bar) setFocusHeir(trigger, () => [heirOfTrigger(bar, primaryAt.current)]);
   }, []);
   // One Tab stop: where the focus was last, or the first button that takes it.
   const line = onLine.filter((index) => index !== primary);

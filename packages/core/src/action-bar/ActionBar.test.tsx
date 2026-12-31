@@ -1219,6 +1219,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     await press('pppp', { pointerType });
     expect(onPointerDownCapture).toHaveBeenCalledTimes(1);
     fireEvent.pointerMove(pressed, { buttons: 1 });
+    await waited(500);
     expect(onLine()).toEqual(frozen);
     fireEvent.pointerUp(pressed, { pointerType });
     // The click of a finger can come some frames later.
@@ -1273,6 +1274,21 @@ describe('ActionBar: a press on the line closes the menu', () => {
     await press('aaaa');
     fireEvent.keyDown(more(), { key: 'ArrowUp' });
     await settled();
+    await close();
+    expect(onLine()).toEqual(fresh);
+  });
+
+  it.each<[string, () => void]>([
+    ['the wait for a click', () => (fireEvent.pointerUp(document.body), fireEvent.pointerMove(document.body))],
+    ['a click', () => (fireEvent.click(button('aaaa')), fireEvent.click(button('aaaa')))],
+  ])('the menu opened again right after %s: nothing moves while it is open', async (_, end) => {
+    await start();
+    await press('aaaa');
+    end();
+    fireEvent.keyDown(more(), { key: 'ArrowUp' });
+    await waited(500);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(onLine()).toEqual(frozen);
     await close();
     expect(onLine()).toEqual(fresh);
   });

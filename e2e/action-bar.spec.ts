@@ -264,7 +264,7 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
   // The room changes with the menu open, then a press on a button that the new split moves, or takes off the line.
   const cases = {
     wider: { from: 330, to: 560, name: 'Publish', before: ['Duplicate', 'More actions', 'Publish'], after: ['Duplicate', 'Export', 'Archive', 'Share', 'Publish'] },
-    narrower: { from: 420, to: 330, name: 'Export', before: ['Duplicate', 'Export', 'More actions', 'Publish'], after: ['Duplicate', 'More actions', 'Publish'] },
+    narrower: { from: 400, to: 330, name: 'Export', before: ['Duplicate', 'Export', 'More actions', 'Publish'], after: ['Duplicate', 'More actions', 'Publish'] },
   };
   const press = async (page: Page, { from, to, name, before, after }: typeof cases.wider, how: (x: number, y: number) => Promise<void>) => {
     await page.setViewportSize({ width: 1280, height: 700 });
@@ -279,7 +279,8 @@ test.describe('ActionBar: the actions change while the menu is open', () => {
     await expect(line).toHaveText(before);
     const box = (await button(page, name).boundingBox())!;
     await how(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(page.getByRole('dialog')).toBeVisible();
+    // Its action, not the one of the button that takes its place.
+    await expect(page.getByRole('dialog', { name: `Are you sure? (${name.toLowerCase()})` })).toBeVisible();
     await expect(page.getByRole('menu')).toHaveCount(0);
     await expect(line).toHaveText(after);
     await page.keyboard.press('Escape');

@@ -17,6 +17,7 @@ interface FixtureArgs {
 function ActionBarFixture({ onAction }: FixtureArgs) {
   const [items, setItems] = useState(ITEMS);
   const [asked, setAsked] = useState(false);
+  const [action, setAction] = useState('');
   useEffect(() => {
     const change = (event: Event) => setItems((event as CustomEvent<Item[]>).detail);
     window.addEventListener('fixture-actions', change);
@@ -24,6 +25,7 @@ function ActionBarFixture({ onAction }: FixtureArgs) {
   }, []);
   const select = (id: string) => {
     onAction(id);
+    setAction(id);
     setAsked(true);
   };
   return (
@@ -33,7 +35,7 @@ function ActionBarFixture({ onAction }: FixtureArgs) {
       </div>
       <Dialog open={asked} onOpenChange={setAsked}>
         <DialogContent aria-describedby={undefined}>
-          <DialogTitle>Are you sure?</DialogTitle>
+          <DialogTitle>Are you sure? ({action})</DialogTitle>
         </DialogContent>
       </Dialog>
     </StrictMode>
