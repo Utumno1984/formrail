@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -26,6 +27,7 @@ import {
 import { textOf } from '../internal/react-nodes';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
+import { composeRefs } from '../utils/compose-refs';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID } from '../internal/focus-ring';
 import { itemFocusProps } from '../internal/item-focus';
 import { findTypeaheadMatch } from './typeahead';
@@ -102,10 +104,27 @@ const TYPEAHEAD_RESET_MS = 1000;
 
 // Rendered after the items, inside the list: its effect runs after theirs (siblings in order, in the
 // same commit), i.e. once Radix's collection has every item and its own typeahead can find them.
-function ItemsRegistered({ flag }: { flag: { current: boolean } }): null {
+// `onListRemoved` runs when the open list has left the page: as a cleanup, in the same task as the removal when a
+// key closes it, and after the cleanups of the Radix layers around it (the focus trap, the `aria-hidden` on the
+// trigger). The node is read only while it is in the page: the closed list,
+// which Radix renders detached, leaves the ref on the list removed before it. A node still in the page at the
+// cleanup: StrictMode, where React runs the effects twice.
+function ItemsRegistered({
+  flag,
+  list,
+  onListRemoved,
+}: {
+  flag: { current: boolean };
+  list: { readonly current: HTMLElement | null };
+  onListRemoved: () => void;
+}): null {
   useEffect(() => {
     flag.current = true;
-  }, [flag]);
+    const node = list.current?.isConnected ? list.current : null;
+    return () => {
+      if (node && !node.isConnected) onListRemoved();
+    };
+  }, [flag, list, onListRemoved]);
   return null;
 }
 
@@ -225,6 +244,18 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
   // `forced`/`locked`: the list never opens, whatever asks (the trigger keeps the focus).
   const shown = blocked ? false : open;
 
+  // The focus goes back to the trigger in the task that removes the list. Radix gives it back in a timer:
+  // until then it is on `body`, and a key pressed there is lost (#1212: Escape, then ArrowDown at once).
+  const trigger = useRef<HTMLButtonElement>(null);
+  const triggerRef = useMemo(() => composeRefs(ref, trigger), [ref]);
+  // Two cases stay out. A focus no longer on `body`: the consumer has moved it (an effect on the new value).
+  // A press outside the list: its `mousedown`, still to come, would take the focus away again (a false
+  // `onBlur`), so Radix's timer, which runs after it, gives it back.
+  const pressedOutside = useRef(false);
+  const returnFocus = useCallback(() => {
+    if (!pressedOutside.current && document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
+  }, []);
+
   // The single path to the consumer: only while a user gesture is being handled (see `arm`), and
   // only for an enabled option. Anything else Radix reports (form reset, native select) is dropped.
   const handleValueChange = (next: string) => {
@@ -275,6 +306,8 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
           clearTimeout(searchTimer.current);
         }
         if (blocked) return;
+        // Per opening: a press outside says nothing about how the next list closes.
+        if (next) pressedOutside.current = false;
         setOpen(next);
         // Whatever opens the list mounts it, even with no focus or pointer before (same render).
         if (next) needList();
@@ -283,7 +316,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
     >
       <RadixSelect.Trigger
         {...rest}
-        ref={ref}
+        ref={triggerRef}
         id={fieldProps.id}
         aria-describedby={fieldProps['aria-describedby']}
         aria-labelledby={fieldProps['aria-labelledby']}
@@ -342,6 +375,19 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
               gestureProps.onKeyDownCapture();
               itemFocusProps.onKeyDownCapture(event);
             }}
+            // Enter on an option closes the list and the trigger has the focus before the key is over: its
+            // default action would be a click on the trigger, which opens the list again.
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.preventDefault();
+            }}
+            onPointerDownOutside={() => {
+              pressedOutside.current = true;
+            }}
+            // Radix's own return, later: only for a focus still on `body` (a press outside the list). Else the
+            // user is already elsewhere: in the list opened again, or on the next field.
+            onCloseAutoFocus={(event) => {
+              if (document.activeElement !== document.body) event.preventDefault();
+            }}
             position="popper"
             sideOffset={4}
             collisionPadding={8}
@@ -376,7 +422,7 @@ export const Select = /* @__PURE__ */ forwardRef<HTMLButtonElement, SelectProps>
                   </RadixSelect.Item>
                 ) : null,
               )}
-              <ItemsRegistered flag={itemsRegistered} />
+              <ItemsRegistered flag={itemsRegistered} list={content} onListRemoved={returnFocus} />
             </RadixSelect.Viewport>
           </RadixSelect.Content>
         </RadixSelect.Portal>

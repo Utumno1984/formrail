@@ -560,7 +560,8 @@ describe('Menu', () => {
     for (const name of ['Delete', 'Purge', 'Leave']) {
       const mark = screen.getByRole('menuitem', { name }).querySelector('svg')!;
       expect(mark).toHaveAttribute('aria-hidden', 'true');
-      expect(mark.previousSibling).toHaveTextContent(name);
+      // The bin is inside the box that gives it its room: the box follows the content.
+      expect(mark.parentElement!.previousSibling).toHaveTextContent(name);
     }
   });
 
