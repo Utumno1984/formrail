@@ -498,13 +498,16 @@ const MATRIX = {
   },
 };
 
-/** 120 headers, twice: five titles, with and without a status, one to six actions, short and long labels; as data and as buttons. */
-export const ActionsMatrix: StoryObj<{ lang: 'en' | 'ar'; back: boolean }> = {
-  args: { lang: 'en', back: false },
-  render: ({ lang, back }) => (
+/**
+ * 120 headers, twice: five titles, with and without a status, one to six actions, short and long labels; as data and as buttons.
+ * `title`: only the headers with that one, from 1 (0: all).
+ */
+export const ActionsMatrix: StoryObj<{ lang: 'en' | 'ar'; back: boolean; title: number }> = {
+  args: { lang: 'en', back: false, title: 0 },
+  render: ({ lang, back, title: only }) => (
     <div dir={lang === 'ar' ? 'rtl' : undefined} lang={lang}>
       {MATRIX[lang].titles.flatMap((title, t) =>
-        [false, true].flatMap((status) =>
+        (only && only !== t + 1 ? [] : [false, true]).flatMap((status) =>
           MATRIX[lang].labels.flatMap((labels, l) =>
             labels.flatMap((_, last) =>
               (['data', 'nodes'] as const).map((as) => {

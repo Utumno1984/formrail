@@ -48,28 +48,30 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
 
   // Letters of another font are some per cent wider or narrower: 0.05em on each is about 10%.
   for (const [lang, spacing] of [['en', '0'], ['en', '0.05em'], ['en', '-0.05em'], ['ar', '0'], ['ar', '0.05em']] as const) {
-    test(`120 headers are never taller than with the actions as buttons (${lang}, letters ${spacing}) @engines`, async ({ page }) => {
-      test.setTimeout(120_000);
-      await size(page, 375, 800);
-      await gotoStory(page, MATRIX, `lang:${lang}`);
-      await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important }` });
-      const taller: string[] = [];
-      let lower = 0;
-      for (const width of [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 1280]) {
-        await size(page, width, 800);
-        const cases = await page.locator('[data-case]').evaluateAll((els) =>
-          els.map((el) => ({ name: el.getAttribute('data-case')!, height: el.querySelector('.rop-op-header')!.getBoundingClientRect().height })),
-        );
-        expect(cases).toHaveLength(240);
-        for (let i = 0; i < cases.length; i += 2) {
-          const by = cases[i]!.height - cases[i + 1]!.height;
-          if (by > 0.5) taller.push(`${width}px, ${cases[i]!.name}: ${cases[i + 1]!.height} -> ${cases[i]!.height}`);
-          if (by < -0.5) lower += 1;
+    for (const title of [1, 2, 3, 4, 5]) {
+      test(`24 headers with title ${title} are never taller than with the actions as buttons (${lang}, letters ${spacing}) @engines`, async ({ page }) => {
+        test.slow();
+        await size(page, 375, 800);
+        await gotoStory(page, MATRIX, `lang:${lang};title:${title}`);
+        await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important }` });
+        const taller: string[] = [];
+        let lower = 0;
+        for (const width of [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 1280]) {
+          await size(page, width, 800);
+          const cases = await page.locator('[data-case]').evaluateAll((els) =>
+            els.map((el) => ({ name: el.getAttribute('data-case')!, height: el.querySelector('.rop-op-header')!.getBoundingClientRect().height })),
+          );
+          expect(cases).toHaveLength(48);
+          for (let i = 0; i < cases.length; i += 2) {
+            const by = cases[i]!.height - cases[i + 1]!.height;
+            if (by > 0.5) taller.push(`${width}px, ${cases[i]!.name}: ${cases[i + 1]!.height} -> ${cases[i]!.height}`);
+            if (by < -0.5) lower += 1;
+          }
         }
-      }
-      expect(taller).toEqual([]);
-      expect(lower).toBeGreaterThan(100);
-    });
+        expect(taller).toEqual([]);
+        expect(lower).toBeGreaterThan(20);
+      });
+    }
   }
 
   test('1280, 375, 1280px: the same actions are back; the primary never leaves @engines', async ({ page }) => {
@@ -89,19 +91,25 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     expect(await line(page)).toEqual(wide);
   });
 
-  // Labels wider than the row of a phone: the bar shrinks to it, and they wrap, but not while they are measured.
-  test('long actions measured on a phone are as wide as on a desktop @engines', async ({ page }) => {
-    const labels = ['Request more information from the supplier and its bank!', 'Put on hold until the next meeting', 'Print'];
+  // Labels wider than the row of a phone (the bar shrinks to it, and they wrap) and narrower ones: not while they are measured.
+  test('actions measured on a phone are as wide as on a desktop @engines', async ({ page }) => {
     const all = () => page.locator('.rop-op-header').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-actions-all')));
     await size(page, 1280, 800);
     await gotoStory(page, DATA);
-    await setArgs(page, { labels });
-    const wide = await all();
-    await size(page, 375, 800);
-    await setArgs(page, { labels: ['Edit!'] });
-    await setArgs(page, { labels });
-    // The two sizes have the same text: only parts of a pixel.
-    expect(Math.abs((await all()) - wide)).toBeLessThan(2);
+    for (const labels of [
+      ['Request more information from the supplier and its bank!', 'Put on hold until the next meeting', 'Print'],
+      // Less than the row, which they fill.
+      ['Edit!', 'Export'],
+    ]) {
+      await size(page, 1280, 800);
+      await setArgs(page, { labels });
+      const wide = await all();
+      await size(page, 375, 800);
+      await setArgs(page, { labels: ['Approve!'] });
+      await setArgs(page, { labels });
+      // The two sizes have the same text: only parts of a pixel.
+      expect(Math.abs((await all()) - wide), labels.join()).toBeLessThan(2);
+    }
   });
 
   test('the natural header and its one row have the same actions, and nothing is split again @engines', async ({ page }) => {
