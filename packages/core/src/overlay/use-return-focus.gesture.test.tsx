@@ -152,4 +152,57 @@ describe('useReturnFocus, closed in a gesture', () => {
     expect(document.body).toHaveFocus();
     expect(frames).toHaveLength(0);
   });
+
+  it.each([
+    ['Escape', () => key('Escape')],
+    ['the click of a mouse', () => click('mouse')],
+  ])(
+    '%s, closed by a capture listener of the application on document, added before the opening: in the task of the event',
+    async (_name, event) => {
+      render(<Host />);
+      const { type } = event();
+      const close = () => flushSync(() => setOpen(false));
+      document.addEventListener(type, close, true);
+      try {
+        open();
+        await act(async () => void inside().dispatchEvent(event()));
+        expect(opener()).toHaveFocus();
+        expect(frames).toHaveLength(0);
+      } finally {
+        document.removeEventListener(type, close, true);
+      }
+    },
+  );
+
+  it('listens to the key, the click and the press on window only while open', async () => {
+    const types = ['keydown', 'click', 'pointerdown'];
+    const attached = new Map(types.map((type) => [type, new Set<unknown>()]));
+    const capture = (options: unknown) => options === true || (options as AddEventListenerOptions | undefined)?.capture;
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (capture(options)) attached.get(type)?.add(listener);
+      add(type, listener, options);
+    });
+    vi.spyOn(window, 'removeEventListener').mockImplementation((type, listener, options) => {
+      if (capture(options)) attached.get(type)?.delete(listener);
+      remove(type, listener, options);
+    });
+    const count = () => Object.fromEntries(types.map((type) => [type, attached.get(type)!.size]));
+    const none = { keydown: 0, click: 0, pointerdown: 0 };
+    const one = { keydown: 1, click: 1, pointerdown: 1 };
+
+    const { unmount } = render(<Host />);
+    expect(count()).toEqual(none);
+    for (let i = 0; i < 3; i += 1) {
+      open();
+      expect(count()).toEqual(one);
+      await closeBy(key('Escape'));
+      expect(count()).toEqual(none);
+    }
+    open();
+    expect(count()).toEqual(one);
+    unmount();
+    expect(count()).toEqual(none);
+  });
 });
