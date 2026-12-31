@@ -43,6 +43,7 @@ function ActionBarFixture({ onAction }: FixtureArgs) {
 const meta = {
   title: 'Internal/ActionBarFixture',
   component: ActionBarFixture,
+  tags: ['!autodocs', 'internal', '!visual'],
   parameters: { layout: 'padded' },
   args: { onAction: fn() },
 } satisfies Meta<FixtureArgs>;
