@@ -718,6 +718,50 @@ describe('Tooltip: relationship="label" warns in development about a trigger wit
     });
   }
 
+  // Names that come from somewhere else than the ARIA attributes or the text of the trigger.
+  for (const [label, content] of [
+    ['an image alt', <Tooltip key="a" content="Delete" relationship="label" open><button type="button"><img alt="Delete" src="x.png" /></button></Tooltip>],
+    ['a labelled child', <Tooltip key="b" content="Delete" relationship="label" open><button type="button"><span role="img" aria-label="Delete" /></button></Tooltip>],
+    ['title', <Tooltip key="c" content="Delete" relationship="label" open><button type="button" title="Delete" /></Tooltip>],
+    ['a <label for>', <><label htmlFor="box">Delete</label><Tooltip content="Delete" relationship="label" open><input id="box" type="checkbox" /></Tooltip></>],
+    ['the value of a submit input', <Tooltip key="e" content="Delete" relationship="label" open><input type="submit" value="Delete" /></Tooltip>],
+  ] as const) {
+    it(`not for a trigger named by ${label}`, async () => {
+      const warn = spy();
+      render(content);
+      await screen.findByRole('tooltip');
+      expect(warn).not.toHaveBeenCalled();
+    });
+  }
+
+  it('for a trigger whose only image is decorative (alt="")', async () => {
+    const warn = spy();
+    render(
+      <Tooltip content="Delete" relationship="label" open>
+        <button type="button">
+          <img alt="" src="x.png" />
+        </button>
+      </Tooltip>,
+    );
+    await screen.findByRole('tooltip');
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('when the relationship becomes "label" while the tooltip is already open', async () => {
+    const warn = spy();
+    const at = (relationship: 'label' | 'description') => (
+      <Tooltip content="Delete" relationship={relationship} open>
+        <button type="button" />
+      </Tooltip>
+    );
+    const { rerender } = render(at('description'));
+    await screen.findByRole('tooltip');
+    expect(warn).not.toHaveBeenCalled();
+    rerender(at('label'));
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain(PREFIX);
+  });
+
   it('not for a description tooltip on the same nameless trigger', async () => {
     const warn = spy();
     render(

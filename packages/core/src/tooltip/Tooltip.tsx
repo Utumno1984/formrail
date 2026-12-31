@@ -295,14 +295,22 @@ export function TooltipInternal({
     if (process.env.NODE_ENV !== 'production') {
       const node = triggerRef.current;
       if (!open || relationship !== 'label' || warned.current || !node) return;
-      const named = node.getAttribute('aria-label')?.trim() || node.getAttribute('aria-labelledby')?.trim() || node.textContent?.trim();
+      // A few common sources of a name, not the accessible name computation: enough not to warn on a named trigger.
+      const named =
+        node.getAttribute('aria-label')?.trim() ||
+        node.getAttribute('aria-labelledby')?.trim() ||
+        node.textContent?.trim() ||
+        node.getAttribute('title')?.trim() ||
+        node.querySelector('img[alt]:not([alt=""]), [aria-label], [aria-labelledby]') ||
+        (node as HTMLInputElement).labels?.length ||
+        (node.matches('input[type="submit"], input[type="button"], input[type="reset"]') && node.getAttribute('value')?.trim());
       if (!wrapped && named) return;
       warned.current = true;
       console.warn(
         `[formrail] <Tooltip relationship="label">: ${
           wrapped
             ? 'the disabled trigger is wrapped in a focusable span that has no name, so the tooltip stays its description.'
-            : 'the trigger has no `aria-label`, `aria-labelledby` or text. The tooltip does not name it: give it an `aria-label`.'
+            : 'the trigger seems to have no name (no `aria-label`, text, label, image `alt` or `title`). The tooltip does not name it: give it an `aria-label`.'
         }`,
       );
     }
