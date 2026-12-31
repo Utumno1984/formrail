@@ -824,7 +824,7 @@ describe('usePinnedArea', () => {
       const second = screen.getByTestId('second');
       expect(second.hasAttribute('data-object-page-condensed')).toBe(true);
       rerender(page(true));
-      expect([second.hasAttribute('data-object-page-condensed'), second.style.cssText]).toEqual([false, 'box-sizing: content-box; padding-top: 16px; padding-bottom: 8px;']);
+      expect([second.hasAttribute('data-object-page-condensed'), second.style.cssText]).toEqual([false, 'padding-top: 16px; padding-bottom: 8px;']);
       unmount();
       expect(watchers.every((w) => w.off)).toBe(true);
     });

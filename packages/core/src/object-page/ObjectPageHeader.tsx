@@ -119,7 +119,7 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
     elementRef.current?.parentElement?.scrollTo({ top: 0, behavior: 'instant' });
   };
   const header = (
-    <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)} style={{ ...contentBox, ...rest.style }}>
+    <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)}>
       <div className={headerIdentityClass}>
         <div className={headerTitleRowClass}>
           {back ? (
