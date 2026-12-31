@@ -65,6 +65,21 @@ describe('ObjectPageActions', () => {
     expect(shares()).toEqual([]);
   });
 
+  it('the actions are measured at the width of their content: the bar, which shrinks to its row, does not shrink meanwhile', () => {
+    render(<Page />);
+    // The one of `stubLineLayout`.
+    const read = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    const seen: string[] = [];
+    const real = read.getMockImplementation()!;
+    read.mockImplementation(function (this: Element) {
+      if (this.parentElement === bar()) seen.push([bar().style.width, bar().style.flexShrink, bar().style.getPropertyPriority('flex-shrink')].join(' '));
+      return real.call(this);
+    });
+    page.resizeTo(1);
+    expect(new Set(seen)).toEqual(new Set(['max-content 0 important']));
+    expect(bar()).not.toHaveAttribute('style');
+  });
+
   // 40px each, no gap: what the styles place the actions by.
   it('the header is told how wide all the actions are, whatever is behind "⋯", also when it is shown again; not after they are gone', () => {
     const view = (items: ActionBarAction[], mode: 'visible' | 'hidden' = 'visible') => <Activity mode={mode}><Page items={items} /></Activity>;

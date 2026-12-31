@@ -85,6 +85,8 @@ function measure(container: HTMLElement, given?: Element | null): OverflowMeasur
   // As wide as its content for the time of a read, so that no item is shrunk.
   const own = container.style.width;
   container.style.width = 'max-content';
+  // One that is always as wide as its content can be made to shrink to the row it is in: not now.
+  if (given) container.style.setProperty('flex-shrink', '0', 'important');
   let more = 0;
   const widths: number[] = [];
   for (const child of container.children) {
@@ -93,6 +95,7 @@ function measure(container: HTMLElement, given?: Element | null): OverflowMeasur
     else widths.push(width);
   }
   container.style.width = own;
+  if (given) container.style.removeProperty('flex-shrink');
   if (!container.getAttribute('style')) container.removeAttribute('style');
   return { widths, more, gap, room };
 }

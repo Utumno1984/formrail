@@ -109,7 +109,7 @@ export const Playground: Story = {
     await expect(bar.getByRole('button', { name: 'Edit' })).toBeVisible();
     const more = bar.getByRole('button', { name: /^More actions, \d$/ });
     await userEvent.click(more);
-    const menu = within(await within(canvasElement.ownerDocument.body).findByRole('menu', { name: 'More actions' }));
+    const menu = within(await within(canvasElement.ownerDocument.body).findByRole('menu', { name: /^More actions/ }));
     await userEvent.click(menu.getByRole('menuitem', { name: 'Delete…' }));
     await expect(args.onAction).toHaveBeenCalledTimes(1);
     await expect(args.onAction).toHaveBeenCalledWith('delete');

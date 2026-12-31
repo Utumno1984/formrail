@@ -89,6 +89,21 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     expect(await line(page)).toEqual(wide);
   });
 
+  // Labels wider than the row of a phone: the bar shrinks to it, and they wrap, but not while they are measured.
+  test('long actions measured on a phone are as wide as on a desktop @engines', async ({ page }) => {
+    const labels = ['Request more information from the supplier and its bank!', 'Put on hold until the next meeting', 'Print'];
+    const all = () => page.locator('.rop-op-header').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-actions-all')));
+    await size(page, 1280, 800);
+    await gotoStory(page, DATA);
+    await setArgs(page, { labels });
+    const wide = await all();
+    await size(page, 375, 800);
+    await setArgs(page, { labels: ['Edit!'] });
+    await setArgs(page, { labels });
+    // The two sizes have the same text: only parts of a pixel.
+    expect(Math.abs((await all()) - wide)).toBeLessThan(2);
+  });
+
   test('the natural header and its one row have the same actions, and nothing is split again @engines', async ({ page }) => {
     await size(page, 375, 667);
     await gotoStory(page, DATA);
@@ -160,6 +175,16 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     }
   }
 
+  test('the one row gives the actions more than half of it before a label wraps @engines', async ({ page }) => {
+    await size(page, 412, 830);
+    await gotoStory(page, DATA);
+    await setArgs(page, { labels: ['Request more information!', 'Put on hold', 'Export'] });
+    await condense(page);
+    const box = (await button(page, 'Request more information').boundingBox())!;
+    expect(box.height).toBe(36);
+    expect((await more(page).boundingBox())!.width + box.width, 'precondition').toBeGreaterThan((412 - 32) / 2);
+  });
+
   for (const width of [320, 375]) {
     for (const back of [false, true]) {
       test(`text at 200% at ${width}px${back ? ', with the arrow' : ''}: no broken word, and the title keeps 5rem in the one row @engines`, async ({ page }) => {
@@ -212,6 +237,10 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     await more(page).focus();
     await page.keyboard.press('Enter');
     const archive = page.getByRole('menuitem', { name: 'Archive' });
+    await expect(archive).toBeVisible();
+    // Where the focus starts is up to the menu; a key reaches it.
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="menu"]'))).toBe(true);
+    await page.keyboard.press('Home');
     await expect(archive).toBeFocused();
     await expect(archive).toHaveAccessibleDescription('Only the owner can do this');
     await page.keyboard.press('Enter');
@@ -295,7 +324,9 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       await page.mouse.click(x, y, { delay: 40 });
       await frames(page);
-      await page.mouse.click(x, y, { delay: 40, clickCount: 2 });
+      // The second click of a double one: `click` with a count of 2 would be two more.
+      await page.mouse.down({ clickCount: 2 });
+      await page.mouse.up({ clickCount: 2 });
       expect(await page.evaluate(() => (window as unknown as { ran: string[] }).ran)).toEqual([pressed, pressed]);
       await expect.poll(() => line(page)).toEqual(after);
     });
@@ -352,7 +383,8 @@ test.describe('Object Page: the header actions under a finger', () => {
         const primary = el.nextElementSibling!.getBoundingClientRect();
         return {
           height,
-          all: [hit(-21.5, 0), hit(21.5, 0), hit(0, -21.5), hit(0, 21.5)],
+          // 44px wide, not centred: the area of the primary, 8px away, starts 21px from the middle.
+          all: [hit(-22.5, 0), hit(20.5, 0), hit(0, -21.5), hit(0, 21.5)],
           primary: el.nextElementSibling!.contains(document.elementFromPoint(primary.left + 1, y)),
         };
       });
