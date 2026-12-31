@@ -613,6 +613,8 @@ test.describe('months, years and Today', () => {
       await page.setViewportSize({ width: 320, height: 800 });
       await gotoStory(page, STORY('manual'), 'locale:ckb-IR;defaultMonth:2026-03');
       await page.addStyleTag({ content: ':root { font-size: 200%; }' });
+      // One size of letters and one word on each line, so that the widest line, which the panel measures, is the widest word.
+      await page.addStyleTag({ content: '[role="gridcell"] > span { font-size: 20px !important; word-spacing: 320px; }' });
       const opener = page.locator('button[id$="-months"]');
       await opener.focus();
       // The widest single word of the month names, in px, and a third of the grid.
