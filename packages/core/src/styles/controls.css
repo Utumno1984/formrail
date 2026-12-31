@@ -207,7 +207,7 @@
  * (36px) under a finger too, with an area of 44px that does not take height.
  */
 @utility rop-op-actions {
-  @apply pointer-events-auto min-w-0! grow-0! shrink! justify-end [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:break-word] [&>button:not([data-rop-overflow-more])]:shrink max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute pointer-coarse:[&>button]:after:-inset-[5px] print:[&>[data-rop-overflow-more]]:hidden not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pt-8 not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pointer-events-none not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:[&>button]:pointer-events-auto;
+  @apply pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! justify-end [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:break-word] [&>button:not([data-rop-overflow-more])]:shrink max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute pointer-coarse:[&>button]:after:-inset-[5px] print:[&>[data-rop-overflow-more]]:hidden not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pt-8 not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pointer-events-none;
 }
 
 /* The room of those actions: a share of the width inside the padding of the header. Never seen, only measured. */

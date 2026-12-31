@@ -174,14 +174,13 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:col-span-full ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:row-start-1',
   'rop-op-actions':
-    'pointer-events-auto min-w-0! grow-0! shrink! justify-end [&>button]:relative [&>button]:min-h-0! ' +
-    '[&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:break-word] ' +
-    '[&>button:not([data-rop-overflow-more])]:shrink max-sm:[&>button:not([data-rop-overflow-more])]:grow ' +
-    'pointer-coarse:[&>button]:after:absolute pointer-coarse:[&>button]:after:-inset-[5px] ' +
-    'print:[&>[data-rop-overflow-more]]:hidden ' +
+    'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! justify-end ' +
+    '[&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
+    '[&>button]:[overflow-wrap:break-word] [&>button:not([data-rop-overflow-more])]:shrink ' +
+    'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
+    'pointer-coarse:[&>button]:after:-inset-[5px] print:[&>[data-rop-overflow-more]]:hidden ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pt-8 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pointer-events-none ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:[&>button]:pointer-events-auto',
+    'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pointer-events-none',
   'rop-op-header-share':
     'invisible absolute start-0 top-0 h-0 w-[calc((100%-2rem)*0.4)] sm:w-[calc((100%-3rem)*0.4)]',
   'rop-op-footer-actions':
