@@ -435,7 +435,8 @@ describe('ActionBar: focus', () => {
     page.resizeTo(1000);
     const bar = screen.getByRole('toolbar');
     expect(bar).toHaveFocus();
-    // Still there: Firefox does not focus an element that loses it while the focus moves.
+    // Still there: Firefox does not focus an element that loses it while the focus moves (it says so from the one it leaves).
+    fireEvent.focusOut(screen.getByRole('button', { name: 'pppp' }), { relatedTarget: bar });
     expect(bar).toHaveAttribute('tabindex', '-1');
     const removed = vi.spyOn(bar, 'removeEventListener');
     key('ArrowRight');
@@ -1123,6 +1124,7 @@ describe.each([['menu', true], ['panel', false]])('ActionBar: what changes while
     await settled();
     const bar = screen.getByRole('toolbar');
     expect(bar).toHaveFocus();
+    expect(bar).toHaveAttribute('tabindex', '-1');
     await userEvent.keyboard('{Enter}');
     expect(screen.queryByRole('dialog')).toBeNull();
     if (left.every(({ disabled }) => disabled)) return;
