@@ -5,12 +5,16 @@ import { gotoStory } from './helpers/story';
 // The bin of a destructive item under the `box-sizing` reset most applications have, as an unlayered rule (#1214).
 const RESET = '*, *::before, *::after { box-sizing: border-box; }';
 const LONG = 'Delete this record and everything that was ever attached to it…';
+// One word, so that a menu as wide as its content is exactly as wide as this line and the padding before the bin is
+// all that stands between the two. A wrapped text leaves some of its line free and would hide a missing padding.
+const FILLING = 'Deleteeverythingthatwaseverattachedtothisrecord…';
 const WIDE = { width: 1280, height: 800 };
 const PHONE = { width: 412, height: 830 };
 
 /**
  * The bin as drawn: the size of its box without its padding, its distance from the nearest end of a line of the text
- * (negative: they touch or overlap) and from the end of the item, and the lines of the text.
+ * (negative: they touch or overlap) and from the end of the item, how far it is from the vertical centre of the item,
+ * and the lines of the text.
  */
 const measure = (item: Locator) =>
   item.evaluate((el) => {
@@ -37,6 +41,7 @@ const measure = (item: Locator) =>
           : box.left + left - Math.max(...lines.map((l) => l.right)),
       ),
       fromEnd: round(rtl ? box.left + left - outer.left : outer.right - (box.right - right)),
+      offCentre: round(Math.abs(box.top + box.height / 2 - (outer.top + outer.height / 2))),
       itemHeight: round(outer.height),
       lines: new Set(lines.map((l) => Math.round(l.top))).size,
     };
@@ -45,15 +50,23 @@ const measure = (item: Locator) =>
 /**
  * Measures the item as the library ships it, then with the reset, and checks that nothing moved. `ownHeight: false`
  * leaves the height of the item out: under a finger the rows of the bottom panel are `min-h-9` plus their padding,
- * and the reset takes the padding inside that minimum (48px becomes 36px), whatever is at the end of the row.
+ * and the reset takes the padding inside that minimum (48px becomes 36px), whatever is at the end of the row; the bin
+ * is therefore placed from the centre of the item, not from its top. `ownTextGap: false` leaves the distance from the
+ * text out of the comparison (it stays at least 12px): the reset narrows the row menu of the List Report from 150px to
+ * 140px, with or without the bin's own box (#1218), and a short label ends that much nearer to the bin.
  */
-async function expectSameWithReset(page: Page, item: Locator, { ownHeight = true } = {}) {
+async function expectSameWithReset(page: Page, item: Locator, { ownHeight = true, ownTextGap = true } = {}) {
   const plain = await measure(item);
   await page.addStyleTag({ content: RESET });
   const reset = await measure(item);
-  expect(reset).toEqual(ownHeight ? plain : { ...plain, itemHeight: reset.itemHeight });
+  expect(reset).toEqual({
+    ...plain,
+    ...(!ownHeight && { itemHeight: reset.itemHeight }),
+    ...(!ownTextGap && { fromText: reset.fromText }),
+  });
   expect(reset).toMatchObject({ width: 16, height: 16, fromEnd: 12 });
   expect(reset.fromText).toBeGreaterThanOrEqual(12);
+  expect(reset.offCentre).toBeLessThanOrEqual(0.5);
   return reset;
 }
 
@@ -63,7 +76,7 @@ const relabel = (item: Locator, text: string) =>
   }, text);
 
 /** These stories open their menu themselves (`defaultOpen` or their play function). */
-async function open(page: Page, story: string, viewport: typeof WIDE, { rtl = false, tap = false } = {}) {
+async function open(page: Page, { story, viewport, trigger }: (typeof SURFACES)[number], { rtl = false, tap = false } = {}) {
   await page.setViewportSize(viewport);
   await gotoStory(page, story);
   const menu = page.getByRole('menu');
@@ -71,7 +84,7 @@ async function open(page: Page, story: string, viewport: typeof WIDE, { rtl = fa
   if (tap) {
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
-    await page.getByRole('button', { name: 'More actions' }).tap();
+    await trigger(page).tap();
     await expect(menu).toBeVisible();
   }
   await settle(menu);
@@ -80,37 +93,52 @@ async function open(page: Page, story: string, viewport: typeof WIDE, { rtl = fa
   return menu.getByRole('menuitem', { name: /^Delete/ });
 }
 
+const moreActions = (page: Page) => page.getByRole('button', { name: 'More actions' });
+// The story opens the menu of its third record.
+const thirdRowActions = (page: Page) => page.getByRole('button', { name: /^Actions for / }).nth(2);
+// A `rowActions` entry of the List Report may have no icon of its own (`icon` is optional): it takes the bin.
+const ROW_STORY = 'floorplans-list-report--row-actions-menu-open';
+
 const SURFACES = [
-  { name: 'Menu, anchored', story: 'overlays-menu--open-with-groups', viewport: WIDE, panel: false },
-  { name: 'Menu, bottom panel', story: 'overlays-menu--bottom-panel', viewport: PHONE, panel: true },
-  { name: 'ActionBar menu, anchored', story: 'primitives-actionbar--menu-open', viewport: WIDE, panel: false },
-  { name: 'ActionBar menu, bottom panel', story: 'primitives-actionbar--menu-open', viewport: PHONE, panel: true },
+  { name: 'Menu, anchored', story: 'overlays-menu--open-with-groups', viewport: WIDE, panel: false, trigger: moreActions },
+  { name: 'Menu, bottom panel', story: 'overlays-menu--bottom-panel', viewport: PHONE, panel: true, trigger: moreActions },
+  { name: 'ActionBar menu, anchored', story: 'primitives-actionbar--menu-open', viewport: WIDE, panel: false, trigger: moreActions },
+  { name: 'ActionBar menu, bottom panel', story: 'primitives-actionbar--menu-open', viewport: PHONE, panel: true, trigger: moreActions },
+  { name: 'List Report row menu, wide screen', story: ROW_STORY, viewport: WIDE, panel: false, trigger: thirdRowActions, narrows: true },
+  { name: 'List Report row menu, narrow screen', story: ROW_STORY, viewport: PHONE, panel: false, trigger: thirdRowActions, narrows: true },
 ];
 
 test.describe('Menu: the bin of a destructive item under a border-box page reset @engines', () => {
-  for (const { name, story, viewport, panel } of SURFACES) {
+  for (const surface of SURFACES) {
+    const { name, panel, narrows } = surface;
     for (const rtl of [false, true]) {
-      for (const long of [false, true]) {
-        test(`${name}, ${rtl ? 'RTL' : 'LTR'}, ${long ? 'long' : 'short'} label`, async ({ page }) => {
-          const item = await open(page, story, viewport, { rtl });
+      for (const label of ['short', 'long', 'filling'] as const) {
+        test(`${name}, ${rtl ? 'RTL' : 'LTR'}, ${label} label`, async ({ page }) => {
+          const item = await open(page, surface, { rtl });
           if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
           else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
-          if (long) {
-            // Its own `box-sizing`, so that the reset does not change what the 240px include.
-            await page.addStyleTag({ content: '[role="menu"] { box-sizing: border-box !important; max-width: 240px !important; }' });
-            await relabel(item, LONG);
+          if (label !== 'short') {
+            // Its own `box-sizing`, so that the reset does not change what the width includes.
+            const width = label === 'long' ? 'max-width: 240px' : 'width: max-content; min-width: 0; max-width: none';
+            await page.addStyleTag({
+              content: `[role="menu"] { box-sizing: border-box !important; ${width.replaceAll(';', ' !important;')} !important; }`,
+            });
+            await relabel(item, label === 'long' ? LONG : FILLING);
           }
-          const { lines } = await expectSameWithReset(page, item);
-          if (long) expect(lines).toBeGreaterThan(1);
+          // A label set by the test gives the menu its width; only the story's short one follows the reset (#1218).
+          const { lines, fromText } = await expectSameWithReset(page, item, { ownTextGap: !(narrows && label === 'short') });
+          if (label === 'long') expect(lines).toBeGreaterThan(1);
           else expect(lines).toBe(1);
+          // The line is full: the distance is the padding before the bin and nothing else.
+          if (label === 'filling') expect(fromText).toBeCloseTo(12, 0);
         });
       }
     }
   }
 });
 
-// A row action has an icon of its own, so it takes no bin: the whole mark, its room included, stays out. In the
-// narrow form of the fixture every action of the row is in the menu, which is anchored at every width.
+// A row action with an icon of its own takes no bin: the whole mark, its room included, stays out. In the narrow
+// form of the fixture, whose "Remove" has one, every action of the row is in the menu, anchored at every width.
 const rowMenu = (name: string, viewport: typeof WIDE, tap: boolean) =>
   test(name, async ({ page }) => {
     await page.setViewportSize(viewport);
@@ -140,19 +168,20 @@ const rowMenu = (name: string, viewport: typeof WIDE, tap: boolean) =>
     expect(await icons()).toEqual(expected);
   });
 
-test.describe('Menu: a destructive row action under a border-box page reset @engines', () => {
+test.describe('Menu: a destructive row action with an icon of its own under a border-box page reset @engines', () => {
   rowMenu('wide screen', WIDE, false);
   rowMenu('narrow screen', PHONE, false);
 });
 
 test.describe('Menu: the bin under a border-box page reset, touch @touch', () => {
   rowMenu('row actions: opened by a tap', PHONE, true);
-  for (const { name, story, viewport, panel } of SURFACES) {
+  for (const surface of SURFACES) {
+    const { name, panel, narrows } = surface;
     test(`${name}: opened by a tap`, async ({ page }) => {
-      const item = await open(page, story, viewport, { tap: true });
+      const item = await open(page, surface, { tap: true });
       if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
       else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
-      await expectSameWithReset(page, item, { ownHeight: !panel });
+      await expectSameWithReset(page, item, { ownHeight: !panel, ownTextGap: !narrows });
     });
   }
 });
