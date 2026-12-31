@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
+import { actionsBarClass, headerShareClass } from './object-page-styles';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
@@ -61,7 +62,7 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
     probe.current = null;
     if (header) {
       const share = document.createElement('div');
-      share.className = 'rop-op-header-share';
+      share.className = headerShareClass;
       share.ariaHidden = 'true';
       probe.current = header.appendChild(share);
       writeAll();
@@ -95,7 +96,7 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
       slack={SLACK}
       onMeasure={onMeasure}
       presentation={presentation}
-      className="rop-op-actions"
+      className={actionsBarClass}
     />
   );
 }

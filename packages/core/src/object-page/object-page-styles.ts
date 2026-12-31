@@ -164,6 +164,9 @@ export const headerSubtitleClass = 'rop-op-header-subtitle min-w-0 text-rop-text
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
 export const headerActionsClass = 'rop-op-header-actions flex min-w-0 flex-wrap items-center gap-2';
+// The actions given as data (`ObjectPageActions`): the bar in that group, and the empty element that is as wide as their share.
+export const actionsBarClass = 'rop-op-actions';
+export const headerShareClass = 'rop-op-header-share';
 
 // Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
 export const sectionClass = 'flex min-w-0 flex-col gap-3';

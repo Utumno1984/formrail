@@ -280,6 +280,7 @@ describe('internal icons', () => {
       'MultiSelect',
       'NumberInput',
       'ObjectPage',
+      'ObjectPageActions',
       'ObjectPageFooter',
       'ObjectPageHeader',
       'ObjectPageSection',
