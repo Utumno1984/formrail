@@ -23,7 +23,7 @@ export function RecordPage() {
       <ObjectPage>
         <ObjectPageHeader
           title="Record REC-0042"
-          subtitle="Riverside warehouse"
+          subtitle="Riverside office"
           actions={<ObjectPageActions items={items} />}
         />
         <ObjectPageSection id="general" title="General">
