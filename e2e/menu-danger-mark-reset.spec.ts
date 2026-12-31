@@ -48,22 +48,15 @@ const measure = (item: Locator) =>
   });
 
 /**
- * Measures the item as the library ships it, then with the reset, and checks that nothing moved. `ownHeight: false`
- * leaves the height of the item out: under a finger the rows of the bottom panel are `min-h-9` plus their padding,
- * and the reset takes the padding inside that minimum (48px becomes 36px), whatever is at the end of the row; the bin
- * is therefore placed from the centre of the item, not from its top. `ownTextGap: false` leaves the distance from the
- * text out of the comparison (it stays at least 12px): the reset narrows the row menu of the List Report from 150px to
- * 140px, with or without the bin's own box (#1218), and a short label ends that much nearer to the bin.
+ * Measures the item as the library ships it, then with the reset, and checks that nothing moved. The height of
+ * the item and the distance from the text are part of it: the rows of the bottom panel and the row menu of the List Report
+ * keep their size too (#1218).
  */
-async function expectSameWithReset(page: Page, item: Locator, { ownHeight = true, ownTextGap = true } = {}) {
+async function expectSameWithReset(page: Page, item: Locator) {
   const plain = await measure(item);
   await page.addStyleTag({ content: RESET });
   const reset = await measure(item);
-  expect(reset).toEqual({
-    ...plain,
-    ...(!ownHeight && { itemHeight: reset.itemHeight }),
-    ...(!ownTextGap && { fromText: reset.fromText }),
-  });
+  expect(reset).toEqual(plain);
   expect(reset).toMatchObject({ width: 16, height: 16, fromEnd: 12 });
   expect(reset.fromText).toBeGreaterThanOrEqual(12);
   expect(reset.offCentre).toBeLessThanOrEqual(0.5);
@@ -104,13 +97,13 @@ const SURFACES = [
   { name: 'Menu, bottom panel', story: 'overlays-menu--bottom-panel', viewport: PHONE, panel: true, trigger: moreActions },
   { name: 'ActionBar menu, anchored', story: 'primitives-actionbar--menu-open', viewport: WIDE, panel: false, trigger: moreActions },
   { name: 'ActionBar menu, bottom panel', story: 'primitives-actionbar--menu-open', viewport: PHONE, panel: true, trigger: moreActions },
-  { name: 'List Report row menu, wide screen', story: ROW_STORY, viewport: WIDE, panel: false, trigger: thirdRowActions, narrows: true },
-  { name: 'List Report row menu, narrow screen', story: ROW_STORY, viewport: PHONE, panel: false, trigger: thirdRowActions, narrows: true },
+  { name: 'List Report row menu, wide screen', story: ROW_STORY, viewport: WIDE, panel: false, trigger: thirdRowActions },
+  { name: 'List Report row menu, narrow screen', story: ROW_STORY, viewport: PHONE, panel: false, trigger: thirdRowActions },
 ];
 
 test.describe('Menu: the bin of a destructive item under a border-box page reset @engines', () => {
   for (const surface of SURFACES) {
-    const { name, panel, narrows } = surface;
+    const { name, panel } = surface;
     for (const rtl of [false, true]) {
       for (const label of ['short', 'long', 'filling'] as const) {
         test(`${name}, ${rtl ? 'RTL' : 'LTR'}, ${label} label`, async ({ page }) => {
@@ -125,8 +118,7 @@ test.describe('Menu: the bin of a destructive item under a border-box page reset
             });
             await relabel(item, label === 'long' ? LONG : FILLING);
           }
-          // A label set by the test gives the menu its width; only the story's short one follows the reset (#1218).
-          const { lines, fromText } = await expectSameWithReset(page, item, { ownTextGap: !(narrows && label === 'short') });
+          const { lines, fromText } = await expectSameWithReset(page, item);
           if (label === 'long') expect(lines).toBeGreaterThan(1);
           else expect(lines).toBe(1);
           // The line is full: the distance is the padding before the bin and nothing else.
@@ -176,12 +168,12 @@ test.describe('Menu: a destructive row action with an icon of its own under a bo
 test.describe('Menu: the bin under a border-box page reset, touch @touch', () => {
   rowMenu('row actions: opened by a tap', PHONE, true);
   for (const surface of SURFACES) {
-    const { name, panel, narrows } = surface;
+    const { name, panel } = surface;
     test(`${name}: opened by a tap`, async ({ page }) => {
       const item = await open(page, surface, { tap: true });
       if (panel) await expect(page.getByRole('menu')).toHaveAttribute('data-presentation', 'sheet');
       else await expect(page.getByRole('menu')).not.toHaveAttribute('data-presentation');
-      await expectSameWithReset(page, item, { ownHeight: !panel, ownTextGap: !narrows });
+      await expectSameWithReset(page, item);
     });
   }
 });

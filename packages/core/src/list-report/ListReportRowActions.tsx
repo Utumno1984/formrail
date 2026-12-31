@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Button } from '../button/Button';
+import { contentBox } from '../internal/content-box';
 import { TriggerStandIn, useDeferredTrigger } from '../internal/deferred-trigger';
 import { designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { presentReason, ReasonDescription } from '../internal/disabled-reason';
@@ -189,7 +190,8 @@ function RowActionsMenu({
           <MenuTrigger asChild>
             <TriggerStandIn target={triggerRef} sink={sink} queue={queue} events={MENU_TRIGGER_EVENTS} reflect={MENU_TRIGGER_REFLECTED} />
           </MenuTrigger>
-          <MenuContent ref={contentRef} align="end">
+          {/* The library's own menu: its smallest width leaves the padding out, also under a page reset. */}
+          <MenuContent ref={contentRef} align="end" style={contentBox}>
             {actions.map((action) => (
               <MenuItem
                 key={action.id}
@@ -197,6 +199,7 @@ function RowActionsMenu({
                 // Read here as in the inline button: the same reason in both forms.
                 disabledReason={action.disabledReason}
                 tone={action.tone}
+                style={contentBox}
                 // Direct assignment from the descriptor; `MenuItem` never calls it while `disabled`.
                 onSelect={() => action.onSelect(context)}
               >
