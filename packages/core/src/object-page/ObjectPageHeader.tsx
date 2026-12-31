@@ -64,6 +64,9 @@ export type ObjectPageHeaderProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'
    * bare text beside an icon in an action with an `aria-label` is not seen: put it in an element. In the one-row
    * header they are in a line that scrolls sideways and cuts what leaves it: a menu opened from here must be rendered
    * in a portal, as `Menu` does.
+   *
+   * More than two or three actions: give them as data to `ObjectPageActions`. The ones that do not fit go into a "⋯" menu, and
+   * nothing scrolls sideways.
    */
   actions?: ReactNode;
   /** Texts for assistive technology. `scrollToTop`: the control behind the title of the one-row header (default, also when empty: "Scroll to top"). */

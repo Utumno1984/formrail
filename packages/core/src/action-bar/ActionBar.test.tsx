@@ -1252,8 +1252,31 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onLine()).toEqual(frozen);
     fireEvent.click(pressed);
     await settled();
+    expect(onLine()).toEqual(frozen);
+    await waited(500);
     expect(onLine()).toEqual(fresh);
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  // The second press of a double click comes before the line is split again, and starts the wait again however long it is.
+  it.each(['click', 'press'])('a double click is on the same button: the wait starts again at its second %s', async (at) => {
+    const onSelect = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect })] });
+    const pressed = button('pppp');
+    await press('pppp');
+    fireEvent.pointerUp(pressed);
+    fireEvent.click(pressed);
+    await waited(250);
+    fireEvent.pointerDown(pressed, { button: 0, buttons: 1 });
+    if (at === 'press') await waited(500);
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(pressed);
+    fireEvent.click(pressed);
+    await waited(250);
+    expect(onLine()).toEqual(frozen);
+    await waited(250);
+    expect(onLine()).toEqual(fresh);
+    expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
   it('on the button of the menu too: it stays until its click', async () => {
@@ -1262,7 +1285,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onLine()).toEqual(frozen);
     fireEvent.pointerUp(more());
     fireEvent.click(more());
-    await settled();
+    await waited(500);
     expect(onLine()).toEqual(fresh);
   });
 
@@ -1336,7 +1359,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     });
     await press('aaaa');
     cleanup();
-    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointermove', 'pointerup']);
+    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointerdown', 'pointermove', 'pointerup']);
     expect(error).not.toHaveBeenCalled();
   });
 });

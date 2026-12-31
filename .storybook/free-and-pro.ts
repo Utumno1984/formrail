@@ -138,6 +138,7 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
     area: 'Object Page',
     free: [
       item('Layout', 'Floorplans/Object Page/Layout', 'ObjectPage', 'ObjectPageHeader', 'ObjectPageSection'),
+      item('Header actions', 'Floorplans/Object Page/Header Actions', 'ObjectPageActions'),
       item('Footer', 'Floorplans/Object Page/Footer', 'ObjectPageFooter', 'getErrorSummary'),
       item('Form and validation', 'Floorplans/Object Page/Validation', 'useObjectPageForm', 'ValidationProvider', 'useFocusFirstInvalidField'),
       item('DirtyGuard', 'Patterns/DirtyGuard', 'useDirtyGuard'),

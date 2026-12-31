@@ -740,6 +740,7 @@ const EXCLUSIONS: Record<string, string> = {
   ConfirmDialog: 'no className: a composed dialog with its own layout (style it through its props)',
   Tooltip: 'no className: the bubble belongs to the library; the trigger is your own child',
   TooltipProvider: 'no element: a context provider',
+  ObjectPageActions: 'no className: its place and its look are those of the header it is in',
   EmptyValue: 'no className: the dash takes the classes of the cell around it',
   Dialog: 'no element: the root of a dialog holds state only (DialogContent is the panel)',
   Sheet: 'no element: the root of a sheet holds state only (SheetContent is the panel)',

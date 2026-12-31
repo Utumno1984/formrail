@@ -22,6 +22,7 @@ import { useListReport } from './list-report/use-list-report';
 import { DEFAULT_LABELS as MENU_DEFAULT_LABELS } from './menu/Menu';
 import { DEFAULT_LABELS as MULTI_SELECT_DEFAULT_LABELS } from './multi-select/MultiSelect';
 import { DEFAULT_LABELS as NUMBER_INPUT_DEFAULT_LABELS, NumberInput } from './number-input/NumberInput';
+import { DEFAULT_LABELS as OBJECT_PAGE_ACTIONS_DEFAULT_LABELS } from './object-page/ObjectPageActions';
 import { useDirtyGuard } from './object-page/use-dirty-guard';
 import { DEFAULT_LABELS as PAGE_INFO_DEFAULT_LABELS } from './page-info/PageInfo';
 import { DEFAULT_LABELS as PAGINATION_DEFAULT_LABELS, Pagination } from './pagination/Pagination';
@@ -470,6 +471,7 @@ async function labelSources(): Promise<LabelSource[]> {
       // Both limits, only the lower, only the upper, both the same.
       examples: { outOfRange: [{ args: ['0', '100'] }, { args: ['0', undefined] }, { args: [undefined, '100'] }, { args: ['5', '5'] }] },
     },
+    { iface: 'ObjectPageActionsLabels', from: 'DEFAULT_LABELS of object-page/ObjectPageActions.tsx', values: OBJECT_PAGE_ACTIONS_DEFAULT_LABELS },
     { iface: 'PageInfoLabels', from: 'DEFAULT_LABELS of page-info/PageInfo.tsx', values: PAGE_INFO_DEFAULT_LABELS },
     { iface: 'PaginationLabels', from: 'DEFAULT_LABELS of pagination/Pagination.tsx', values: PAGINATION_DEFAULT_LABELS },
     {

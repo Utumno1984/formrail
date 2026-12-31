@@ -136,7 +136,7 @@ const VARIANT: Record<ActionBarEmphasis, ButtonVariant> = { primary: 'primary', 
 const MORE = 'more';
 const stopOf = (action: ActionBarAction) => `action:${action.id}`;
 
-/** How long after the end of a press its click can come, in ms: under a finger some browsers wait for a second tap. */
+/** How long after the end of a press its click can come, and after a click the next one of a double click, in ms. */
 const CLICK_WAIT = 400;
 
 const indexesOf = (actions: readonly ActionBarAction[], test: (action: ActionBarAction) => boolean) =>
@@ -272,8 +272,8 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     if (empty) setOpen(false);
   }, [empty]);
   // In the frame in which the menu gives the focus back, and after it (its effect comes first): the split finds the focus
-  // on the button of the menu, and moves it to the line if the button goes away. After a press on the line, in the frame
-  // after its click.
+  // on the button of the menu, and moves it to the line if the button goes away. After a press on the line, some time after
+  // its click: the second click of a double one is for the same button, never for the one that takes its place.
   useEffect(() => {
     if (open || !frozen) return undefined;
     let frame = 0;
@@ -283,12 +283,18 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     const up = (event: Event) => {
       if (!((event as MouseEvent).buttons & 1)) timer ||= window.setTimeout(split, CLICK_WAIT);
     };
+    // A press, or a click, starts the wait again.
+    const again = (event: Event) => {
+      clearTimeout(timer);
+      timer = 0;
+      if (event.type === 'click') up(event);
+    };
     const listeners = new AbortController();
     const { signal } = listeners;
     if (pressed.current) {
       for (const type of ['pointerup', 'pointercancel', 'pointermove']) window.addEventListener(type, up, { capture: true, signal });
       window.addEventListener('focus', up, { signal });
-      window.addEventListener('click', split, { capture: true, signal });
+      for (const type of ['pointerdown', 'click']) window.addEventListener(type, again, { capture: true, signal });
     } else split();
     return () => {
       listeners.abort();
