@@ -302,7 +302,7 @@ export function TooltipInternal({
         node.textContent?.trim() ||
         node.getAttribute('title')?.trim() ||
         node.querySelector('img[alt]:not([alt=""]), [aria-label], [aria-labelledby]') ||
-        (node as HTMLInputElement).labels?.length ||
+        node.labels?.length ||
         (node.matches('input[type="submit"], input[type="button"], input[type="reset"]') && node.getAttribute('value')?.trim());
       if (!wrapped && named) return;
       warned.current = true;
