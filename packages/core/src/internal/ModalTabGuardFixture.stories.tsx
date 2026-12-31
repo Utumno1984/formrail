@@ -1,6 +1,7 @@
 // Internal fixture for Tab at the edges of a modal panel (#1215). The control under test is the first stop of the panel,
 // the last or the only one. The page under the panel has two buttons, where a Tab that leaves the panel can end. Driven
 // by `e2e/modal-tab-guard.spec.ts`.
+import * as RadixDialog from '@radix-ui/react-dialog';
 import * as Popover from '@radix-ui/react-popover';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { DatePicker } from '../date-picker/DatePicker';
@@ -30,6 +31,22 @@ const CONTROLS = {
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  ),
+  // A layer that is not a popover: it also pauses the trap of the panel.
+  layer: (
+    <RadixDialog.Root modal={false}>
+      <RadixDialog.Trigger>Help</RadixDialog.Trigger>
+      <RadixDialog.Portal>
+        <RadixDialog.Content
+          aria-describedby={undefined}
+          className={overlayLayer.popover}
+          style={{ position: 'fixed', top: 0, left: 0, background: '#fff' }}
+        >
+          <RadixDialog.Title>Help</RadixDialog.Title>
+          <button type="button">In the layer</button>
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
   ),
   frame: <iframe title="Preview" srcDoc="<p>Preview</p>" style={{ height: 40 }} />,
 };

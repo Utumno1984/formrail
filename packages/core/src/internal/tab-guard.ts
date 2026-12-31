@@ -18,9 +18,13 @@ function stopsIn(node: Element): HTMLElement[] {
   );
 }
 
-// A popover opened from the panel, still open, that Tab can enter: portalled after the panel, it is the next stop.
-function openPopover(panel: HTMLElement): Element | undefined {
-  return [...document.querySelectorAll('[data-radix-popper-content-wrapper] > [data-state="open"]')].find(
+// What Radix marks as open and is either in a popper or the `tabindex="-1"` root of a focus scope, as a `Dialog` with
+// `modal={false}`: the layers that pause the trap of the panel. A toast is neither.
+const OPEN_LAYER = '[data-radix-popper-content-wrapper] > [data-state="open"], [data-state="open"][tabindex="-1"]';
+
+// A layer opened from the panel, still open, that Tab can enter: portalled after the panel, it is the next stop.
+function openLayer(panel: HTMLElement): Element | undefined {
+  return [...document.querySelectorAll(OPEN_LAYER)].find(
     (el) => panel.compareDocumentPosition(el) === Node.DOCUMENT_POSITION_FOLLOWING && stopsIn(el).length > 0,
   );
 }
@@ -31,10 +35,11 @@ function openPopover(panel: HTMLElement): Element | undefined {
  * pressed in between used to leave the panel.
  *
  * It does what the trap does, whether the trap is paused or not, and nothing more, so with an active trap nothing changes:
- * 1. from the last stop Tab goes to the first, from the first Shift+Tab goes to the last. With a popover open, Tab goes
- *    from the last stop into the popover, as it does without the guard;
+ * 1. from the last stop Tab goes to the first, from the first Shift+Tab goes to the last. With a layer open (a
+ *    popover, a `Dialog` with `modal={false}`), Tab goes from the last stop into the layer, as it does without the guard;
  * 2. from anywhere else the browser moves the focus. If it takes it out of the panel (from the panel itself or its title,
- *    a group of radios, a positive `tabindex`, a ShadowRoot), the focus comes back to where it was.
+ *    a group of radios, a positive `tabindex`, a ShadowRoot), the focus comes back to where it was, or
+ *    goes on into the open layer when Tab met something of the page before it (a notice added to `body`).
  *
  * A key from a layer above (React sends it here through the portals) and a key already handled are left alone.
  */
@@ -45,17 +50,18 @@ export function keepTabInside(event: KeyboardEvent<HTMLElement>, panel: HTMLElem
   if (!panel?.contains(event.target as Node) || !panel.contains(at)) return;
   const stops = stopsIn(panel);
   if (event.shiftKey) stops.reverse();
-  const popover = openPopover(panel);
-  if (at === (stops.at(-1) ?? panel) && (event.shiftKey || !popover)) {
+  const layer = openLayer(panel);
+  if (at === (stops.at(-1) ?? panel) && (event.shiftKey || !layer)) {
     event.preventDefault();
     focusStop(stops[0] ?? at);
     return;
   }
-  const inside = (node: Node | null) => panel.contains(node) || !!popover?.contains(node);
+  const back = (!event.shiftKey && layer && stopsIn(layer)[0]) || at;
+  const inside = (node: Node | null) => panel.contains(node) || !!layer?.contains(node);
   // On `window`, so an active trap (it listens on `document`) has already brought the focus back. The first `focusout` is
   // the move of this key; without one, the end of the key press takes the listener away (in capture: a control may stop it).
   const onFocusOut = ({ relatedTarget }: FocusEvent) => {
-    if (relatedTarget && !inside(relatedTarget as Node) && !inside(document.activeElement)) focusStop(at);
+    if (relatedTarget && !inside(relatedTarget as Node) && !inside(document.activeElement)) focusStop(back);
   };
   window.addEventListener('focusout', onFocusOut, { once: true });
   window.addEventListener('keyup', () => window.removeEventListener('focusout', onFocusOut), { once: true, capture: true });

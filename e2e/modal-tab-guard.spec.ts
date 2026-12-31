@@ -97,6 +97,35 @@ test('with a popover open from the panel, Tab from the last stop goes into it @e
   await expect(details).toBeFocused();
 });
 
+// Both pause the trap of the panel for as long as they are open: Tab from the last stop is the way in.
+for (const [control, trigger, content] of [
+  ['popover', 'Details', 'In the popover'],
+  ['layer', 'Help', 'In the layer'],
+] as const)
+  for (const notice of [false, true])
+    test(`with a ${control} open from the panel${notice ? ' after a notice of the page' : ''}, Tab goes into it and back @engines`, async ({ page }) => {
+      await open(page, 'Dialog', control, 'last');
+      if (notice)
+        await page.evaluate(() => {
+          const button = document.createElement('button');
+          button.textContent = 'Notice';
+          document.body.append(button);
+        });
+      const opener = page.getByRole('button', { name: trigger });
+      await opener.focus();
+      await page.keyboard.press('Enter');
+      const inside = page.getByRole('button', { name: content });
+      await expect(inside).toBeFocused();
+      await opener.focus();
+      await page.keyboard.press('Tab');
+      await expect(inside).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(inside).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(name(page)).toBeFocused();
+    });
+
 test('with an active trap a frame is still a stop of the panel @engines', async ({ page }) => {
   await open(page, 'Sheet', 'frame', 'first');
   await name(page).focus();

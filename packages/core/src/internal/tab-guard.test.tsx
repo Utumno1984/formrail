@@ -149,6 +149,50 @@ it('lets Tab go from the last stop into an open popover; Shift+Tab still wraps',
   expect(await press('first', BACK)).toBe('last');
 });
 
+it('wraps with a popover open inside the panel, with no portal', async () => {
+  render(
+    <Page>
+      <input aria-label="first" />
+      {layer('open', stop('in popover'))}
+      {stop('last')}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('first');
+});
+
+// A Radix `Dialog` with `modal={false}`: no popper around it.
+const plainLayer = (
+  <div role="dialog" data-state="open" tabIndex={-1}>
+    {stop('in layer')}
+    {stop('second in layer')}
+  </div>
+);
+
+it('lets Tab go from the last stop into an open layer that is not a popover', async () => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(plainLayer, document.body)}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('in layer');
+});
+
+it.each([
+  ['popover', layer('open', stop('in layer'))],
+  ['layer', plainLayer],
+])('goes into an open %s also when a notice of the page comes before it; Shift+Tab does not', async (_, content) => {
+  render(
+    <Page>
+      {TWO}
+      {createPortal(stop('notice'), document.body)}
+      {createPortal(content, document.body)}
+    </Page>,
+  );
+  expect(await press('last', TAB)).toBe('in layer');
+  expect(await press('title', BACK)).toBe('title');
+});
+
 it.each([
   ['closed', stop('x')],
   ['open', 'Text only'],
