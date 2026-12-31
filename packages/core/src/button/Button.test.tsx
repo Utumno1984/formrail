@@ -908,6 +908,30 @@ describe('Button: action status (#844)', () => {
     expect(error.mock.calls).toEqual([[expect.stringContaining('`actionStatus` is ignored')]]);
   });
 
+  it('action status: each message comes only with its own mistake', () => {
+    const link = <a href="#x">Open</a>;
+    const IGNORED = '`actionStatus` is ignored';
+    const CONFLICT = '`disabled` with `actionStatus="pending"`';
+    const cases: [Partial<ButtonProps>, string[]][] = [
+      [{ actionStatus: 'pending', disabled: true }, [CONFLICT]],
+      [{ actionStatus: 'success', disabled: true }, []],
+      [{ actionStatus: 'pending' }, []],
+      // The reason wins over `disabled`, so the focus stays: Button has its own message about the two.
+      [{ actionStatus: 'pending', disabled: true, disabledReason: 'Not now' }, ['both `disabled` and `disabledReason`']],
+      [{ asChild: true, children: link }, []],
+      [{ asChild: true, children: link, disabled: true, actionStatus: 'pending', leadingIcon: undefined }, [IGNORED]],
+    ];
+    for (const [props, expected] of cases) {
+      resetDesignWarnings();
+      warn.mockClear();
+      error.mockClear();
+      const { unmount } = render(<Button {...({ children: 'Save', leadingIcon: icon, ...props } as ButtonProps)} />);
+      const messages = [...warn.mock.calls, ...error.mock.calls].map((call: unknown[]) => call[0]);
+      expect(messages, JSON.stringify({ ...props, children: undefined })).toEqual(expected.map((text) => expect.stringContaining(text)));
+      unmount();
+    }
+  });
+
   it('production: no message', () => {
     vi.stubEnv('NODE_ENV', 'production');
     render(

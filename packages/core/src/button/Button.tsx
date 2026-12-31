@@ -348,16 +348,12 @@ const ignoreHeldKeys = (handler: KeyHandler): KeyHandler => (event) => {
  * `<svg>`. Always at the size of the button, whatever size or margin the icon sets on itself, and never the target of the pointer: a
  * press on a shape that changes before the release is still a click on the button.
  */
-function StatusSlot({ status, icon, size }: { status: AsyncActionStatus; icon: ReactNode; size: IconSize }) {
-  const own = iconElement(icon);
-  const style = own?.props.style;
+function slotIcon(shape: IconElement | undefined, icon: ReactNode, size: IconSize): ReactElement {
+  const own = shape ?? iconElement(icon) ?? <svg />;
+  const { style } = own.props;
   return (
-    <Icon
-      size={size}
-      className={`${iconClass(size)} pointer-events-none m-0`}
-      {...(status === 'idle' && style ? { style: { ...style, width: undefined, height: undefined } } : {})}
-    >
-      {status === 'idle' ? (own ?? <svg />) : statusIcons[status]}
+    <Icon size={size} className={`${iconClass(size)} pointer-events-none m-0`} style={style && { ...style, width: undefined, height: undefined }}>
+      {own}
     </Icon>
   );
 }
@@ -429,12 +425,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     }
   }, [iconOnly, named, size]);
 
-  useActionStatusWarnings({
-    ignored: asChild && given !== undefined,
-    noIcon: status !== undefined && !iconOnly && !iconElement(leadingIcon),
-    conflict: status === 'pending' && !!disabled && !unavailable,
-    name: !given ? '' : isPlainText(children) ? [children].flat().join('') : (rest['aria-label'] ?? ''),
-  });
+  useActionStatusWarnings(props, given, unavailable);
 
   // Filled while focused: a table cell that holds only this control draws no line around it (FOCUS_RING_CELL_LINK).
   const filledFocus = size === 'inline' ? { 'data-rop-focus-fill': '' } : undefined;
@@ -457,11 +448,10 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     className,
   );
   // `disabled` and a reason win over `pending`: the icon. An outcome is drawn whatever the button is.
-  const drawn = status === 'pending' && !pending ? 'idle' : status;
-  const slot = (icon: ReactNode) => drawn && <StatusSlot status={drawn} icon={icon} size={iconSize} />;
+  const shape = status && status !== 'idle' && (status !== 'pending' || pending) ? statusIcons[status] : undefined;
+  const drawIcon = (icon: IconElement) => (status ? slotIcon(shape, icon, iconSize) : <Icon size={iconSize}>{icon}</Icon>);
   // Icon-only: the shape replaces the children too, so at rest there is a slot only for an icon that is there.
-  const leading =
-    drawn && (!iconOnly || leadingIcon || drawn !== 'idle') ? slot(leadingIcon) : leadingIcon ? <Icon size={iconSize}>{leadingIcon}</Icon> : null;
+  const leading = leadingIcon || shape || (status && !iconOnly) ? drawIcon(leadingIcon as IconElement) : null;
   const trailing = trailingIcon ? <Icon size={iconSize}>{trailingIcon}</Icon> : null;
 
   if (asChild) {
@@ -511,15 +501,14 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   }
 
   // Icon-only: a lone <svg> child is put on the icon scale like leading/trailing icons.
-  const content = !iconOnly ? (
-    children
-  ) : drawn && drawn !== 'idle' ? null : drawn && iconElement(children) ? (
-    slot(children)
-  ) : isValidElement(children) && children.type === 'svg' ? (
-    <Icon size={iconSize}>{children as IconElement}</Icon>
-  ) : (
-    children
-  );
+  // With a status, an icon component is sized as well: an outcome that comes in its place has that size.
+  const content = !iconOnly
+    ? children
+    : shape
+      ? null
+      : (status ? iconElement(children) : isValidElement(children) && children.type === 'svg')
+        ? drawIcon(children as IconElement)
+        : children;
 
   const renderButton = (reasonId?: string) => (
     <button

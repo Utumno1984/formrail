@@ -16,24 +16,22 @@ const stroke = {
 
 // The shapes of `statusIcons`, each a constant of its own: a Button pays for these and not for
 // the whole of `internalIcons`, which reuses them.
-const successIcon = /* @__PURE__ */ (() => (
-  <svg {...stroke}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="m8 12.5 3 3 5-6" />
-  </svg>
-))();
+function circled(d: string): SvgElement {
+  return (
+    <svg {...stroke}>
+      <circle cx="12" cy="12" r="9" />
+      <path d={d} />
+    </svg>
+  );
+}
+const successIcon = /* @__PURE__ */ circled('m8 12.5 3 3 5-6');
 const warningIcon = /* @__PURE__ */ (() => (
   <svg {...stroke}>
     <path d="M12 3.5 2.5 20h19z" />
     <path d="M12 10v5m0 2.5v.01" />
   </svg>
 ))();
-const errorIcon = /* @__PURE__ */ (() => (
-  <svg {...stroke}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="m9 9 6 6m0-6-6 6" />
-  </svg>
-))();
+const errorIcon = /* @__PURE__ */ circled('m9 9 6 6m0-6-6 6');
 
 /**
  * What a Button draws in place of its icon, by status. Always one `<svg>`: the Object Page tells an icon-only button by its
