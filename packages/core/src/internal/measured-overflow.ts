@@ -177,6 +177,8 @@ export interface MeasuredOverflowOptions extends OverflowRules {
    * reported by the browser as a "ResizeObserver loop" error. With `null`, the container's.
    */
   roomOf?: (container: HTMLElement) => Element | null;
+  /** Told every measure with all the items on the page, before the split: the same for the same items, whatever the room. */
+  onMeasure?: (measure: OverflowMeasure) => void;
   /** Room to spare, in px, for an item to come back to the line (see `splitWithSlack`). */
   slack?: number;
   /** What goes into the menu before the first measure (on a server). */
@@ -195,13 +197,13 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, roomOf, slack = 0, frozen = false, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, roomOf, onMeasure, slack = 0, frozen = false, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
   const measuring = enabled && !frozen && split !== null && split.key !== key;
-  const input = useRef({ count, initial, primary, roomOf, slack, frozen, rules });
-  input.current = { count, initial, primary, roomOf, slack, frozen, rules };
+  const input = useRef({ count, initial, primary, roomOf, onMeasure, slack, frozen, rules });
+  input.current = { count, initial, primary, roomOf, onMeasure, slack, frozen, rules };
   const given = useRef<Element | null | undefined>(null);
   /** Measured with every item on the page, and the split that came out of it. */
   const full = useRef<{ key: string; measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
@@ -225,6 +227,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
         // The room can follow it.
         all = measure(container, given.current);
       }
+      input.current.onMeasure?.(all);
       const before = full.current?.key === key ? full.current.inMenu : undefined;
       const inMenu = all.widths.length === items ? splitWithSlack(all, current, spare, before) : NONE;
       refocus.current = keepFocus(container, menuRef.current, inMenu, main);

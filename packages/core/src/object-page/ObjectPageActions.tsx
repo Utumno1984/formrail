@@ -29,6 +29,9 @@ export const DEFAULT_LABELS = { more: 'More actions', moreCount: (count: number,
 
 const Bar = ActionBar as ComponentType<ActionBarProps & ActionBarInternalProps>;
 
+/** Written on the header: how wide the actions would be with none behind "⋯". Read by the styles alone, for the place of the actions. */
+export const ALL_ACTIONS_VAR = '--rop-object-page-actions-all';
+
 /** Room to spare, in px, for an action to come back: more than a scrollbar that comes takes away from the share. */
 const SLACK = 8;
 
@@ -47,6 +50,9 @@ const presentation = () => (window.matchMedia?.('(width < 40rem)').matches ? 'sh
  */
 export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', labels }: ObjectPageActionsProps) {
   const probe = useRef<HTMLElement | null>(null);
+  const all = useRef('');
+  // Kept for a header that is hidden and shown again (Activity), which measures nothing when its width is the same.
+  const writeAll = () => probe.current?.parentElement?.style.setProperty(ALL_ACTIONS_VAR, all.current);
   // The bar is as wide as its content, and the header cannot be observed itself: its height answers to what is in it. An
   // empty element of the header is as wide as the share of the actions, whatever is in them. It is there as long as the bar is.
   const roomOf = useCallback((bar: HTMLElement) => {
@@ -58,14 +64,20 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
       share.className = 'rop-op-header-share';
       share.ariaHidden = 'true';
       probe.current = header.appendChild(share);
+      writeAll();
     } else if (process.env.NODE_ENV !== 'production') {
       console.warn('[formrail] <ObjectPageActions> is made for the `actions` of an <ObjectPageHeader>. Elsewhere use <ActionBar>.');
     }
     return probe.current;
   }, []);
+  const onMeasure = useCallback(({ widths, gap }: { widths: readonly number[]; gap: number }) => {
+    all.current = `${widths.reduce((sum, width) => sum + width + gap, -gap)}px`;
+    writeAll();
+  }, []);
   const empty = items.length === 0;
   useIsomorphicLayoutEffect(
     () => () => {
+      probe.current?.parentElement?.style.removeProperty(ALL_ACTIONS_VAR);
       probe.current?.remove();
       probe.current = null;
     },
@@ -81,6 +93,7 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
       pinned
       roomOf={roomOf}
       slack={SLACK}
+      onMeasure={onMeasure}
       presentation={presentation}
       className="rop-op-actions"
     />

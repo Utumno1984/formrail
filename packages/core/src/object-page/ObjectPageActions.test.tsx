@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { hydrateRoot, type Root } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { StrictMode } from 'react';
+import { Activity, StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
 import type { ActionBarAction } from '../action-bar/ActionBar';
@@ -63,6 +63,25 @@ describe('ObjectPageActions', () => {
     expect(onLine()).toEqual(['More actions, 3', 'pppp']);
     unmount();
     expect(shares()).toEqual([]);
+  });
+
+  // 40px each, no gap: what the styles place the actions by.
+  it('the header is told how wide all the actions are, whatever is behind "⋯", also when it is shown again; not after they are gone', () => {
+    const view = (items: ActionBarAction[], mode: 'visible' | 'hidden' = 'visible') => <Activity mode={mode}><Page items={items} /></Activity>;
+    const { rerender } = render(view(four()));
+    const header = screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!;
+    const all = () => header.style.getPropertyValue('--rop-object-page-actions-all');
+    expect(all()).toBe('160px');
+    page.resizeTo(1);
+    expect(all()).toBe('160px');
+    rerender(view([...four(), action('eeee')]));
+    expect(all()).toBe('200px');
+    rerender(view([...four(), action('eeee')], 'hidden'));
+    expect(all()).toBe('');
+    rerender(view([...four(), action('eeee')]));
+    expect(all()).toBe('200px');
+    rerender(view([]));
+    expect(all()).toBe('');
   });
 
   it('actions given as elements: nothing is added to the header', () => {

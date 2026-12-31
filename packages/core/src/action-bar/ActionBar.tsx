@@ -20,7 +20,7 @@ import { Icon } from '../icon/Icon';
 import { designWarn } from '../internal/design-warn';
 import { presentReason } from '../internal/disabled-reason';
 import { moreIcon as dotsIcon } from '../internal/icons';
-import { heirOfTrigger, OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow } from '../internal/measured-overflow';
+import { heirOfTrigger, OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow, type OverflowMeasure } from '../internal/measured-overflow';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
 import { setFocusHeir } from '../overlay/use-return-focus';
 import { cn } from '../utils/cn';
@@ -116,6 +116,8 @@ export interface ActionBarInternalProps {
   /** The element whose width is the room of the bar (higher in the page than the bar, and there as long as it is), and the room to spare for an action to come back (see `useMeasuredOverflow`). */
   roomOf?: (bar: HTMLElement) => Element | null;
   slack?: number;
+  /** Told the natural widths of all the actions, before the line is split. */
+  onMeasure?: (measure: OverflowMeasure) => void;
   /** The button of the menu is its icon alone, with this name: given how many actions are in the menu. */
   moreName?: (count: number) => string;
   /** What the menu opens as, asked at each opening and kept until the next. The rows of a `sheet` are at least 44px tall, under a mouse too. */
@@ -182,7 +184,7 @@ function plan(actions: readonly ActionBarAction[], primary: number, together = f
 }
 
 const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBarInternalProps>(function Bar(props, ref) {
-  const { actions: given, together, leastRef, pinned, roomOf, slack, moreName, presentation, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
+  const { actions: given, together, leastRef, pinned, roomOf, slack, onMeasure, moreName, presentation, maxVisible, labels, moreIcon, className, onKeyDown, 'aria-label': name, ...rest } = props;
   const barRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const composed = useMemo(() => composeRefs(ref, barRef), [ref]);
@@ -230,6 +232,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     primary: next.primary,
     roomOf,
     slack,
+    onMeasure,
     frozen: !!frozen,
     signature: JSON.stringify([more, next.primary, next.actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
   });
@@ -283,11 +286,11 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     const up = (event: Event) => {
       if (!((event as MouseEvent).buttons & 1)) timer ||= window.setTimeout(split, CLICK_WAIT);
     };
-    // A press, or a click, starts the wait again.
+    // The next press ends the wait, its click starts it again.
     const again = (event: Event) => {
       clearTimeout(timer);
       timer = 0;
-      if (event.type === 'click') up(event);
+      up(event);
     };
     const listeners = new AbortController();
     const { signal } = listeners;
