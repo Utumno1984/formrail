@@ -366,7 +366,7 @@ describe('ListReportTable cell classes and row checkbox', () => {
     expect(amount!.className).toBe(bodyCellAlignClass('end'));
     expect(bodyCellAlignClass()).toBe(`${bodyCellClass} text-start`);
     expect(bodyCellAlignClass('center')).toBe(`${bodyCellClass} text-center`);
-    expect(bodyCellAlignClass('end')).toBe(`${bodyCellClass} text-end`);
+    expect(bodyCellAlignClass('end')).toBe(`${bodyCellClass} text-end tabular-nums`);
     // The same string every time: computed once, not per cell.
     expect(bodyCellAlignClass('end')).toBe(amount!.className);
   });

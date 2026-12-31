@@ -113,7 +113,7 @@ describe('ListReport: the scroller reserves its scrollbar (#1120)', () => {
     heights(clientHeight, tableHeight);
     render(<Host />);
     expect(scroller().hasAttribute('data-rop-bounded')).toBe(bounded);
-    expect(scroller()).toHaveClass('data-[rop-bounded]:[scrollbar-gutter:stable]');
+    expect(scroller()).toHaveClass('supports-[scrollbar-gutter:stable]:data-[rop-bounded]:[scrollbar-gutter:stable]');
   });
 });
 

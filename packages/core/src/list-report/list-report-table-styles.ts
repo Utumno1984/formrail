@@ -22,7 +22,7 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
 // a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto data-[rop-bounded]:[scrollbar-gutter:stable] font-rop-sans text-rop-body text-rop-text ' +
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto supports-[scrollbar-gutter:stable]:data-[rop-bounded]:[scrollbar-gutter:stable] font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
