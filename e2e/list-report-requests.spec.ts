@@ -23,7 +23,7 @@ test.describe('showCount (#810)', () => {
 
     await gotoStory(page, FREE, 'showCount:!false');
     await narrow();
-    await expect(page.getByRole('status').filter({ hasText: /^\d+ results$/ })).toHaveCount(1);
+    await expect(page.locator('#storybook-root [aria-live]').filter({ hasText: /^\d+ results$/ })).toHaveCount(1);
     await expect(countLine(page)).toHaveCount(0);
     expect(Math.abs((await bottom()) - full)).toBeLessThanOrEqual(0.5);
   });
@@ -140,6 +140,35 @@ test.describe('the room of a classic scrollbar (#1120)', () => {
       sameColumns((await measure(page)).headers, full.headers);
     });
   });
+
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${dir}: the actions column and the end shade stay inside the room left by the scrollbar`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await page.setViewportSize({ width: 390, height: 700 });
+        await gotoStory(page, ROW_ACTIONS);
+        await page.evaluate((value) => document.documentElement.setAttribute('dir', value), dir);
+        const state = () =>
+          scroller(page).evaluate((el) => {
+            const left = el.getBoundingClientRect().left + el.clientLeft;
+            const th = el.querySelector('thead th:last-child')!.getBoundingClientRect();
+            const shade = el.querySelector('[data-rop-overflow-edge="end"]')?.getBoundingClientRect();
+            return {
+              room: (el as HTMLElement).offsetWidth - el.clientWidth,
+              client: [left, left + el.clientWidth],
+              actions: [th.left, th.right],
+              shade: shade ? [shade.left, shade.right] : null,
+            };
+          });
+        await expect.poll(async () => (await state()).shade).not.toBeNull();
+        const { room, client, actions, shade } = await state();
+        expect(room).toBeGreaterThan(0);
+        const end = dir === 'rtl' ? 0 : 1;
+        expect(Math.abs(actions[end]! - client[end]!)).toBeLessThanOrEqual(0.5);
+        // The end shade stops where the actions column starts.
+        expect(Math.abs(shade![end]! - actions[1 - end]!)).toBeLessThanOrEqual(0.5);
+      });
+    });
+  }
 
   test('a report in the flow of the page keeps its whole width', async ({ playwright, baseURL }) => {
     await classic(playwright, baseURL!, async (page) => {
