@@ -209,7 +209,7 @@ describe('keepFieldInView: the container that scrolls the field (#615)', () => {
 
 describe('trackVisualViewport', () => {
   it('writes the new height before a listener attached earlier reads it, and stops when asked', () => {
-    const vv = Object.assign(new EventTarget(), { offsetTop: 0, height: 800 });
+    const vv = Object.assign(new EventTarget(), { offsetTop: 0, height: 800, scale: 1 });
     vi.stubGlobal('visualViewport', vv);
     const node = document.createElement('div');
     const read: string[] = [];
@@ -221,11 +221,16 @@ describe('trackVisualViewport', () => {
     vv.offsetTop = 30;
     vv.dispatchEvent(new Event('scroll'));
     expect(node.style.getPropertyValue('--rop-vv-top')).toBe('30px');
+    // Pinch-zoom lowers the visual viewport as the keyboard does: the scale tells them apart.
+    vv.height = 250;
+    vv.scale = 2;
+    vv.dispatchEvent(new Event('resize'));
     stop();
     vv.height = 400;
     vv.offsetTop = 0;
+    vv.scale = 1;
     vv.dispatchEvent(new Event('resize'));
     vv.dispatchEvent(new Event('scroll'));
-    expect(node.style.cssText).toBe('--rop-vv-top: 30px; --rop-vv-h: 500px;');
+    expect(node.style.cssText).toBe('--rop-vv-top: 30px; --rop-vv-h: 250px; --rop-vv-scale: 2;');
   });
 });

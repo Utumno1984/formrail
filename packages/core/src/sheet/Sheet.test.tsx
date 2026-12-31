@@ -403,7 +403,7 @@ describe('SheetContent style (#615)', () => {
 
 describe('Sheet body: the smallest height of an Object Page inside (#615)', () => {
   const ROOM = '--rop-object-page-min-height';
-  it('is given by the body, not by the panel, which does not scroll', () => {
+  it('is what the keyboard takes, at most 10rem, given by the body, not by the panel, which does not scroll', () => {
     render(
       <Sheet defaultOpen>
         <SheetContent aria-label="Panel">
@@ -411,7 +411,9 @@ describe('Sheet body: the smallest height of an Object Page inside (#615)', () =
         </SheetContent>
       </Sheet>,
     );
-    expect(screen.getByTestId('body').style.getPropertyValue(ROOM)).toBe('10rem');
+    expect(screen.getByTestId('body').style.getPropertyValue(ROOM)).toBe(
+      'clamp(0px, 100dvh - var(--rop-vv-h, 100dvh) * var(--rop-vv-scale, 1), 10rem)',
+    );
     expect(screen.getByRole('dialog').style.getPropertyValue(ROOM)).toBe('');
   });
 

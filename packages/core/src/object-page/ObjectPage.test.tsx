@@ -38,7 +38,7 @@ describe('ObjectPage structure', () => {
     expect(scroller).toHaveClass('overflow-y-auto', 'min-h-0', 'flex-1');
     expect(within(scroller).getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(within(scroller).getAllByRole('region')).toHaveLength(2);
-    // 0 unless a panel's body gives a smallest height (#615).
+    // 0 unless a panel's body gives a smallest height, for the keyboard (#615).
     expect(scroller.parentElement).toHaveClass('min-h-[var(--rop-object-page-min-height,0px)]', 'flex-1');
     const slot = container.querySelector('[data-object-page-footer-slot]') as HTMLElement;
     expect(slot).toBeEmptyDOMElement();

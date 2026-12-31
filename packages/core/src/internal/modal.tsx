@@ -298,9 +298,16 @@ const KEYBOARD_COUNTED = /* @__PURE__ */ (() => ({ '--rop-keyboard-inset': '0px'
 
 // The smallest height of the scroll area of an Object Page in the panel's body: a short screen with the keyboard open
 // leaves the body less than the page's own pinned header and save bar take. Below it the page is taller than the body,
-// which scrolls it. 10rem: the pinned header (at most 40%) and a whole Field with its margins. On the body, not on the
-// panel: a page placed straight in the panel, which clips and does not scroll, would lose its save bar.
-const OBJECT_PAGE_ROOM = /* @__PURE__ */ (() => ({ '--rop-object-page-min-height': '10rem' }) as CSSProperties)();
+// which scrolls it. As much as the keyboard takes from the panel, at most 10rem (the pinned header, at most 40%, and a
+// whole Field with its margins): without the keyboard it is 0, and the save bar stays in view on a low window too. The
+// height is multiplied by the scale because pinch-zoom lowers the visual viewport as well. A few px of difference
+// between `dvh` and the visual viewport (an address bar that moves) do nothing: the area's own padding is taller.
+// On the body, not on the panel: a page placed straight in the panel, which clips and does not scroll, would lose its
+// save bar.
+const OBJECT_PAGE_ROOM = /* @__PURE__ */ (() =>
+  ({
+    '--rop-object-page-min-height': 'clamp(0px, 100dvh - var(--rop-vv-h, 100dvh) * var(--rop-vv-scale, 1), 10rem)',
+  }) as CSSProperties)();
 
 /** Longest animation duration + delay in effect on the node, in ms (0 when it has none). */
 function animationTotalMs(node: HTMLElement): number {

@@ -9,25 +9,30 @@ const STORY = 'internal-modalkeyboardfixture--manual';
 // A Field ends 0.5rem above the edge it is scrolled to (its own scroll margin).
 const MARGIN = 8;
 
-type KeyboardWindow = { __setKeyboard: (px: number) => void };
+type KeyboardWindow = { __setKeyboard: (px: number) => void; __setZoom: (scale: number) => void };
 const setKeyboard = (page: Page, px: number) => page.evaluate((n) => (window as unknown as KeyboardWindow).__setKeyboard(n), px);
 
 const installKeyboard = (page: Page) =>
   page.addInitScript(() => {
     const target = new EventTarget();
     let height = 0;
+    let scale = 1;
     const vv = Object.defineProperties(target, {
       offsetTop: { value: 0 },
       offsetLeft: { value: 0 },
       pageTop: { value: 0 },
       pageLeft: { value: 0 },
-      scale: { value: 1 },
-      height: { get: () => window.innerHeight - height },
-      width: { get: () => window.innerWidth },
+      scale: { get: () => scale },
+      height: { get: () => (window.innerHeight - height) / scale },
+      width: { get: () => window.innerWidth / scale },
     });
     Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
     (window as unknown as KeyboardWindow).__setKeyboard = (px) => {
       height = px;
+      target.dispatchEvent(new Event('resize'));
+    };
+    (window as unknown as KeyboardWindow).__setZoom = (to) => {
+      scale = to;
       target.dispatchEvent(new Event('resize'));
     };
   });
@@ -376,4 +381,65 @@ test.describe('Object Page in a side Sheet on a short screen: the panel scrolls 
       });
     });
   }
+});
+
+/** The side Sheet's body and the Object Page in it: their heights, and px of the save bar's button out of the body. */
+async function lookAtBar(page: Page) {
+  await settleMotion(page);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  return page.getByRole('button', { name: 'Apply' }).evaluate((button) => {
+    let body = button.parentElement as HTMLElement;
+    while (getComputedStyle(body).overflowY !== 'auto') body = body.parentElement!;
+    const box = button.getBoundingClientRect();
+    const edge = body.getBoundingClientRect();
+    return {
+      body: body.clientHeight,
+      pastBody: body.scrollHeight - body.clientHeight,
+      page: document.querySelector('[data-object-page-scroller]')!.clientHeight,
+      applyHidden: Math.round(Math.max(0, edge.top - box.top, box.bottom - edge.bottom)),
+    };
+  });
+}
+
+test.describe('Object Page in a side Sheet on a low window without the keyboard: the save bar stays in view (#615)', () => {
+  for (const [width, height, text] of [
+    [667, 331, 100],
+    [568, 320, 100],
+    [1280, 600, 200],
+  ] as const) {
+    test.describe(`${width}x${height}, text at ${text}%`, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await open(page, 'sheet', 'object-page');
+        await page.addStyleTag({ content: `html { font-size: ${text}% }` });
+      });
+
+      test('@engines the page is as tall as the body, which does not scroll', async ({ page }) => {
+        expect(await lookAtBar(page)).toMatchObject({ pastBody: 0, applyHidden: 0 });
+        await page.getByRole('button', { name: 'Apply' }).click({ trial: true });
+      });
+
+      test('@engines a keyboard that closes gives the same heights back, and the field keeps the focus', async ({ page }) => {
+        const before = await lookAtBar(page);
+        await focusLow(page);
+        await setKeyboard(page, keyboardOf(height));
+        expect((await lookAtBar(page)).pastBody, 'the body scrolls the page with the keyboard open').toBeGreaterThan(0);
+        await setKeyboard(page, 0);
+        expect(await lookAtBar(page)).toEqual(before);
+        expect(before.applyHidden).toBe(0);
+        await expect(page.getByRole('textbox', { name: 'Company name' })).toBeFocused();
+      });
+    });
+  }
+
+  // Pinch-zoom lowers the visual viewport, and the panel with it, but takes no room as the keyboard does.
+  test('@engines pinch-zoom is not taken for the keyboard', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await open(page, 'sheet', 'object-page');
+    const { body } = await lookAtBar(page);
+    await page.evaluate(() => (window as unknown as KeyboardWindow).__setZoom(1.5));
+    const zoomed = await lookAtBar(page);
+    expect(zoomed.body).toBe(body - 125);
+    expect(zoomed).toMatchObject({ pastBody: 0, applyHidden: 0 });
+  });
 });
