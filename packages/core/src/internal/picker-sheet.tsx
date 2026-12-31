@@ -7,8 +7,10 @@ import { FieldContext } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { cn } from '../utils/cn';
 
-// The sizes count the safe area the panel keeps below its last part, whether the page resets the box model or not.
-const PANEL = '[box-sizing:border-box]';
+// No padding on the panel: its sizes below are then the same whether the page resets the box model or not. The room for
+// the safe area at the bottom is an element of its own, after the last part.
+const PANEL = 'pb-0';
+const SAFE_AREA = 'h-[env(safe-area-inset-bottom)] shrink-0';
 // With a search the panel takes what is visible, less the safe area and 8px above it: a list that gets shorter as the
 // user types, or as the keyboard comes, moves neither the top nor the search.
 const PANEL_FULL = 'h-[calc(var(--rop-vv-h)-env(safe-area-inset-top)-0.5rem)] max-h-none';
@@ -85,6 +87,7 @@ export function PickerSheet({ open, onOpenChange, title, search, footer, childre
           {searchable ? <SearchRow open={open}>{search}</SearchRow> : null}
           <SheetBody className={LIST}>{children}</SheetBody>
           {footer !== undefined ? <SheetFooter>{footer}</SheetFooter> : null}
+          <div aria-hidden="true" className={SAFE_AREA} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>
