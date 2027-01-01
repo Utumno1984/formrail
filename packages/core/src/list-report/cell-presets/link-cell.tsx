@@ -48,8 +48,8 @@ export interface LinkCellOptions<Row> extends CellPresetBase {
 // the line of the keyboard focus is the cell's (FOCUS_RING_CELL_LINK, already on it), which removes this one; without
 // corners of its own, because the ones a focused box takes would cut the ends of the underline.
 const LINK = /* @__PURE__ */ (() =>
-  'relative inline-block rounded-none min-w-6 max-w-full py-0.5 align-top text-rop-primary-hover underline underline-offset-2 ' +
-  'rop-hover:text-rop-primary-active active:text-rop-primary-active ' +
+  'relative inline-block rounded-none min-w-6 max-w-full py-0.5 align-top text-rop-primary-text-hover underline underline-offset-2 ' +
+  'rop-hover:text-rop-primary-text-active active:text-rop-primary-text-active ' +
   FOCUS_RING_INSET)();
 
 /**

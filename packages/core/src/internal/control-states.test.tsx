@@ -185,7 +185,7 @@ describe('Calendar: the selected day per state', () => {
   it('default: primary fill', () => {
     render(<Calendar {...BASE} aria-label="Due" />);
     expect(classes(selectedDay())).toContain('bg-rop-primary');
-    expect(classes(today())).toContain('border-rop-primary');
+    expect(classes(today())).toContain('border-rop-primary-text');
   });
 
   it('invalid (in a Field with an error): error fill, never primary', () => {
@@ -224,7 +224,9 @@ describe('Calendar: the selected day per state', () => {
     expect(cls).toContain('text-rop-text');
     expect(cls.some((c) => /bg-rop-(primary|error)/.test(c))).toBe(false);
     expect(classes(today())).not.toContain('border-rop-primary');
+    expect(classes(today())).not.toContain('border-rop-primary-text');
     expect(classes(today())).not.toContain('text-rop-primary');
+    expect(classes(today())).not.toContain('text-rop-primary-text');
     expect(classes(container.querySelector('[role="group"]')!)).toContain('border-dashed');
   });
 

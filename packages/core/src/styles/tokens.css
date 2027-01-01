@@ -319,6 +319,12 @@
   --color-rop-surface-pressed: color-mix(in srgb, var(--color-rop-surface-subtle) 96%, black);
   --color-rop-primary-hover: color-mix(in srgb, var(--color-rop-primary) 80%, black);
   --color-rop-primary-active: color-mix(in srgb, var(--color-rop-primary) 62%, black);
+  /* Text and icons in the primary colour on a neutral surface or a light tint, and the contour drawn in the same ink:
+     a light primary fill sets a darker one. The inner fallbacks are needed, since a derived token is unset by default;
+     a `primary-hover` / `primary-active` set by a theme still reaches the text. */
+  --color-rop-primary-text: var(--color-rop-primary);
+  --color-rop-primary-text-hover: var(--color-rop-primary-hover, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 80%, black));
+  --color-rop-primary-text-active: var(--color-rop-primary-active, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 62%, black));
   /* Light tints of the primary (row selection, count flash); same percentages as blue-50/100/300:
      identical to them by default. subtle = resting fill, subtle-hover = hovered / pressed fill,
      muted = border of a tinted surface. */

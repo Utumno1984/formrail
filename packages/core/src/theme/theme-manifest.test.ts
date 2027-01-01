@@ -82,7 +82,7 @@ describe('theme token manifest', () => {
   it('every entry is complete and every key is unique', () => {
     const types = ['color', 'length', 'number', 'font-family', 'font-weight', 'duration', 'easing', 'z-index', 'shadow', 'animation'];
     const derived = parseThemeTokens(tokensCss).tokens.filter((token) => token.derivedFrom !== undefined);
-    expect(derived.map((token) => token.key)).toHaveLength(12);
+    expect(derived.map((token) => token.key)).toHaveLength(15);
     for (const entry of THEME_MANIFEST) {
       expect(entry.key, entry.cssVar).toMatch(/^[a-z][a-z-]*\.[a-z0-9][a-z0-9-]*$/);
       expect(entry.key.startsWith(`${entry.group}.`), entry.cssVar).toBe(true);
@@ -101,6 +101,15 @@ describe('theme token manifest', () => {
       tier: 'advanced',
       derivedFrom: 'color-mix(in srgb, var(--color-rop-primary) 80%, black)',
     });
+    // Text in the primary colour (#1134): three advanced entries; the rest one is checked on the surface.
+    const textEntry = (suffix: string) => THEME_MANIFEST.find((entry) => entry.key === `color.primary-text${suffix}`);
+    expect(textEntry('')).toMatchObject({
+      tier: 'advanced',
+      derivedFrom: 'var(--color-rop-primary)',
+      constraints: [{ kind: 'contrast', on: 'color.surface', min: 4.5 }],
+    });
+    expect(textEntry('-hover')).toMatchObject({ tier: 'advanced', constraints: [] });
+    expect(textEntry('-active')).toMatchObject({ tier: 'advanced', constraints: [] });
     expect(THEME_MANIFEST.find((entry) => entry.key === 'text.control-touch')).toMatchObject({
       tier: 'fixed',
       constraints: [{ kind: 'range', min: 16, unit: 'px' }],
