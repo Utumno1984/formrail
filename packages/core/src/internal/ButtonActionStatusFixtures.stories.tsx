@@ -4,7 +4,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
 import type { AsyncActionStatus } from '../async-action/async-action-status';
-import { Button } from '../button/Button';
+import { Button, type ButtonIconSize, type ButtonTextSize, type ButtonVariant } from '../button/Button';
+import { Dialog, DialogBody, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { ObjectPage } from '../object-page/ObjectPage';
 import { ObjectPageFooter } from '../object-page/ObjectPageFooter';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
@@ -148,3 +149,113 @@ function FormsDemo() {
   );
 }
 export const Forms: StoryObj = { render: () => <FormsDemo /> };
+
+const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger'];
+const SIZES: Exclude<ButtonTextSize, 'inline'>[] = ['sm', 'md', 'lg'];
+const ICON_SIZES: ButtonIconSize[] = ['icon-xs', 'icon-sm', 'icon-md'];
+const line = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } as const;
+
+/** Every variant and size, and the layouts where a change of the slot would move something. `data-neighbour`: what must not move. */
+function GeometryDemo() {
+  const [status] = useStatus();
+  const of = { actionStatus: status, leadingIcon: trashIcon };
+  return (
+    <div style={{ display: 'grid', gap: 12, padding: 8, color: 'var(--color-rop-text)' }}>
+      {VARIANTS.map((variant) => (
+        <div key={variant} style={line}>
+          {SIZES.map((size) => (
+            <Button key={size} {...of} variant={variant} size={size} data-testid={`${variant}-${size}`}>
+              Save
+            </Button>
+          ))}
+          {ICON_SIZES.map((size) => (
+            <Button key={size} actionStatus={status} variant={variant} size={size} aria-label={`Delete ${variant} ${size}`}>
+              {trashIcon}
+            </Button>
+          ))}
+          <Button {...of} variant={variant} size="inline">
+            Retry
+          </Button>
+          <span data-neighbour="">after</span>
+        </div>
+      ))}
+      <p>
+        Send the file{' '}
+        <Button {...of} size="inline" variant="ghost">
+          again
+        </Button>{' '}
+        <span data-neighbour="">when ready</span>, or{' '}
+        <Button actionStatus={status} size="inline" variant="ghost">
+          later
+        </Button>{' '}
+        <span data-neighbour="">today</span>.
+      </p>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        <span data-neighbour="">Total</span>
+        <Button {...of}>Save</Button>
+        <Button actionStatus={status}>Send</Button>
+        <span data-neighbour="">42</span>
+      </div>
+      <div style={line}>
+        <Button actionStatus={status} leadingIcon={<svg viewBox="0 0 24 24" className="size-6" />}>
+          Own size
+        </Button>
+        <Button actionStatus={status} leadingIcon={(<span />) as never}>
+          Not an svg
+        </Button>
+        <Button {...of} className="p-0">
+          No padding
+        </Button>
+        <Button {...of} className="gap-0">
+          No gap
+        </Button>
+        <span data-neighbour="">after</span>
+      </div>
+      <div style={{ width: 240 }}>
+        <Button {...of} className="w-full">
+          Full width
+        </Button>
+      </div>
+      <div style={{ ...line, alignItems: 'flex-start' }}>
+        <div style={{ width: 120 }}>
+          <Button {...of} data-testid="two-lines">
+            Approve all selected records
+          </Button>
+        </div>
+        <span data-neighbour="">after</span>
+      </div>
+      <div dir="rtl" style={line}>
+        <Button {...of} data-testid="rtl">
+          Save
+        </Button>
+        <span data-neighbour="">record</span>
+      </div>
+    </div>
+  );
+}
+export const Geometry: StoryObj = { parameters: { layout: 'fullscreen' }, render: () => <GeometryDemo /> };
+
+/** A dialog whose opener and inner button both take the status. */
+function DialogDemo() {
+  const [status] = useStatus();
+  return (
+    <div style={{ padding: 40 }}>
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button leadingIcon={trashIcon} actionStatus={status}>
+            Edit
+          </Button>
+        </DialogTrigger>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Record 42</DialogTitle>
+          <DialogBody>
+            <Button leadingIcon={trashIcon} actionStatus={status}>
+              Save
+            </Button>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+export const InDialog: StoryObj = { render: () => <DialogDemo /> };
