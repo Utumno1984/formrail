@@ -181,7 +181,7 @@ const ROW = 'flex min-w-0 max-w-full items-center gap-2';
 const INPUT = 'm-0! min-w-0 flex-1';
 // The popover holds the Calendar (which draws its own surface and frame): a drop effect and the room
 // the viewport leaves, scrolling inside when there is not enough. Enter fade only under `motion-safe:`;
-// the content unmounts on close at once (no exit animation, so the focus returns on the next frame).
+// the content unmounts on close at once (no exit animation, so the focus returns at once).
 const CONTENT =
   'max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-auto ' +
   'rounded-rop-md [box-shadow:0_4px_16px_rgb(0_0_0/0.2)] motion-safe:data-[state=open]:animate-rop-overlay-in';

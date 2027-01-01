@@ -322,9 +322,10 @@ test.describe('Pro/ChangeSummary: explicit empty state (#484)', () => {
     await expectPlayToPass(page, PLAYGROUND);
     const root = page.locator('.rop-pro-change-summary');
     const empty = (await root.boundingBox())!.height;
-    const minHeight = await root.evaluate((el) => parseFloat(getComputedStyle(el).minHeight));
+    // Declared on the group, which has no padding: the box adds its own around it (#1218).
+    const minHeight = await page.getByRole('group', { name: 'Changes' }).evaluate((el) => parseFloat(getComputedStyle(el).minHeight));
     expect(minHeight).toBeGreaterThan(0);
-    expect(empty).toBeGreaterThanOrEqual(minHeight);
+    expect(empty).toBeGreaterThan(minHeight);
     await editAmount(page, '120');
     await expect(page.getByRole('list', { name: 'Changes' })).toBeVisible();
     const changed = (await root.boundingBox())!.height;

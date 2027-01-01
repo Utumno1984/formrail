@@ -30,6 +30,7 @@ import { cn } from '../utils/cn';
 import { internalIcons } from './icons';
 import { useBeganBeforeOpening } from './outside-interaction';
 import { FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR } from './focus-ring';
+import { keepTabInside } from './tab-guard';
 import { trackVisualViewport } from './visual-viewport';
 
 interface ModalContextValue {
@@ -193,8 +194,8 @@ export function ModalRoot({ open, defaultOpen = false, onOpenChange, keepFocusWh
   );
   // The focus must come back after the exit animation, not in the middle of it: `useReturnFocus`
   // gets "open or still on screen". The opener is still captured at the moment `current` turns true
-  // (`panelMounted` is only set once the portal has mounted), and the focus returns in the frame
-  // after the panel has really unmounted. Without an animation (reduced motion) the panel unmounts
+  // (`panelMounted` is only set once the portal has mounted), and the focus returns once
+  // the panel has really unmounted. Without an animation (reduced motion) the panel unmounts
   // in the same commit as the close, so the timing is the one from before the animation existed.
   // `skipWhen`: with the exit delayed, another modal may have opened in the meantime (a chain "close
   // this one, open that one" in one handler). The focus then belongs to it: pulling it back to this
@@ -335,9 +336,10 @@ export interface ModalContentBaseProps extends Omit<RadixContentProps, 'children
   /**
    * Called once the panel has closed and left the DOM (after its exit animation). It does not
    * control the focus: the component returns it itself, to the element that had it before opening
-   * (else `returnFocusRef`, else the trigger). So `event.preventDefault()` has no effect, and a focus
-   * moved from here can be overridden by that return, which may run right after this call. The
-   * exception: after a click into another element during the exit animation, the focus is left there.
+   * (else `returnFocusRef`, else the trigger). So `event.preventDefault()` has no effect. A focus moved
+   * from here can be overridden by that return: closed by a key or by the click of a mouse, with no exit animation, the focus is already
+   * back when this is called, else the return comes with the next animation frame, before or after this call.
+   * The exception: after a click into another element during the exit animation, the focus is left there.
    * Not called when the panel is reopened before its exit animation ends.
    */
   onCloseAutoFocus?: RadixContentProps['onCloseAutoFocus'];
@@ -413,6 +415,7 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
       closeSlot: CloseSlot,
       onCloseAutoFocus,
       onEscapeKeyDown,
+      onKeyDown,
       onPointerDownOutside,
       onInteractOutside,
       children,
@@ -617,6 +620,10 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
             {...rest}
             ref={setNode}
             className={panelClassName}
+            onKeyDown={(event) => {
+              onKeyDown?.(event);
+              keepTabInside(event, contentNode.current);
+            }}
             // The return of the focus is `useReturnFocus`'s (opener-agnostic), not Radix's.
             onCloseAutoFocus={(event) => {
               event.preventDefault();

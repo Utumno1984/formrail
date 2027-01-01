@@ -17,9 +17,11 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type SVGProps,
+  type CSSProperties,
 } from 'react';
 import { flushSync } from 'react-dom';
 import * as RadixMenu from '@radix-ui/react-dropdown-menu';
+import { contentBox } from '../internal/content-box';
 import { controlText, designWarn, DisabledReasonReported } from '../internal/design-warn';
 import { iconClass } from '../icon/Icon';
 import { joinIds, presentReason } from '../internal/disabled-reason';
@@ -45,8 +47,8 @@ interface MenuContextValue {
   contentRef: { current: HTMLDivElement | null };
   openedBy: { current: OpenedBy };
   mounted: { current: boolean };
-  /** Set by Tab when there is nowhere to go: the focus leaves the page, it is not given back to the trigger. */
-  skipReturn: { current: boolean };
+  /** The Tab that asked to close the menu, and where it takes the focus in place of the trigger (`null`: nowhere to go). */
+  moveOn: { current: { tab: Event; to: HTMLElement | null } | null };
   /** The page behind is inert: `modal`, and always behind a panel. */
   modal: boolean;
   /** The open menu is a panel (`presentation` of `MenuContent`). */
@@ -118,7 +120,7 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   const contentRef = useRef<HTMLDivElement | null>(null);
   const openedBy = useRef<OpenedBy>('first');
   const mounted = useRef(true);
-  const skipReturn = useRef(false);
+  const moveOn = useRef<{ tab: Event; to: HTMLElement | null } | null>(null);
   const onOpenChangeRef = useRef(onOpenChange);
   onOpenChangeRef.current = onOpenChange;
   const openRef = useRef(open);
@@ -142,7 +144,7 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
   );
 
   // Decided when the menu closes, the moment its return of the focus is scheduled: an item that opened another
-  // overlay (a Dialog) has handed the focus to it already. The frame that returns the focus can run after that
+  // overlay (a Dialog) has handed the focus to it already. The return of the focus can run after that
   // overlay has closed too (slow frames), when the focus is on `body` again: the menu must not take it back then.
   const handedOff = useRef(false);
   useEffect(() => {
@@ -158,22 +160,25 @@ export function Menu({ children, open: openProp, defaultOpen = false, onOpenChan
     // (ticket #463). Opened from the keyboard the trigger has the focus already; opened from the
     // `open` state the focused element is the opener, as before.
     opener: () => (openedBy.current === 'pointer' ? triggerRef.current : null),
-    skipWhen: () => {
-      // Tab with nothing tabbable beyond the trigger: the focus leaves the page, as it would have
-      // from the trigger itself, instead of bouncing back to it.
-      if (skipReturn.current) {
-        skipReturn.current = false;
-        return true;
+    skipWhen: (lastInput) => {
+      // Closed by Tab, at once or later by an application that takes its time: the focus goes on from the trigger, which
+      // never takes it. Only while that Tab is the last thing the user did: the application can have kept the menu open,
+      // and the next key or press closes it for its own reason. A focus already elsewhere stays there.
+      const next = moveOn.current;
+      if (next && next.tab === lastInput && !focusLeft(contentRef.current)) {
+        if (!next.to) return true;
+        // Gone, disabled or hidden since the Tab, it does not take the focus, which returns as after any other close.
+        next.to.focus();
       }
       // Another overlay (a Dialog opened by an item) held the focus when the menu closed: it returns the focus on its
       // own close, to its opener or its `returnFocusRef`, so the menu leaves the focus to it, whatever the order of
-      // the two frames. Or something took the focus since the menu closed: leave it there.
+      // the two returns. Or something took the focus since the menu closed: leave it there.
       return handedOff.current || focusLeft(contentRef.current);
     },
   });
 
   const value = useMemo(
-    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, skipReturn, modal, panel, setPanel }),
+    () => ({ open, setOpen, triggerRef, contentRef, openedBy, mounted, moveOn, modal, panel, setPanel }),
     [open, setOpen, modal, panel],
   );
   return (
@@ -364,8 +369,9 @@ export interface MenuContentProps extends Omit<RadixMenuContentProps, 'asChild' 
    * Called once the menu has closed and left the DOM. It does not control the focus: the menu
    * returns it itself: to the trigger when the menu was opened from it (pointer or keyboard), else
    * to the element that had it before opening (when Tab closed the menu, the focus moves on to the
-   * next element instead). So `event.preventDefault()` has no effect, and a focus moved from
-   * here can race with that return, which may run right after this call.
+   * next element instead). So `event.preventDefault()` has no effect. Closed by a key or by the click of a mouse, the focus is
+   * already back when this is called, and a focus moved from here stays; closed in another way, it can
+   * race with that return, which comes with the next animation frame.
    */
   onCloseAutoFocus?: RadixMenuContentProps['onCloseAutoFocus'];
   /**
@@ -441,9 +447,19 @@ const PANEL =
 // The end keeps the room of the button that closes the panel.
 const PANEL_HEADER = 'flex shrink-0 items-center border-b border-rop-border-subtle py-4 ps-4 pe-14';
 const PANEL_TITLE = 'min-w-0 text-rop-title-md font-[600] [overflow-wrap:anywhere]';
-// Under a finger a row is 48px tall (36px and the padding of the item).
+// Under a finger a row is 48px tall: 36px and the padding of the item, whose box is `contentBox` in the panel, so that an
+// application's border-box reset does not make it 36px. Inline and on the item itself, which takes the consumer's `className`:
+// an inner box or a pseudo-element as tall as the row would be one more part of the item's own flex line, and move what
+// a `gap` or a `justify-*` of the consumer places. An item of the anchored menu has no height to keep, and no inline style.
 const PANEL_BODY =
   'min-h-0 overflow-y-auto overflow-x-hidden supports-[overscroll-behavior:contain]:overscroll-contain p-1 [&_[role=menuitem]]:max-w-none pointer-coarse:[&_[role=menuitem]]:min-h-9';
+// A row of the panel with that box, given the whole width of the list by the application, would add its padding to it and be
+// cut at the end. Its largest width is then the list less the padding (`ps-3 pe-3`). Twice the attribute: above the `none`
+// of PANEL_BODY. A `style` of the application with another `boxSizing` has no such cap.
+const panelRowBox = (panel: boolean, own: CSSProperties | undefined) => {
+  const style: CSSProperties | undefined = panel ? { ...contentBox, ...own } : own;
+  return { style, cap: panel && style?.boxSizing === 'content-box' && '[&[role][role]]:max-w-[calc(100%-1.5rem)]' };
+};
 // Its glyph ends where the icons of the items do. An icon alone, not a row of the list: the fill is the pointer's, and from
 // the keyboard it has the line of the icon buttons (the close button of a Dialog or a Sheet).
 const PANEL_CLOSE = /* @__PURE__ */ (() =>
@@ -520,7 +536,7 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
       children,
       ...rest
     } = props;
-    const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, skipReturn } = useMenuContext('MenuContent');
+    const { contentRef, open, openedBy, panel, setPanel, triggerRef, setOpen, moveOn } = useMenuContext('MenuContent');
     const composed = useMemo(
       () =>
         composeRefs(ref, contentRef, (node: HTMLDivElement | null) => {
@@ -570,11 +586,10 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
           event.stopPropagation();
           const from = triggerRef.current;
           const target = from ? adjacentTabbable(from, event.shiftKey, contentRef.current) : null;
-          // Nowhere to go (a trigger that is the last or first tabbable of the page): do not let
-          // `useReturnFocus` bounce the focus back to the trigger; it ends on `body`.
-          if (!target) skipReturn.current = true;
+          // The return of the focus takes it there, whenever the application closes the menu. Nowhere to go (a trigger that
+          // is the last or first tabbable of the page): the focus ends on `body`, as it would have from the trigger itself.
+          moveOn.current = { tab: event.nativeEvent, to: target };
           setOpen(false);
-          requestAnimationFrame(() => target?.focus());
         }}
         // A press outside a panel closes it on its click, on the backdrop, unless it was refused here. Radix would close on
         // the press, and the click would reach the page.
@@ -631,6 +646,14 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
 export type MenuItemTone = 'default' | 'danger';
 
 export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof RadixMenu.Item>, 'asChild' | 'onSelect'> {
+  /**
+   * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
+   * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel with
+   * `w-full` is as wide as the list; `min-w-full` adds its padding. A `max-w-*` utility has an effect there only where
+   * your CSS wins over the library's layer, `style={{ maxWidth }}` always does.
+   */
+  className?: string;
   /**
    * Called once per click, Enter or Space on an enabled item, before the menu closes. Call
    * `event.preventDefault()` to keep the menu open. Never called while `disabled` or with a
@@ -759,7 +782,9 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
     const reasonId = useId();
     const node = useRef<HTMLDivElement | null>(null);
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
+    const { panel } = useMenuContext('MenuItem');
     const content = withMark(tone, children);
+    const box = panelRowBox(panel, rest.style);
     useDisabledWithoutReasonWarning('MenuItem', !!disabled && !unavailable, node, rest.textValue);
     return (
       <RadixMenu.Item
@@ -778,7 +803,8 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
           }
           onSelect?.(event);
         }}
-        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+        className={cn(ITEM, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className, box.cap)}
+        style={box.style}
       >
         {unavailable ? (
           <UnavailableContent reasonId={reasonId} reason={reason}>
@@ -794,6 +820,14 @@ export const MenuItem = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMenu.I
 
 export interface MenuLinkItemProps
   extends Omit<ComponentPropsWithoutRef<'a'>, 'href' | 'onSelect' | 'children'> {
+  /**
+   * Classes for the item, merged with its own. In the panel (`presentation` of `MenuContent`) the item is always
+   * `content-box`, so that a row is at least 48px tall under a finger whatever reset the page has: a class or a rule that
+   * sets `box-sizing` has no effect there, `style={{ boxSizing }}` does. A `content-box` row of the panel with
+   * `w-full` is as wide as the list; `min-w-full` adds its padding. A `max-w-*` utility has an effect there only where
+   * your CSS wins over the library's layer, `style={{ maxWidth }}` always does.
+   */
+  className?: string;
   /** Where the item leads: it is rendered as a real `<a href>`. Without one the item is meaningless: use a `MenuItem` for an action. Not rendered while `disabled`. */
   href: string;
   /**
@@ -869,7 +903,8 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
     const composed = useMemo(() => composeRefs(ref, node), [ref]);
     const content = withMark(tone, children);
     useDisabledWithoutReasonWarning('MenuLinkItem', disabledProp && !unavailable, node, textValue);
-    const { setOpen, triggerRef, contentRef } = useMenuContext('MenuLinkItem');
+    const { setOpen, triggerRef, contentRef, panel } = useMenuContext('MenuLinkItem');
+    const box = panelRowBox(panel, rest.style);
     // Radix turns Space (outside a typeahead search) into a click on the item, after this item's keydown handler.
     // Cancelling the keydown would also drop the Space from a typeahead search, so the click is stopped instead.
     // Cleared after the keydown's dispatch: a Space that started no click (typeahead) never blocks a later click.
@@ -934,7 +969,8 @@ export const MenuLinkItem = /* @__PURE__ */ forwardRef<HTMLAnchorElement, MenuLi
             if (event.defaultPrevented || disabled || event.button !== 1 || !hasNavigableHref(href)) return;
             setOpen(false);
           }}
-          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className)}
+          className={cn(ITEM, ITEM_LINK, tone === 'danger' && ITEM_DANGER, unavailable && ITEM_UNAVAILABLE, className, box.cap)}
+          style={box.style}
         >
           {unavailable ? (
             <UnavailableContent reasonId={reasonId} reason={reason}>

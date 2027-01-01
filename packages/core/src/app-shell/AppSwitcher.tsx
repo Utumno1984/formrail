@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../icon/Icon';
+import { contentBox } from '../internal/content-box';
 import { internalIcons } from '../internal/icons';
 import { ModalRoot } from '../internal/modal';
 import { handleNavigationClick, hasNavigableHref } from '../internal/navigation';
@@ -178,9 +179,9 @@ const ITEM_ICON_DISABLED = 'text-rop-disabled-content forced-colors:text-[GrayTe
 const ITEM_CHECK = 'shrink-0 text-rop-primary';
 
 // An app in the Sheet: a full-width row with the same parts; the current app also has a bar on the start edge (a
-// shape, not only a colour; a system colour under forced colours). Content-box (the library ships no box-sizing
-// reset): no width, the row stretches in its flex-column `li` with the padding inside; the minimum height is 1.75rem
-// of content plus 0.5rem of padding on each side, a 44px touch target.
+// shape, not only a colour; a system colour under forced colours). No width: the row stretches in its
+// flex-column `li` with the padding inside. The minimum height is 1.75rem of content plus 0.5rem of padding on each side, a
+// 44px touch target: on a link, content-box also under a page reset (`contentBox`).
 const SHEET_LIST = 'm-0 flex list-none flex-col gap-0.5 p-0';
 const SHEET_ITEM = /* @__PURE__ */ (() =>
   'relative flex min-h-7 min-w-0 items-center gap-2 rounded-rop-md border-0 bg-transparent px-3 py-2 ' +
@@ -450,7 +451,7 @@ export const AppSwitcher = /* @__PURE__ */ forwardRef<HTMLButtonElement, AppSwit
       <li key={key} className="flex min-w-0 flex-col">
         {native ? (
           // A disabled app keeps its `<a>` and its focus stop (the reason can be read) but loses its `href`.
-          <a {...common} href={disabled ? undefined : app.href} role={disabled ? 'link' : undefined} tabIndex={disabled ? 0 : undefined}>
+          <a {...common} style={contentBox} href={disabled ? undefined : app.href} role={disabled ? 'link' : undefined} tabIndex={disabled ? 0 : undefined}>
             {itemBody(app, reasonId)}
           </a>
         ) : (
