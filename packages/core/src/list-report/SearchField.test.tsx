@@ -265,7 +265,8 @@ describe('SearchField', () => {
   });
 
   it('a paste with line breaks in the middle of the text, and over a selection, replaces only that range', () => {
-    render(<Harness options={{ searchCommitDelay: null }} />);
+    const onSearchQueryChange = vi.fn();
+    render(<Harness options={{ searchCommitDelay: null, onSearchQueryChange }} />);
     const input = screen.getByRole('searchbox') as HTMLInputElement;
     input.focus();
     const paste = (text: string) => fireEvent.paste(input, { clipboardData: { getData: () => text } });
@@ -277,6 +278,9 @@ describe('SearchField', () => {
     input.setSelectionRange(1, 5);
     paste('x\ny');
     expect(input).toHaveValue('ax yf');
+    // The pasted text reached the draft, not only the DOM: Enter applies it.
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onSearchQueryChange).toHaveBeenLastCalledWith('ax yf');
   });
 
   it('an empty placeholder stays empty: only a missing one falls back to the label', () => {
