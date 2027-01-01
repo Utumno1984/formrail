@@ -169,6 +169,8 @@ describe('useReturnFocus, closed in a gesture', () => {
     press('mouse');
     await closeBy(click('mouse'));
     expect(opener()).toHaveFocus();
+    // The next click comes in a task of its own: the one before is forgotten in a timer.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
     open();
     await closeBy(click('mouse'));
     expectInFrame();
