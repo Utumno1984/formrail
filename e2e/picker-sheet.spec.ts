@@ -371,8 +371,10 @@ test.describe('when the parts do not fit', () => {
     [667, 375, 100, 169, 'City'],
     [667, 375, 100, 206, 'City'],
     [667, 375, 100, 206, LONG_TITLE],
+    // So low that the title has no room: the panel scrolls.
+    [320, 240, 200, 0, LONG_TITLE],
   ] as const) {
-    test(`${width}x${height}, text at ${percent}%, keyboard of ${keyboard}px, ${title.length > 4 ? 'long' : 'short'} title: search, a row and Done in view, the title a scroll away @engines`, async ({ page }) => {
+    test(`${width}x${height}, text at ${percent}%, keyboard of ${keyboard}px, ${title.length > 4 ? 'long' : 'short'} title: search, a row and Done in view, the title ${height === 240 ? 'a scroll away' : 'too'} @engines`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       const setKeyboard = await stubKeyboard(page);
       await goto(page, `footer:!true;title:${title}`);
@@ -384,7 +386,7 @@ test.describe('when the parts do not fit', () => {
       await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
       await expect(searchOf(page)).toBeFocused();
       const now = () => inView(page, bottom);
-      await expect.poll(now).toMatchObject({ search: true, done: true, title: false });
+      await expect.poll(now).toMatchObject({ search: true, done: true, title: height !== 240 });
       expect((await now()).rows).toBeGreaterThanOrEqual(1);
       // From the list, which has nothing above: the panel takes the scroll, the page does not.
       const list = await rect(listOf(page));
@@ -551,7 +553,7 @@ test.describe('when the parts do not fit', () => {
   });
 
   test('a drag that starts on the list goes on to the panel, never to the page @touch', async ({ page }) => {
-    await page.setViewportSize(PHONES[0]!);
+    await page.setViewportSize({ width: 320, height: 240 });
     await goto(page, `footer:!true;title:${LONG_TITLE}`);
     await largeText(page);
     await openFromScript(page);
@@ -567,14 +569,14 @@ test.describe('when the parts do not fit', () => {
     };
     const title = page.getByRole('dialog').getByRole('heading');
     const [before, list] = [(await rect(title)).top, await rect(listOf(page))];
-    await drag(list.top + 20, 120);
+    await drag(list.top + 20, 80);
     expect((await rect(title)).top).toBeGreaterThan(before + 60);
-    for (let i = 0; i < 6 && !(await inView(page, 568)).title; i += 1) await drag(300, 240);
-    expect((await inView(page, 568)).title).toBe(true);
+    for (let i = 0; i < 6 && !(await inView(page, 240)).title; i += 1) await drag(120, 110);
+    expect((await inView(page, 240)).title).toBe(true);
     // Past the start, and past the end.
-    await drag(300, 240);
-    for (let i = 0; i < 6; i += 1) await drag(400, -300);
-    await expect.poll(() => inView(page, 568)).toMatchObject({ search: true, done: true });
+    await drag(120, 110);
+    for (let i = 0; i < 6; i += 1) await drag(140, -130);
+    await expect.poll(() => inView(page, 240)).toMatchObject({ search: true, done: true });
     expect(await scrollY(page)).toBe(page0);
   });
 

@@ -49,7 +49,7 @@ const CLOSE =
   'absolute top-[6px] end-[calc(clamp(20px,1.25rem,28px)/2-6px)] size-[44px] pointer-coarse:size-[44px] rounded-rop-md text-rop-control-ink ' +
   '[&_svg]:size-[clamp(20px,1.25rem,28px)] pointer-coarse:[&_svg]:size-[clamp(20px,1.25rem,28px)]';
 const CLOSE_WITH_SEARCH =
-  'min-[560px]:static min-[560px]:order-last min-[560px]:-ms-[16px] min-[560px]:me-[calc(clamp(20px,1.25rem,28px)/2-6px)]';
+  'min-[560px]:static min-[560px]:order-last min-[560px]:-ms-[12px] min-[560px]:me-[calc(clamp(20px,1.25rem,28px)/2-6px)]';
 // The least height of the list: one row where the visible height is small (a phone on its side, the keyboard), one and a
 // half elsewhere, so the cut row says that there is more. It is the `height` of a flex item that is not a scroller: the
 // item gets no shorter than that, nor than its content when there is less of it (a `min-height` would stretch a short

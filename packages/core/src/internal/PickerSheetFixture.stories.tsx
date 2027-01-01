@@ -261,15 +261,15 @@ export const WithFooter: Story = { args: { footer: true } };
 export const InsideDialog: Story = { args: { inside: 'dialog' } };
 export const InsideSheet: Story = { args: { inside: 'sheet' } };
 
-// The look, photographed open. `sheet` at every width: the form itself is the one of a phone.
+// The look, open from the start. `sheet` at every width: the form itself is the one of a phone.
 const open: Partial<FixtureArgs> = { opened: true, presentation: 'sheet', start: 'list', data: 'cities', chosen: [1] };
 /** A control to choose from: the list has the focus, the chosen city a check. */
-export const Single: Story = { tags: ['visual', 'visual-viewport-only', 'visual-forced-colors'], args: { ...open } };
+export const Single: Story = { args: { ...open } };
 /** More than one value, under the titles of the groups. */
-export const Multiple: Story = { tags: ['visual', 'visual-viewport-only', 'visual-forced-colors'], args: { ...open, title: 'Cities', multiple: true, groups: true, chosen: [0, 1], unavailable: 3 } };
+export const Multiple: Story = { args: { ...open, title: 'Cities', multiple: true, groups: true, chosen: [0, 1], unavailable: 3 } };
 /** Few options: no search, as tall as its content. */
-export const FewOptions: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
+export const FewOptions: Story = { args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
 /** Nothing found, with the focus in the search. */
-export const NoResults: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, start: 'search', query: 'mzk' } };
+export const NoResults: Story = { args: { ...open, start: 'search', query: 'mzk' } };
 /** The first loading. */
-export const Loading: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, loading: true } };
+export const Loading: Story = { args: { ...open, loading: true } };
