@@ -248,6 +248,8 @@ interface ButtonBaseProps
    * - `disabled` and `disabledReason` win over `pending` (no spinner, no `aria-busy`); an outcome still shows, in grey. Do not
    *   pass `disabled` while pending, nor use a `<fieldset disabled>`: the focus would be lost.
    *
+   * The status is yours: set it back to `'idle'` when a dialog or a form that held it opens again.
+   *
    * Pass `'idle'`, not `undefined`, between runs, and a `leadingIcon`: without one an empty space is kept for the status, and
    * a development warning says so. Ignored with `asChild`. Your own `aria-busy` is not used while a status is given.
    */

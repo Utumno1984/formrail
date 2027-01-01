@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type SVGProps } from 'react';
+import type { AsyncActionStatus } from '../async-action/async-action-status';
+import { Checkbox } from '../checkbox/Checkbox';
 import { exampleStory } from '../internal/example-story';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { internalIcons } from '../internal/icons';
 import { Text } from '../typography/Text';
 import { Button, type ButtonIconSize, type ButtonProps, type ButtonSize, type ButtonTextSize, type ButtonVariant } from './Button';
@@ -437,5 +440,214 @@ export const FocusState: StoryObj<FocusStateArgs> = {
     if (args.ariaDisabled) await expect(args.onClick).not.toHaveBeenCalled();
     else await expect(args.onClick).toHaveBeenCalledTimes(1);
     await expect(marked).toHaveFocus();
+  },
+};
+
+const MATRIX_STATUSES: AsyncActionStatus[] = ['idle', 'pending', 'success', 'error', 'partial'];
+
+/** One row per status, one column per size; the caption of a row is its status. */
+function StatusGrid<S extends ButtonSize>({ sizes, render }: { sizes: S[]; render: (size: S, status: AsyncActionStatus) => ReactNode }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'auto repeat(3, 1fr)', alignItems: 'center', justifyItems: 'center', gap: 8, flex: '1 1 260px' }}>
+      <span />
+      {sizes.map((size) => (
+        <Text key={size} variant="caption" as="span">
+          {size}
+        </Text>
+      ))}
+      {MATRIX_STATUSES.map((status) => (
+        <div key={status} style={{ display: 'contents' }}>
+          <Text variant="caption" as="span" style={{ justifySelf: 'start' }}>
+            {status}
+          </Text>
+          {sizes.map((size) => (
+            <div key={size}>{render(size, status)}</div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const matrixBlock = { display: 'grid', alignContent: 'start', gap: 12 } as const;
+const matrixTitle = { margin: 0, font: '600 14px/20px var(--font-rop-sans)' } as const;
+const matrixGrids = { display: 'flex', flexWrap: 'wrap', gap: 24 } as const;
+
+function MatrixBlock({ title, variant, label, icon }: { title: string; variant: ButtonVariant; label: string; icon: ReactElement<SVGProps<SVGSVGElement>> }) {
+  return (
+    <section aria-label={title} style={matrixBlock}>
+      <h2 style={matrixTitle}>{title}</h2>
+      <div style={matrixGrids}>
+        <StatusGrid
+          sizes={['sm', 'md', 'lg']}
+          render={(size, status) => (
+            <Button variant={variant} size={size} leadingIcon={icon} actionStatus={status}>
+              {label}
+            </Button>
+          )}
+        />
+        <StatusGrid
+          sizes={ICON_SIZES}
+          render={(size, status) => (
+            <Button variant={variant} size={size} aria-label={label} actionStatus={status}>
+              {icon}
+            </Button>
+          )}
+        />
+      </div>
+    </section>
+  );
+}
+
+/**
+ * `actionStatus`: the five statuses for each variant and size, icon-only included. In each row the buttons keep the box they
+ * have at rest. "Approve" has a plain check of its own, which the circled check of a success stays apart from; `inline` sits
+ * in a sentence.
+ */
+export const ActionStates: Story = {
+  tags: ['visual'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 440px), 1fr))', gap: 32, color: 'var(--color-rop-text)' }}
+    >
+      {VARIANTS.map((variant) => (
+        <MatrixBlock key={variant} title={variant} variant={variant} label="Save" icon={saveIcon} />
+      ))}
+      <MatrixBlock title="An action with a check of its own" variant="primary" label="Approve" icon={internalIcons.check} />
+      <section aria-label="Inline in a sentence" style={matrixBlock}>
+        <h2 style={matrixTitle}>Inline in a sentence</h2>
+        {MATRIX_STATUSES.map((status) => (
+          <Text key={status}>
+            The file was not sent.{' '}
+            <Button size="inline" variant="ghost" leadingIcon={saveIcon} actionStatus={status}>
+              Send again
+            </Button>{' '}
+            when ready ({status}).
+          </Text>
+        ))}
+      </section>
+    </div>
+  ),
+};
+
+type Outcome = 'success' | 'error';
+
+interface AsyncActionArgs {
+  latencyMs: number;
+  holdMs: number;
+  outcome: Outcome;
+  onSave: () => void;
+  onSuccess: () => void;
+  onError: () => void;
+}
+
+function AsyncActionDemo({ latencyMs, holdMs, outcome, onSave, onSuccess, onError }: AsyncActionArgs) {
+  const [status, setStatus] = useState<AsyncActionStatus>('idle');
+  const [message, setMessage] = useState('');
+  const [fails, setFails] = useState(outcome === 'error');
+  // The guard: from the first activation until the outcome, whatever has been rendered meanwhile.
+  const running = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const save = () => {
+    if (running.current) return;
+    running.current = true;
+    clearTimeout(timer.current);
+    // Set at once: a delayed `pending` would leave the button open to a second activation.
+    setStatus('pending');
+    setMessage('');
+    onSave();
+    // Stands for the request.
+    timer.current = setTimeout(() => {
+      running.current = false;
+      if (fails) {
+        // The cross stays until the next run.
+        setStatus('error');
+        setMessage('The record was not saved. Try again.');
+        onError();
+      } else {
+        setStatus('success');
+        setMessage('Record saved.');
+        onSuccess();
+        timer.current = setTimeout(() => setStatus('idle'), holdMs);
+      }
+    }, latencyMs);
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: 16, justifyItems: 'start', color: 'var(--color-rop-text)' }}>
+      <div style={{ ...row, padding: 8, border: '1px dashed var(--color-rop-border)' }}>
+        <Text variant="caption" as="span">
+          Demo
+        </Text>
+        <Checkbox checked={fails} onCheckedChange={setFails}>
+          The next save fails
+        </Checkbox>
+      </div>
+      <Button variant="primary" leadingIcon={saveIcon} actionStatus={status} onClick={save}>
+        Save
+      </Button>
+      {/* The button announces nothing: the outcome is said here, in a region that is there from the start. */}
+      <div role="status">
+        <Text>{message}</Text>
+      </div>
+    </div>
+  );
+}
+
+/** What tells one shape of the slot from another: its last path. */
+const SHAPE_PATH: Record<AsyncActionStatus, string> = {
+  idle: 'M5 4h11l4 4v12H4V5zM8 4v5h7V4M8 20v-6h8v6',
+  pending: 'M12 3a9 9 0 0 1 9 9',
+  success: 'm8 12.5 3 3 5-6',
+  error: 'm9 9 6 6m0-6-6 6',
+  partial: 'M12 10v5m0 2.5v.01',
+};
+
+/**
+ * A button that runs an asynchronous action: `pending` is set at once, so a second click starts nothing; a success shows a
+ * check for a moment, then the icon; a failure leaves a cross until the next run. The outcome is announced by a status
+ * region, and the button never changes its name or its width. The play function runs one cycle of each outcome.
+ */
+export const AsyncAction: StoryObj<AsyncActionArgs> = {
+  args: { latencyMs: 800, holdMs: 1500, outcome: 'success', onSave: fn(), onSuccess: fn(), onError: fn() },
+  parameters: { controls: { include: ['latencyMs', 'holdMs', 'outcome', 'onSave', 'onSuccess', 'onError'] } },
+  argTypes: {
+    latencyMs: { control: { type: 'number', min: 0, step: 100 }, description: 'Demo: how long the request takes.' },
+    holdMs: { control: { type: 'number', min: 0, step: 100 }, description: 'Demo: how long the check stays after a success.' },
+    outcome: { control: 'radio', options: ['success', 'error'], description: 'Demo: the outcome of the first save.' },
+    onSave: { control: false, description: 'Called once for each run.' },
+    onSuccess: { control: false, description: 'Called when a run succeeds.' },
+    onError: { control: false, description: 'Called when a run fails.' },
+  },
+  render: (args) => <AsyncActionDemo key={args.outcome} {...args} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button', { name: 'Save' });
+    const width = button.getBoundingClientRect().width;
+    const shows = async (status: AsyncActionStatus) => {
+      await waitFor(() => expect(button.querySelector(`path[d="${SHAPE_PATH[status]}"]`)).not.toBeNull(), {
+        timeout: args.latencyMs + args.holdMs + 2000,
+      });
+      await expect(button).toHaveAccessibleName('Save');
+      await expect(Math.abs(button.getBoundingClientRect().width - width)).toBeLessThanOrEqual(0.5);
+    };
+    const first = args.outcome;
+    const second: Outcome = first === 'success' ? 'error' : 'success';
+    let runs = 0;
+    for (const outcome of [first, second]) {
+      if (outcome !== first) await userEvent.click(canvas.getByRole('checkbox', { name: 'The next save fails' }));
+      await userEvent.dblClick(button);
+      runs += 1;
+      await shows('pending');
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(args.onSave).toHaveBeenCalledTimes(runs);
+      await shows(outcome);
+      await expect(canvas.getByRole('status')).toHaveTextContent(outcome === 'success' ? 'Record saved.' : 'The record was not saved.');
+      await expect(outcome === 'success' ? args.onSuccess : args.onError).toHaveBeenCalledTimes(1);
+      if (outcome === 'success') await shows('idle');
+    }
   },
 };
