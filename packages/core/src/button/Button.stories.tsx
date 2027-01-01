@@ -492,13 +492,13 @@ const TOGGLE_ROWS: { state: string; props: Partial<ButtonProps> }[] = [
   { state: 'On, disabled', props: { pressed: true, disabled: true } },
 ];
 
-// Large text in a narrow frame: the columns no longer fit, so each state is a caption with its buttons below. `rem` in a
+// A narrow phone, or large text in a narrow frame: the columns no longer fit, so each state is a caption with its buttons below. `rem` in a
 // container query follows the text size of the page, which a media query does not.
 const TOGGLE_GRID_CSS = `
 .rop-demo-toggle { container-type: inline-size; justify-self: stretch; }
 .rop-demo-toggle > div { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; align-items: center; gap: 12px 16px; }
 .rop-demo-toggle > div > div { display: contents; }
-@container (max-width: 18rem) {
+@container (max-width: 21.25rem) {
   .rop-demo-toggle > div { display: flex; flex-wrap: wrap; }
   .rop-demo-toggle > div > span, .rop-demo-toggle > div > div > span { flex-basis: 100%; }
   .rop-demo-toggle [data-column] { display: none; }

@@ -383,14 +383,14 @@ test('the Toggle story: its play function, from either state and variant, and no
   await expectPlayToPass(page, 'primitives-button--playground', 'variant:secondary;pressed:!true');
 });
 
-for (const width of [375, 412]) {
-  test(`the Toggle story with text at 200% fits ${width}px, each label on one line @engines`, async ({ page }) => {
+for (const [width, font] of [[360, '100%'], [375, '200%'], [412, '200%']] as const) {
+  test(`the Toggle story with text at ${font} fits ${width}px, each label on one line @engines`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await gotoStory(page, 'primitives-button--toggle');
-    await page.evaluate(async () => {
-      document.documentElement.style.fontSize = '200%';
+    await page.evaluate(async (size) => {
+      document.documentElement.style.fontSize = size;
       await document.fonts.ready;
-    });
+    }, font);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     const heights = await page.getByRole('button', { name: 'Follow', exact: true }).evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height));
     expect(heights.length).toBeGreaterThan(8);
