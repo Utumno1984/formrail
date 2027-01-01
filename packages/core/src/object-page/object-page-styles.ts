@@ -101,6 +101,7 @@ export const footerErrorClampClass = 'line-clamp-2';
 export const footerToneIconClass = {
   info: 'text-rop-info',
   success: 'text-rop-success',
+  warning: 'text-rop-warning',
   error: 'text-rop-error',
 } as const;
 

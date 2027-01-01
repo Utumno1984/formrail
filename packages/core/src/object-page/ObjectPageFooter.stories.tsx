@@ -20,7 +20,7 @@ import { useObjectPageForm } from './use-object-page-form';
 interface PlaygroundArgs {
   visible: boolean;
   message: string;
-  messageTone: 'error' | 'success' | 'info';
+  messageTone: 'error' | 'success' | 'info' | 'warning';
   label: string;
   showDetailsLabel?: string;
   detailsTitle?: string;
@@ -39,7 +39,7 @@ const meta: Meta<PlaygroundArgs> = {
   argTypes: {
     visible: { control: 'boolean' },
     message: { control: 'text' },
-    messageTone: { control: 'radio', options: ['error', 'success', 'info'] },
+    messageTone: { control: 'radio', options: ['error', 'success', 'info', 'warning'] },
     label: { control: 'text' },
     // Set by the demo (the Save / Cancel buttons, the tone's default text).
     // The panel's texts: a control only in `LongError`, the story that opens the panel.
@@ -222,6 +222,33 @@ export const WithActions: Story = {
   ),
 };
 
+/**
+ * A condition that deserves attention but does not block saving: `messageTone="warning"`, with the icon, the colour
+ * and the hidden name of a warning `MessageStrip`. One line, as `info`.
+ */
+export const WarningMessage: Story = {
+  tags: ['visual'],
+  args: { visible: true, message: 'The end date is in the past', messageTone: 'warning' },
+  render: (args) => (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader title="Contract 2026/0142" subtitle="ACME srl" />
+        <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
+          <Button variant="primary">Save</Button>
+          <Button variant="secondary">Cancel changes</Button>
+        </ObjectPageFooter>
+        <LongContent />
+      </ObjectPage>
+    </div>
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByRole('status')).toHaveTextContent(`Warning: ${args.message}`);
+    await expect(canvas.queryByRole('alert')).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /details/ })).toBeNull();
+  },
+};
+
 function renderLongError(args: PlaygroundArgs) {
   return (
     <div style={FRAME}>
@@ -263,7 +290,7 @@ function renderLongErrorRecord(args: PlaygroundArgs) {
 /**
  * A long save error: never truncated. It wraps onto two lines and, when it needs more, "Show details" opens the whole
  * text in a panel (a popover above the control from 640px, a bottom sheet below) and the bar never grows. Change the
- * text or the tone in the Controls: `info` and `success` stay on one truncated line.
+ * text or the tone in the Controls: `info`, `success` and `warning` stay on one truncated line.
  */
 export const LongError: Story = {
   tags: ['visual'],
@@ -278,7 +305,7 @@ export const LongError: Story = {
     await expect(canvas.getByRole('status')).toHaveTextContent(args.message);
     const text = canvasElement.querySelector<HTMLElement>('[data-object-page-footer-text]');
     if (args.messageTone !== 'error') {
-      // Info and success keep one truncated line: no details control.
+      // The other tones keep one truncated line: no details control.
       await expect(text).toBeNull();
       await expect(canvas.queryByRole('button', { name: /details/ })).toBeNull();
       return;
