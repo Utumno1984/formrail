@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useRef, useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { overlayLayer } from '../overlay/layers';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Sheet, SheetContent, SheetTitle } from '../sheet/Sheet';
@@ -60,8 +60,9 @@ const trigger = () => screen.getByRole('button', { name: 'Actions', hidden: true
 
 // An item that opens a Dialog (or a Sheet, the same modal path) whose `returnFocusRef` is "Other", not the trigger of
 // the menu.
-function ItemOpensDialog({ sheet = false }: { sheet?: boolean }) {
+function ItemOpensDialog({ sheet = false, closeRef }: { sheet?: boolean; closeRef?: { current: () => void } }) {
   const [dlg, setDlg] = useState(false);
+  if (closeRef) closeRef.current = () => setDlg(false);
   const other = useRef<HTMLButtonElement>(null);
   if (sheet) {
     return (
@@ -136,30 +137,32 @@ function holdFrames() {
 }
 
 /**
- * Opens the menu with the pointer, chooses the item, waits for the Dialog to hold the focus and presses Escape, with
- * every frame held from the choice of the item. Returns the frames requested before Escape (the menu's return among
- * them) and after it (the Dialog's return).
+ * Opens the menu with the pointer, chooses the item, waits for the Dialog to hold the focus and closes it from the state
+ * of the application, with every frame held from the choice of the item. Returns the frames requested before the close
+ * (the menu's return among them) and after it (the Dialog's return). Not with Escape: closed by a key, the Dialog gives
+ * the focus back at once and there is no frame to hold (see "closed by Escape").
  */
 async function closeWithHeldFrames({ sheet = false }: { sheet?: boolean } = {}) {
   const user = userEvent.setup();
-  render(<ItemOpensDialog sheet={sheet} />);
+  const closeRef = { current: () => undefined as void };
+  render(<ItemOpensDialog sheet={sheet} closeRef={closeRef} />);
   await user.click(screen.getByRole('button', { name: 'Actions' }));
   const item = await screen.findByRole('menuitem', { name: 'Delete…' });
   const frames = holdFrames();
   await user.click(item);
   const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-  const beforeEscape = frames.pending();
-  await user.keyboard('{Escape}');
+  const beforeClose = frames.pending();
+  act(() => closeRef.current());
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   // The Dialog's return is scheduled once its panel has unmounted.
-  await waitFor(() => expect(frames.pending().some((id) => !beforeEscape.includes(id))).toBe(true));
-  const afterEscape = frames.pending().filter((id) => !beforeEscape.includes(id));
-  const menuFrames = frames.pending().filter((id) => beforeEscape.includes(id));
+  await waitFor(() => expect(frames.pending().some((id) => !beforeClose.includes(id))).toBe(true));
+  const afterClose = frames.pending().filter((id) => !beforeClose.includes(id));
+  const menuFrames = frames.pending().filter((id) => beforeClose.includes(id));
   expect(menuFrames.length).toBeGreaterThan(0);
-  // Both returns are still pending: Escape came before any frame.
+  // Both returns are still pending: the close came before any frame.
   expect(document.activeElement).toBe(document.body);
-  return { frames, menuFrames, dialogFrames: afterEscape };
+  return { frames, menuFrames, dialogFrames: afterClose };
 }
 
 /** Records the focus moves on the page as names: the item, the Dialog, or the button's text. */
@@ -711,6 +714,279 @@ describe('Menu', () => {
       expect(moves.moves).not.toContain('Actions');
       cleanup();
     }
+  });
+
+  // The same cases closed by Escape: the Dialog (or the Sheet) gives the focus back in the task of the key, whatever
+  // the frames do.
+  it.each([
+    ['Dialog', 'pointer'],
+    ['Dialog', 'Enter'],
+    ['Sheet', 'pointer'],
+    ['Sheet', 'Enter'],
+  ] as const)('a %s opened from an item (%s), closed by Escape with every frame held: at once to its returnFocusRef, never through the trigger', async (panel, how) => {
+    const user = userEvent.setup();
+    render(<ItemOpensDialog sheet={panel === 'Sheet'} />);
+    for (let i = 0; i < 2; i += 1) {
+      await user.click(trigger());
+      const item = await screen.findByRole('menuitem', { name: 'Delete…' });
+      const frames = holdFrames();
+      const moves = recordFocus();
+      if (how === 'pointer') await user.click(item);
+      else await user.keyboard('{ArrowDown}{Enter}');
+      const dialog = await screen.findByRole('dialog', { name: 'Confirm' });
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      await user.keyboard('{Escape}');
+      const other = screen.getByRole('button', { name: 'Other' });
+      expect(other).toHaveFocus();
+      // What was held (the return of the menu closed by the pointer) changes nothing.
+      frames.release();
+      moves.stop();
+      expect(other).toHaveFocus();
+      expect(moves.moves).toEqual(['item', 'dialog', 'Other']);
+    }
+  });
+
+  it.each(['{Escape}', '{Enter}', ' '])('closed by "%s" with every frame held: the focus is back on the trigger', async (key) => {
+    const user = userEvent.setup();
+    render(<Demo />);
+    for (let i = 0; i < 2; i += 1) {
+      act(() => trigger().focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      const frames = holdFrames();
+      await user.keyboard(key);
+      expect(trigger()).toHaveFocus();
+      expect(screen.queryByRole('menu')).toBeNull();
+      frames.release();
+    }
+  });
+
+  it.each([
+    ['{Tab}', 'After'],
+    ['{Shift>}{Tab}{/Shift}', 'Before'],
+  ])('%s with every frame held: the focus moves on to "%s", never through the trigger', async (key, to) => {
+    const user = userEvent.setup();
+    // jsdom has no layout, so nothing would be tabbable.
+    const proto = Element.prototype as { checkVisibility?: () => boolean };
+    const original = Object.getOwnPropertyDescriptor(proto, 'checkVisibility');
+    proto.checkVisibility = () => true;
+    onTestFinished(() => (original ? void Object.defineProperty(proto, 'checkVisibility', original) : void delete proto.checkVisibility));
+    render(
+      <>
+        <button>Before</button>
+        <Demo />
+        <button>After</button>
+      </>,
+    );
+    for (let i = 0; i < 2; i += 1) {
+      act(() => trigger().focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      const frames = holdFrames();
+      const moves = recordFocus();
+      await user.keyboard(key);
+      expect(screen.getByRole('button', { name: to })).toHaveFocus();
+      frames.release();
+      moves.stop();
+      expect(moves.moves).toEqual([to]);
+    }
+  });
+
+  it('Tab with nothing tabbable after the trigger: the focus leaves the page, it does not go back to the trigger', async () => {
+    const user = userEvent.setup();
+    // jsdom has no layout: nothing is tabbable, as after the last control of a page.
+    render(<Demo />);
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+    const frames = holdFrames();
+    const moves = recordFocus();
+    await user.keyboard('{Tab}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    frames.release();
+    moves.stop();
+    expect(moves.moves).toEqual([]);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('a Tab that the application refused to close on says nothing about the next close', async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState(false);
+      const [refuse, setRefuse] = useState(true);
+      return (
+        <>
+          <Demo open={open} onOpenChange={(next) => (next || !refuse) && setOpen(next)} onDup={(e) => (e.preventDefault(), setRefuse(false))} />
+          <button>After</button>
+        </>
+      );
+    }
+    render(<Host />);
+    act(() => trigger().focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await waitFor(() => expect(trigger()).toHaveFocus());
+  });
+
+  describe('Tab in a controlled menu that the application closes later', () => {
+    // The application decides when the menu closes: `asked` counts what it was asked, `set` is its own state.
+    let app: { asked: number; set: (open: boolean) => void; onAsk: () => void };
+    function Late({ modal, target = true }: { modal?: boolean; target?: boolean }) {
+      const [open, setOpen] = useState(false);
+      app.set = setOpen;
+      return (
+        <>
+          <button>Before</button>
+          <Demo
+            open={open}
+            modal={modal}
+            onOpenChange={(next) => {
+              if (next) return setOpen(true);
+              app.asked += 1;
+              app.onAsk();
+            }}
+          />
+          {target && <button>After</button>}
+          <button>Last</button>
+          <p>Text</p>
+        </>
+      );
+    }
+    const button = (name: string) => screen.getByRole('button', { name, hidden: true });
+    const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+    const close = async () => {
+      act(() => app.set(false));
+      expect(screen.queryByRole('menu')).toBeNull();
+      // Longer than a frame: the focus has been returned.
+      await wait(50);
+    };
+    async function openAndTab(user: ReturnType<typeof userEvent.setup>, key = '{Tab}') {
+      act(() => trigger().focus());
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      const { asked } = app;
+      await user.keyboard(key);
+      expect(app.asked).toBe(asked + 1);
+    }
+
+    beforeEach(() => {
+      app = { asked: 0, set: () => undefined, onAsk: () => undefined };
+      // jsdom has no layout, so nothing would be tabbable.
+      const proto = Element.prototype as { checkVisibility?: () => boolean };
+      const original = Object.getOwnPropertyDescriptor(proto, 'checkVisibility');
+      proto.checkVisibility = () => true;
+      onTestFinished(() => (original ? void Object.defineProperty(proto, 'checkVisibility', original) : void delete proto.checkVisibility));
+    });
+
+    for (const modal of [true, false])
+      for (const delay of [0, 100])
+        it.each([
+          ['{Tab}', 'After'],
+          ['{Shift>}{Tab}{/Shift}', 'Before'],
+        ])(`modal={${modal}}, closed ${delay} ms after %s: the focus goes to "%s", never through the trigger`, async (key, to) => {
+          const user = userEvent.setup();
+          render(<Late modal={modal} />);
+          for (let i = 0; i < 2; i += 1) {
+            app.onAsk = () => void setTimeout(() => act(() => app.set(false)), delay);
+            act(() => trigger().focus());
+            await user.keyboard('{Enter}');
+            await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+            const moves = recordFocus();
+            await user.keyboard(key);
+            await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+            await wait(50);
+            moves.stop();
+            expect(button(to)).toHaveFocus();
+            expect(moves.moves).toEqual([to]);
+          }
+        });
+
+    // The application kept the menu open after Tab: what the user does next closes it, and Tab no longer counts.
+    it.each([
+      ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+      ['Enter on an item', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Enter}')],
+      ['a click on an item', (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('menuitem', { name: 'Duplicate' }))],
+      // A screen reader can press an item with a click alone.
+      ['a click on an item with no press', () => Promise.resolve(act(() => screen.getByRole('menuitem', { name: 'Duplicate' }).click()))],
+      ['a press outside', (user: ReturnType<typeof userEvent.setup>) => user.pointer({ keys: '[MouseLeft]', target: screen.getByText('Text') })],
+      ['a press on the trigger', (user: ReturnType<typeof userEvent.setup>) => user.pointer({ keys: '[MouseLeft]', target: trigger() })],
+    ] as const)('refused after Tab, then closed by %s: the focus returns to the trigger', async (_, gesture) => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      for (const late of [false, true]) {
+        render(<Late modal={false} />);
+        await openAndTab(user);
+        await wait(20);
+        expect(screen.getByRole('menu')).toBeInTheDocument();
+        app.onAsk = () => (late ? undefined : app.set(false));
+        const { asked } = app;
+        const moves = recordFocus();
+        await gesture(user);
+        expect(app.asked).toBeGreaterThan(asked);
+        if (late) await close();
+        else await wait(50);
+        moves.stop();
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(trigger()).toHaveFocus();
+        expect(moves.moves).not.toContain('After');
+        app.onAsk = () => undefined;
+        cleanup();
+      }
+    });
+
+    it('refused after Tab, closed by Escape and opened again: a close from the state returns to the trigger', async () => {
+      const user = userEvent.setup();
+      render(<Late />);
+      await openAndTab(user);
+      await user.keyboard('{Escape}');
+      await close();
+      expect(trigger()).toHaveFocus();
+      act(() => app.set(true));
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      await close();
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('closed after Tab and opened again before the focus has moved on: nothing of that Tab is left', async () => {
+      const user = userEvent.setup();
+      render(<Late />);
+      await openAndTab(user);
+      const frames = holdFrames();
+      act(() => app.set(false));
+      expect(document.body).toHaveFocus();
+      act(() => app.set(true));
+      frames.release();
+      await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toHaveFocus());
+      await close();
+      expect(trigger()).toHaveFocus();
+    });
+
+    it.each(['removed', 'disabled'])('the control it was going to is %s before the close: the focus returns to the trigger', async (how) => {
+      const user = userEvent.setup();
+      const { rerender } = render(<Late />);
+      await openAndTab(user);
+      if (how === 'removed') rerender(<Late target={false} />);
+      else (button('After') as HTMLButtonElement).disabled = true;
+      await close();
+      expect(trigger()).toHaveFocus();
+    });
+
+    it.each(['the user', 'the application'])('a focus that %s moved elsewhere before the close stays there', async (who) => {
+      const user = userEvent.setup();
+      render(<Late modal={false} />);
+      await openAndTab(user);
+      if (who === 'the user') await user.click(button('Last'));
+      else act(() => button('Last').focus());
+      const moves = recordFocus();
+      await close();
+      moves.stop();
+      expect(button('Last')).toHaveFocus();
+      expect(moves.moves).toEqual([]);
+    });
   });
 
   it('a focus moved elsewhere after the menu closed, before its frame, stays there', async () => {

@@ -9,6 +9,14 @@ const VARIANTS: ButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger'];
 const TEXT_SIZES: ButtonTextSize[] = ['sm', 'md', 'lg', 'inline'];
 const ICON_SIZES: ButtonIconSize[] = ['icon-xs', 'icon-sm', 'icon-md'];
 
+const STATUSES: ButtonProps['actionStatus'][] = [undefined, 'idle', 'pending', 'success', 'error', 'partial'];
+
+const saveIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinejoin="round">
+    <path d="M5 4h11l4 4v12H4V5zM8 4v5h7V4M8 20v-6h8v6" />
+  </svg>
+);
+
 const meta = {
   title: 'Primitives/Button',
   component: Button,
@@ -26,6 +34,7 @@ const meta = {
     onClick: { description: 'Click handler. Not called while the button is disabled.' },
     // `disabledReason`: its description comes from the TSDoc of `ButtonProps`.
     disabledReason: { control: 'text' },
+    actionStatus: { control: 'radio', options: STATUSES },
     // Needs a single element child: not a Control (a text child would throw). See the AsLink story.
     asChild: { control: false },
     leadingIcon: { control: false },
@@ -45,18 +54,18 @@ export const Example: Story = {
 };
 
 /**
- * Controls: variant, size, disabled, label. The play function drives what the Controls toggle: a
+ * Controls: variant, size, disabled, label, `actionStatus`. The play function drives what the Controls toggle: a
  * click reaches the Actions panel while enabled, and a disabled button receives neither focus from
- * Tab nor clicks.
+ * Tab nor clicks. With `actionStatus` set to `pending` the button keeps the focus and the click runs nothing.
  */
 export const Playground: Story = {
   tags: ['playground'],
-  args: { variant: 'primary', children: 'Save' },
+  args: { variant: 'primary', children: 'Save', leadingIcon: saveIcon },
   play: async ({ args, canvasElement }) => {
     const button = within(canvasElement).getByRole('button', { name: 'Save' });
     await expect(button).toHaveAttribute('type', 'button');
     await userEvent.click(button);
-    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(args.onClick).toHaveBeenCalledTimes(args.actionStatus === 'pending' ? 0 : 1);
     await expect(button).toHaveFocus();
   },
 };
