@@ -247,7 +247,7 @@ const STILL: Use['text'] = { rest: 'primary', hover: 'primary', pressed: 'primar
 const STEPS: Use['text'] = { rest: 'primary', hover: 'hover', pressed: 'active' };
 const ICON: Use['text'] = { rest: 'primary' };
 const switcher = (page: Page) => page.getByRole('menu');
-const today = (page: Page) => page.locator('button[aria-current="date"]').first();
+const today = (page: Page) => page.locator('[aria-current="date"]').first();
 
 const USES: Use[] = [
   { name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: (p) => p.getByRole('navigation').getByRole('link').first(), text: STEPS },
