@@ -354,6 +354,8 @@ describe('styles.css (compiled)', () => {
         !name.startsWith('--tw-') &&
         !name.startsWith('--rop-vv-') &&
         !name.startsWith('--rop-modal-from-') &&
+        // The sizes of the picker sheet (#802): room above it, room around its controls, height of a row, fill of a box.
+        !name.startsWith('--rop-picker-') &&
         // ProgressBar's own fill fraction (0..1).
         name !== '--rop-progress-fraction' &&
         // Spinner's own vertical-align length (cap-height centring, one `align-*` class reads it).
