@@ -8,9 +8,11 @@ import { FOCUS_RING_CONTENT, FOCUS_RING_INSET, FOCUS_RING_INSET_CHILD, FOCUS_RIN
 export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-rop-sans text-rop-body text-rop-text';
 
 // The box around the scroller, which does not scroll: its `::after` draws the focus line of the scroller over the pinned
-// area (the sticky level of the overlay scale, later in the tree).
+// area (the sticky level of the overlay scale, later in the tree). Its smallest height is 0, except in the body of a
+// Dialog or Sheet with the keyboard open, which gives one (`OBJECT_PAGE_ROOM` in `internal/modal.tsx`) and scrolls the
+// page past it (#615).
 export const scrollerFrameClass = /* @__PURE__ */ (() =>
-  'relative flex min-h-0 min-w-0 flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
+  'relative flex min-h-[var(--rop-object-page-min-height,0px)] flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
   FOCUS_RING_INSET_OVER_CHILD)();
 
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero
