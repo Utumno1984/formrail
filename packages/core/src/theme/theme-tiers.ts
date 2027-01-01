@@ -82,6 +82,10 @@ export const THEME_TIERS: Readonly<Record<string, ThemeTierEntry>> = {
   'color.surface-pressed': advanced('color'),
   'color.primary-hover': advanced('color'),
   'color.primary-active': advanced('color'),
+  // Text in the primary colour on a neutral surface (#1134); hover and pressed are mixed from it.
+  'color.primary-text': advanced('color', contrast('color.surface', 4.5)),
+  'color.primary-text-hover': advanced('color'),
+  'color.primary-text-active': advanced('color'),
   'color.primary-subtle': advanced('color'),
   'color.primary-subtle-hover': advanced('color'),
   'color.primary-muted': advanced('color'),

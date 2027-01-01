@@ -453,7 +453,7 @@ function StatusGrid<S extends ButtonSize>({ sizes, render }: { sizes: S[]; rende
       style={{
         display: 'grid',
         gridTemplateColumns: `auto repeat(${sizes.length}, max-content)`,
-        gridTemplateRows: '16px repeat(5, 44px)',
+        gridTemplateRows: '16px repeat(5, minmax(44px, auto))',
         justifyContent: 'space-between',
         alignItems: 'center',
         justifyItems: 'center',
