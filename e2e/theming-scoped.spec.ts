@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
-import { colourOf, type ColourProperty } from './helpers/colour';
-import { expectPlayToPass } from './helpers/story';
+import { colourOf, contrastRatio, type ColourProperty } from './helpers/colour';
+import { expectPlayToPass, gotoStory } from './helpers/story';
 
 // A base colour redeclared on a wrapper reaches the derived states of everything inside it. A `play`
 // function cannot prove this part: `userEvent.hover` does not trigger the CSS `:hover`, and `rop-hover`
@@ -222,5 +222,181 @@ test.describe('Foundations/Theming: scoped theme and derived states', () => {
     });
     const outline = await colourOf(page.getByRole('button', { name: 'Approve', exact: true }), 'outlineColor');
     expect(outline).toEqual(hover([10, 110, 209]));
+  });
+});
+
+// Text and icons in the primary colour take `--color-rop-primary-text` (#1134). One row per use of the token.
+type Step = 'rest' | 'hover' | 'pressed';
+type Shade = 'primary' | 'hover' | 'active';
+
+interface Use {
+  name: string;
+  story: string;
+  /** What carries the colour. */
+  target: (page: Page) => Locator;
+  /** What the mouse goes over and presses, when it is not the target itself. */
+  pointer?: (page: Page) => Locator;
+  before?: (page: Page) => Promise<void>;
+  /** The shade of each state read, in the order rest, hover, pressed. */
+  text: Partial<Record<Step, Shade>>;
+  /** The shade of the border, drawn in the ink of the text. */
+  border?: Shade;
+}
+
+const STILL: Use['text'] = { rest: 'primary', hover: 'primary', pressed: 'primary' };
+const STEPS: Use['text'] = { rest: 'primary', hover: 'hover', pressed: 'active' };
+const ICON: Use['text'] = { rest: 'primary' };
+const switcher = (page: Page) => page.getByRole('menu');
+const today = (page: Page) => page.locator('button[aria-current="date"]').first();
+
+const USES: Use[] = [
+  { name: 'Breadcrumb link', story: 'navigation-breadcrumb--playground', target: (p) => p.getByRole('navigation').getByRole('link').first(), text: STEPS },
+  { name: 'ghost Button', story: 'primitives-button--overview', target: (p) => p.locator('button.rop-btn-ghost:not(.h-\\[1lh\\]):not(:disabled):not([aria-disabled="true"]):not([style])').filter({ hasText: /\w/ }).first(), text: STILL },
+  { name: 'ghost inline Button', story: 'primitives-button--overview', target: (p) => p.getByTestId('inline-button'), text: { rest: 'primary', hover: 'primary', pressed: 'active' } },
+  { name: 'link cell', story: 'data-cell-presets--link-no-play', target: (p) => p.getByRole('link', { name: /Brooks Timber/ }), text: { rest: 'hover', hover: 'active', pressed: 'active' } },
+  { name: 'app shell navigation, active item', story: 'floorplans-app-shell--example', target: (p) => p.getByRole('navigation').locator('a[aria-current="page"]').first(), text: STILL },
+  { name: 'app shell skip link', story: 'floorplans-app-shell--example', target: (p) => p.getByRole('link', { name: /skip to/i }), text: ICON, border: 'primary' },
+  { name: 'AppSwitcher trigger icon', story: 'navigation-appswitcher--closed', target: (p) => p.locator('button[aria-haspopup] [class*="text-rop-primary"]').first(), text: ICON },
+  { name: 'AppSwitcher item icon', story: 'navigation-appswitcher--menu-open', target: (p) => switcher(p).locator('span.size-5[class*="text-rop-primary"]').first(), text: ICON },
+  { name: 'AppSwitcher check mark', story: 'navigation-appswitcher--menu-open', target: (p) => switcher(p).locator('[class*="text-rop-primary"]:not(.size-5)').first(), text: ICON },
+  { name: 'AppLauncher tile icon', story: 'navigation-applauncher--apps', target: (p) => p.locator('[data-rop-app-id] > span[class*="text-rop-primary"]').first(), text: ICON },
+  { name: 'anchor bar, active link', story: 'floorplans-object-page-anchor-bar--example', target: (p) => p.getByRole('navigation').locator('a[aria-current]').first(), text: STILL },
+  { name: 'checked quick filter pill', story: 'data-listreportfilterbar--active-filter', target: (p) => p.getByRole('radio', { name: 'Active' }), text: { rest: 'active', hover: 'active', pressed: 'active' }, border: 'primary' },
+  { name: 'Calendar today, not selected', story: 'forms-calendar--manual', target: (p) => today(p).locator('span').first(), pointer: today, text: STILL, border: 'primary' },
+  {
+    name: 'Calendar open title button',
+    story: 'forms-calendar--manual',
+    before: async (p) => {
+      await p.getByRole('button', { name: /^Choose year/ }).first().click();
+      await p.mouse.move(0, 0);
+    },
+    target: (p) => p.locator('button[aria-expanded="true"]').first(),
+    text: ICON,
+  },
+];
+
+const DEFAULT: Rgb = [10, 110, 209]; // blue-600
+const DARK_TEXT: Rgb = [107, 78, 0]; // #6b4e00
+const YELLOW: Rgb = [255, 224, 138]; // #ffe08a
+const LIGHT_THEME = ':root { --color-rop-primary: #ffe08a; --color-rop-primary-contrast: #1a1a1a; --color-rop-primary-text: #6b4e00; }';
+const shadeOf = (base: Rgb, which: Shade): Rgb => (which === 'primary' ? base : which === 'hover' ? hover(base) : active(base));
+
+/** The first opaque background behind an element, the element included. */
+const backgroundOf = (target: Locator) =>
+  target.evaluate((el) => {
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = getComputedStyle(node).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+      if (a === 255) return [r!, g!, b!];
+    }
+    return [255, 255, 255];
+  });
+
+/** Opens the story of a use, then reads it at each of its states. */
+async function eachState(page: Page, use: Use, theme: string, check: (target: Locator, step: Step, shade: Shade) => Promise<void>): Promise<void> {
+  await gotoStory(page, use.story);
+  if (theme) await page.addStyleTag({ content: theme });
+  await page.mouse.move(0, 0);
+  await use.before?.(page);
+  const target = use.target(page);
+  await expect(target).toBeAttached();
+  for (const step of ['rest', 'hover', 'pressed'] as const) {
+    const shade = use.text[step];
+    if (!shade) continue;
+    if (step === 'hover') await (use.pointer ?? use.target)(page).hover();
+    if (step === 'pressed') await page.mouse.down();
+    await check(target, step, shade);
+  }
+  if (use.text.pressed) await cancelPress(page);
+}
+
+test.describe('primary text: the default changes nothing', () => {
+  for (const use of USES) {
+    test(use.name, async ({ page }) => {
+      await eachState(page, use, '', async (target, step, shade) => {
+        expect(await colourOf(target, 'color'), step).toEqual(shadeOf(DEFAULT, shade));
+        if (use.border) expect(await colourOf(target, 'borderTopColor'), `${step} border`).toEqual(shadeOf(DEFAULT, use.border));
+      });
+    });
+  }
+});
+
+test.describe('primary text: a light primary with a dark text', () => {
+  for (const use of USES) {
+    test(use.name, async ({ page }) => {
+      await eachState(page, use, LIGHT_THEME, async (target, step, shade) => {
+        const colour = await colourOf(target, 'color');
+        expect(colour, step).toEqual(shadeOf(DARK_TEXT, shade));
+        // A pressed ghost button is a plate in the ink of its text, with the surface colour for the text.
+        const text = (await target.evaluate((el) => getComputedStyle(el).webkitTextFillColor !== getComputedStyle(el).color))
+          ? await colourOf(target, 'webkitTextFillColor' as ColourProperty)
+          : colour;
+        expect(contrastRatio(text, await backgroundOf(target)), `${step} contrast`).toBeGreaterThanOrEqual(4.5);
+        if (use.border) expect(await colourOf(target, 'borderTopColor'), `${step} border`).toEqual(shadeOf(DARK_TEXT, use.border));
+      });
+    });
+  }
+
+  test('the primary button keeps its yellow fill', async ({ page }) => {
+    await gotoStory(page, 'primitives-button--playground');
+    await page.addStyleTag({ content: LIGHT_THEME });
+    const primary = page.locator('button.rop-btn-primary').first();
+    expect(await colourOf(primary, 'backgroundColor')).toEqual(YELLOW);
+    expect(await colourOf(primary, 'color')).toEqual([26, 26, 26]);
+  });
+});
+
+test.describe('primary text: scopes and fallbacks', () => {
+  test.beforeEach(async ({ page }) => {
+    await expectPlayToPass(page, STORY);
+    await page.mouse.move(0, 0);
+  });
+
+  const link = (page: Page) => page.getByRole('link', { name: 'Invoices' });
+
+  /** A span with one of the utilities, added inside a wrapper of the story. */
+  async function probe(page: Page, scope: string, utility: string): Promise<Locator> {
+    await page.getByTestId(scope).evaluate((el, cls) => {
+      const span = document.createElement('span');
+      span.className = cls;
+      span.dataset.testid = `probe-${cls}`;
+      span.textContent = 'probe';
+      el.append(span);
+    }, utility);
+    return page.getByTestId(scope).locator(`:scope > [data-testid="probe-${utility}"]`);
+  }
+
+  test('a token set on a wrapper reaches its links at every state, and a nested theme clears it with `initial` @engines', async ({ page }) => {
+    await page.addStyleTag({ content: '[data-testid="scoped-theme"] { --color-rop-primary-text: #6b4e00; }' });
+    await expectStates(page, link(page), { rest: DARK_TEXT, hover: hover(DARK_TEXT), pressed: active(DARK_TEXT) }, 'color');
+    await expectStates(page, page.getByRole('button', { name: 'Approve', exact: true }), { rest: VIOLET, hover: hover(VIOLET), pressed: active(VIOLET) });
+    const nested = await probe(page, 'nested-theme', 'text-rop-primary-text');
+    expect(await colourOf(nested, 'color'), 'inherited').toEqual(DARK_TEXT);
+    await page.addStyleTag({ content: '[data-testid="nested-theme"] { --color-rop-primary-text: initial; }' });
+    expect(await colourOf(nested, 'color'), 'cleared').toEqual(FOREST);
+  });
+
+  test('only primary-hover set: links follow it on hover, and pressed stays a shade of the primary @engines', async ({ page }) => {
+    await page.addStyleTag({ content: '[data-testid="scoped-theme"] { --color-rop-primary-hover: #123456; }' });
+    await expectStates(page, link(page), { rest: VIOLET, hover: [18, 52, 86], pressed: active(VIOLET) }, 'color');
+    // The resting link cell is drawn with the hover step of the text.
+    expect(await colourOf(await probe(page, 'scoped-theme', 'text-rop-primary-text-hover'), 'color')).toEqual([18, 52, 86]);
+  });
+
+  test('only primary-active set: links follow it when pressed @engines', async ({ page }) => {
+    await page.addStyleTag({ content: '[data-testid="scoped-theme"] { --color-rop-primary-active: #654321; }' });
+    await expectStates(page, link(page), { rest: VIOLET, hover: hover(VIOLET), pressed: [101, 67, 33] }, 'color');
+  });
+
+  test('the text states set by a theme win over the fill states @engines', async ({ page }) => {
+    await page.addStyleTag({
+      content:
+        '[data-testid="scoped-theme"] { --color-rop-primary-hover: #ffd54a; --color-rop-primary-active: #ffca1a; ' +
+        '--color-rop-primary-text-hover: #123456; --color-rop-primary-text-active: #654321; }',
+    });
+    await expectStates(page, link(page), { rest: VIOLET, hover: [18, 52, 86], pressed: [101, 67, 33] }, 'color');
   });
 });
