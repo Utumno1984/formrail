@@ -891,6 +891,8 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     expect(list.parentElement?.className).toBe('contents');
     expect(list).toHaveClass('ms-4', 'mt-2');
     expect(list).not.toHaveClass('m-0!');
+    // Its native scrollbar stays: there are no indicators in its place.
+    expect(list).not.toHaveClass('[scrollbar-width:none]');
   });
 
   it('switching orientation keeps the same tablist node and the focus on the tab', () => {

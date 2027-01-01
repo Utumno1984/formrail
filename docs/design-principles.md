@@ -294,8 +294,8 @@ invitation to scroll; a cut that is silent is a wrong reading of the data.
 - [`packages/core/src/list-report/use-overflow-edges.ts`](../packages/core/src/list-report/use-overflow-edges.ts)
   with [`packages/core/src/list-report/ListReportTableEdges.tsx`](../packages/core/src/list-report/ListReportTableEdges.tsx):
   the edge shades of the List Report table, shown on the clipped side only.
-- [`packages/core/src/tabs/Tabs.tsx`](../packages/core/src/tabs/Tabs.tsx): the overflow indicators of a tab list
-  that does not fit.
+- [`packages/core/src/internal/scroll-edges.tsx`](../packages/core/src/internal/scroll-edges.tsx): the overflow
+  indicators of a tab list and of an Anchor Bar that do not fit, in place of the native scrollbar.
 - [`packages/core/src/truncated-text/TruncatedText.tsx`](../packages/core/src/truncated-text/TruncatedText.tsx):
   `TruncatedText`, with a tooltip gated on real hover or focus.
 - See also [#748](https://github.com/Utumno1984/formrail/issues/748) (indicator and "→ N columns" label for columns

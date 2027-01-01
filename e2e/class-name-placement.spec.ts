@@ -297,8 +297,8 @@ for (const dir of ['ltr', 'rtl'] as const) {
         expectClose({ start: b.tabs!.start, top: b.tabs!.top - b.before!.bottom }, gap, `${id}: the list`);
         for (const side of ['start', 'end'] as const) {
           const edge = b[side]!;
-          // The indicator stops 1px above the bottom, on the list's own border.
-          expectClose({ top: edge.top, bottom: edge.bottom }, { top: b.tabs!.top, bottom: b.tabs!.bottom - 1 }, `${id}: ${side} indicator`);
+          // The indicator stops 2px above the bottom, on the line of the list (#1188).
+          expectClose({ top: edge.top, bottom: edge.bottom }, { top: b.tabs!.top, bottom: b.tabs!.bottom - 2 }, `${id}: ${side} indicator`);
         }
         expectClose({ start: b.start!.start, end: b.end!.end }, { start: b.tabs!.start, end: b.tabs!.end }, `${id}: indicators on the list's edges`);
       }
