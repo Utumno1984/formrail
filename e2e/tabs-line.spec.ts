@@ -95,6 +95,8 @@ test.describe('one line under Tabs and under the Anchor Bar (#1188)', () => {
           for (let i = 0; i < (await tabs.count()); i += 1) {
             await tabs.nth(i).click();
             await page.mouse.move(0, 0);
+            // Without the focus: the class of its line also positions a focused tab.
+            await page.evaluate(() => (document.activeElement as HTMLElement).blur());
             expect(await expectOneLine(page, page.locator(TABLIST), { ...TABS_LINE, vertical })).toBeGreaterThan(20);
           }
         }
