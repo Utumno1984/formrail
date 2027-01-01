@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { colourOf, contrastRatio } from './helpers/colour';
 import { keyboardFocus, ringOf, systemColour } from './helpers/field-focus';
+import { inkOf } from './helpers/control-ink';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 import { VIEWPORTS } from './helpers/viewports';
 
@@ -183,7 +184,7 @@ for (const [viewport, width, height] of VIEWPORTS) {
 test('the plate of a toggle does not follow the primary: fill, content and the difference from off', async ({ page }) => {
   await gotoStory(page, `${FIXTURES}geometry`);
   const surfaces = [await colourOf(page, '--color-rop-surface'), await colourOf(page, '--color-rop-surface-subtle')];
-  const ink = await colourOf(page, '--color-rop-control-ink');
+  const ink = await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink');
   for (const primary of [undefined, '#ffe08a', '#1b1464']) {
     if (primary) await page.evaluate((value) => document.documentElement.style.setProperty('--color-rop-primary', value), primary);
     for (const id of LIGHT) {
@@ -213,7 +214,7 @@ test('the plate of a toggle does not follow the primary: fill, content and the d
 
 test('held down while on: the same plate; a filled toggle has the fill it has while held down', async ({ page }) => {
   await gotoStory(page, `${FIXTURES}geometry`);
-  const ink = await colourOf(page, '--color-rop-control-ink');
+  const ink = await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink');
   for (const id of ['secondary-md', 'ghost-md', 'ghost-inline', 'ghost-icon-md', 'primary-md', 'danger-md']) {
     await setPressed(page, false);
     const button = byId(page, id);
@@ -255,15 +256,18 @@ test('focused, on, and on with the focus are three looks: the line is inside the
   }
 });
 
-test('forced colours: on and off are told apart, and the focus line is Highlight on the plate', async ({ page }) => {
+test('forced colours: on and off are told apart, and the focus line shows on the plate', async ({ page }) => {
   await page.emulateMedia({ forcedColors: 'active' });
   await gotoStory(page, `${FIXTURES}geometry`);
   const text = await systemColour(page, 'ButtonText');
+  const canvas = await inkOf(page.locator('#storybook-root button').first(), 'Canvas');
   for (const id of LIGHT) {
     const button = byId(page, id);
     await page.mouse.move(0, 0);
     await setPressed(page, false);
-    const off = await colourOf(button, 'backgroundColor');
+    // Transparent, a ghost shows the page.
+    const [red, green, blue, alpha] = await colourOf(button, 'backgroundColor', { alpha: true });
+    const off = alpha === 0 ? canvas : [red!, green!, blue!];
     await setPressed(page, true);
     for (const state of ['at rest', 'under the pointer']) {
       if (state === 'under the pointer') await button.hover();
@@ -275,7 +279,10 @@ test('forced colours: on and off are told apart, and the focus line is Highlight
       for (const content of await contentColours(button)) expect(contrastRatio(content, plate), id).toBeGreaterThanOrEqual(4.5);
     }
     await keyboardFocus(page, button);
-    expect(await button.evaluate((el) => getComputedStyle(el).outlineColor), id).toBe(await systemColour(page, 'Highlight'));
+    // Not Highlight, which may be as dark or as light as the plate.
+    const line = await colourOf(button, 'outlineColor');
+    expect((await ringOf(button)).style, id).toBe('solid');
+    expect(contrastRatio(line, await colourOf(button, 'backgroundColor')), id).toBeGreaterThanOrEqual(3);
   }
 });
 
@@ -295,7 +302,7 @@ test('print: the look at rest, never surface-coloured text without its plate', a
 
 test('disabled, unavailable, pending, your own colour, a menu trigger and a raw aria-pressed', async ({ page }) => {
   await gotoStory(page, `${FIXTURES}states`);
-  const [ink, surface, grey] = [await colourOf(page, '--color-rop-control-ink'), await colourOf(page, '--color-rop-surface'), await colourOf(page, '--color-rop-disabled-content')];
+  const [ink, surface, grey] = [await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink'), await colourOf(page, '--color-rop-surface'), await colourOf(page, '--color-rop-disabled-content')];
   const look = (id: string) =>
     byId(page, id).evaluate((el) => {
       const s = getComputedStyle(el);
@@ -354,7 +361,7 @@ test.describe('on a phone', () => {
     await gotoStory(page, `${FIXTURES}activation`);
     expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
     const toggle = page.getByRole('button', { name: 'Follow', exact: true });
-    const ink = await colourOf(page, '--color-rop-control-ink');
+    const ink = await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink');
     const off = await colourOf(toggle, 'backgroundColor');
     for (const count of [1, 2]) {
       await toggle.tap();

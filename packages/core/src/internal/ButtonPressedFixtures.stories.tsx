@@ -34,7 +34,8 @@ function GeometryDemo() {
   const [pressed] = usePressed();
   const of = { pressed, leadingIcon: trashIcon, pressedIcon: searchIcon };
   return (
-    <div style={{ display: 'grid', gap: 12, padding: 8, color: 'var(--color-rop-text)' }}>
+    // The font of a `Text`, which the `inline` buttons inherit.
+    <div style={{ display: 'grid', gap: 12, padding: 8, color: 'var(--color-rop-text)', font: '400 0.875rem/1.25rem var(--font-rop-sans)' }}>
       {VARIANTS.map((variant) => (
         <div key={variant} style={line}>
           {SIZES.map((size) => (

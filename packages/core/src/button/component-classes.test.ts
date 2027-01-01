@@ -35,10 +35,10 @@ const expected: Record<string, string> = {
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
   // A toggle that is on (#1116): the plate in `rop-toggled`, with a hover of its own and the border in forced colours.
   'rop-btn-toggle':
-    'rop-toggled:bg-current rop-toggled:not-forced-colors:not-aria-disabled:rop-hover:bg-[color-mix(in_srgb,currentColor_80%,var(--color-rop-text))] ' +
-    'rop-toggled:[-webkit-text-fill-color:var(--color-rop-surface)] rop-toggled:[&_svg]:text-rop-surface rop-toggled:focus-visible:[outline-color:var(--color-rop-surface)] ' +
+    'rop-toggled:bg-current rop-toggled:not-forced-colors:not-aria-disabled:rop-hover:bg-[color-mix(in_srgb,currentColor_80%,var(--color-rop-text))] rop-toggled:not-forced-colors:not-aria-disabled:rop-hover:border-transparent ' +
+    'rop-toggled:[-webkit-text-fill-color:var(--color-rop-surface)] rop-toggled:[&_svg]:text-rop-surface rop-toggled:focus-visible:[outline-color:var(--color-rop-surface)] rop-toggled:focus-visible:no-underline ' +
     'supports-[forced-color-adjust:none]:forced-colors:rop-toggled:forced-color-adjust-none forced-colors:rop-toggled:border-[ButtonText] forced-colors:rop-toggled:bg-[ButtonText] ' +
-    'forced-colors:rop-toggled:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-toggled:[&_svg]:text-[ButtonFace] ' +
+    'forced-colors:rop-toggled:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-toggled:[&_svg]:text-[ButtonFace] forced-colors:rop-toggled:focus-visible:[outline-color:ButtonFace]! ' +
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
   'rop-btn-toggle-primary': 'rop-toggled:bg-rop-primary-active',
   'rop-btn-toggle-danger': 'rop-toggled:bg-rop-error-active',
