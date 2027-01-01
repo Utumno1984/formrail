@@ -2583,7 +2583,7 @@ function DirectionSwitch({ children }: { children: ReactNode }) {
   const [rtl, setRtl] = useState(false);
   return (
     <>
-      <Button variant="secondary" aria-pressed={rtl} onClick={() => setRtl((on) => !on)}>
+      <Button variant="secondary" pressed={rtl} onClick={() => setRtl((on) => !on)}>
         Right to left
       </Button>
       <div dir={rtl ? 'rtl' : 'ltr'} style={{ marginTop: 8 }}>
