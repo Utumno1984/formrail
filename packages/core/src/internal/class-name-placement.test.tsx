@@ -105,6 +105,7 @@ import {
   TruncatedText,
   useListReport,
   type ListReportColumn,
+  SearchField,
 } from '../index';
 // part C
 import {
@@ -112,6 +113,7 @@ import {
   BreadcrumbLink,
   CollapsibleContent,
   FileUpload,
+  FilterPills,
   ProgressBar,
   Textarea,
 } from '../index';
@@ -596,6 +598,14 @@ const ROWS_BY_EXPORT: Record<string, PlacementEntry> = {
   ListReport: { render: (probe) => <ReportHost part="report" probe={probe} />, target: outer },
   ListReportTable: { render: (probe) => <ReportHost part="table" probe={probe} />, target: outer },
   ListReportFilterBar: { render: (probe) => <ReportHost part="bar" probe={probe} />, target: outer },
+  SearchField: {
+    render: (probe) => <SearchField table={{ searchDraft: '', setSearchDraft: () => {}, commitSearch: () => {} }} {...probe} />,
+    target: outer,
+  },
+  FilterPills: {
+    render: (probe) => <FilterPills table={{ filters: [{ id: 'all', label: 'All' }], filter: 'all', setFilter: () => {} }} {...probe} />,
+    target: outer,
+  },
   ObjectPage: { render: (probe) => <ObjectPage {...probe} />, target: outer },
   ObjectPageHeader: {
     render: (probe) => (

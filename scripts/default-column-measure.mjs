@@ -848,6 +848,7 @@ export const UNCOMPARABLE_ALLOWLIST = {
   'ListReport.onClearFilters': 'the default is a behaviour (`onClearFilters ?? clearFilters` in `ListReportFrame`), not a literal',
   'ListReport.rowActionsInline': ROW_ACTIONS,
   'ListReportFilterBar.searchPlaceholder': 'derived from another prop: `searchPlaceholder ?? searchLabel`',
+  'SearchField.placeholder': 'derived from another prop: `placeholder ?? label`',
   'ListReportTable.errorMessage': 'derived from `labels.error` (`ListReportTableStates`), not a literal',
   'ListReportTable.rowActionsInline': ROW_ACTIONS,
   'MenuContent.alignOffset': RADIX,

@@ -1,0 +1,190 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { makeRecords } from '../packages/core/src/internal/demo-data';
+import { expectNoA11yViolations } from './helpers/a11y';
+import { expectFocusRingVisible, expectNoHorizontalOverflow } from './helpers/geometry';
+import { expectPlayToPass, gotoStory } from './helpers/story';
+
+const STORY = (name: string) => `data-searchfield--${name}`;
+
+// The rows of the stories, computed from the fixture: no count is copied.
+const RECORDS = makeRecords(12);
+const found = (query: string): number => RECORDS.filter((r) => r.name.toLowerCase().includes(query)).length;
+
+const search = (page: Page): Locator => page.getByRole('searchbox', { name: 'Search' });
+const clear = (page: Page): Locator => page.getByRole('button', { name: 'Clear search' });
+const rows = (page: Page): Locator => page.getByRole('table', { name: 'Records' }).locator('tbody tr');
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+
+test.describe('Data/SearchField', () => {
+  for (const name of ['playground', 'search-with-text', 'next-to-custom-control']) {
+    test(`${name}: the play function passes`, async ({ page }) => {
+      await expectPlayToPass(page, STORY(name));
+    });
+  }
+
+  for (const name of ['search-with-text', 'next-to-custom-control']) {
+    test(`${name}: no axe violations`, async ({ page }) => {
+      await expectPlayToPass(page, STORY(name));
+      await expectNoA11yViolations(page);
+    });
+  }
+
+  test('typing filters the table; the clear button and Escape bring it back, the focus stays in the box', async ({ page }) => {
+    await gotoStory(page, STORY('inside-form'));
+    await search(page).click();
+    await page.keyboard.type('indigo');
+    await expect(search(page)).toHaveValue('indigo');
+    // "Enter only" in this story: the draft is kept and the rows are untouched until Enter.
+    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await page.keyboard.press('Enter');
+    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(page.getByTestId('submits')).toHaveText('0');
+    await page.keyboard.press('Escape');
+    await expect(search(page)).toHaveValue('');
+    await expect(search(page)).toBeFocused();
+    await expect(rows(page)).toHaveCount(RECORDS.length);
+
+    await page.keyboard.type('indigo');
+    await page.keyboard.press('Enter');
+    await clear(page).click();
+    await expect(search(page)).toHaveValue('');
+    await expect(search(page)).toBeFocused();
+    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(clear(page)).toHaveCount(0);
+  });
+
+  test('the delayed commit filters without Enter', async ({ page }) => {
+    await gotoStory(page, STORY('inside-dialog'));
+    await page.getByRole('button', { name: 'Open search' }).click();
+    await search(page).fill('indigo');
+    await expect(rows(page)).toHaveCount(found('indigo'));
+  });
+
+  test('from the keyboard: the box and its clear button show a focus ring, Enter on the button clears', async ({ page }) => {
+    await gotoStory(page, STORY('search-with-text'));
+    await page.keyboard.press('Tab');
+    await expect(search(page)).toBeFocused();
+    await expectFocusRingVisible(search(page));
+    await page.keyboard.press('Tab');
+    await expect(clear(page)).toBeFocused();
+    await expectFocusRingVisible(clear(page));
+    await page.keyboard.press('Enter');
+    await expect(search(page)).toBeFocused();
+    await expect(rows(page)).toHaveCount(RECORDS.length);
+  });
+
+  test('the clear button appearing changes neither the width nor the height of the field', async ({ page }) => {
+    await gotoStory(page, STORY('inside-form'));
+    const before = await box(search(page));
+    await search(page).fill('a');
+    await expect(clear(page)).toBeVisible();
+    const after = await box(search(page));
+    expect([after.width, after.height, after.x, after.y]).toEqual([before.width, before.height, before.x, before.y]);
+  });
+
+  for (const width of [375, 412, 768, 1280]) {
+    test(`at ${width}px the field fills the row, with no horizontal overflow`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 830 });
+      await gotoStory(page, STORY('search-with-text'));
+      const field = await box(search(page));
+      expect(field.x).toBeCloseTo(16, 0);
+      expect(Math.abs(field.width - (width - 32))).toBeLessThanOrEqual(1);
+      await expectNoHorizontalOverflow(page.locator('#storybook-root'));
+    });
+  }
+
+  test('in a Dialog, Escape with a draft clears it and the dialog stays; with an empty draft it closes', async ({ page }) => {
+    await gotoStory(page, STORY('inside-dialog'));
+    await page.getByRole('button', { name: 'Open search' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Find a record' });
+    await search(page).fill('indigo');
+    await page.keyboard.press('Escape');
+    await expect(search(page)).toHaveValue('');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test('the committed search is in the URL and Back restores the previous one', async ({ page }) => {
+    await gotoStory(page, STORY('url-state'));
+    await search(page).fill('indigo');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('url-search')).toContainText('q=indigo');
+    await expect(rows(page)).toHaveCount(found('indigo'));
+    await search(page).fill('zzzz');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('url-search')).toContainText('q=zzzz');
+    await page.goBack();
+    await expect(search(page)).toHaveValue('indigo');
+    await expect(rows(page)).toHaveCount(found('indigo'));
+    await page.goBack();
+    await expect(search(page)).toHaveValue('');
+    await expect(rows(page)).toHaveCount(RECORDS.length);
+  });
+
+  test('with a server search: one call per commit, the caller picks the rows, a value from outside is not echoed', async ({ page }) => {
+    await gotoStory(page, STORY('server-search'));
+    const calls = page.getByTestId('calls');
+    await search(page).fill('zzzz');
+    await page.keyboard.press('Enter');
+    await expect(calls).toHaveText('zzzz');
+    await page.keyboard.press('Escape');
+    await expect(calls).toHaveText('zzzz, ');
+    await page.getByRole('button', { name: 'Set the query from outside' }).click();
+    await expect(search(page)).toHaveValue('indigo');
+    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(calls).toHaveText('zzzz, ');
+  });
+
+  test.describe('touch', () => {
+    test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
+
+    test('a search key, 16px text, a 44px box, and a tap on the clear button clears', async ({ page, browserName }) => {
+      test.skip(browserName === 'firefox', 'Firefox has no isMobile');
+      await gotoStory(page, STORY('inside-dialog'));
+      await page.getByRole('button', { name: 'Open search' }).tap();
+      await expect(search(page)).toHaveAttribute('type', 'search');
+      await expect(search(page)).toHaveAttribute('enterkeyhint', 'search');
+      expect(await search(page).evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px');
+      expect((await box(search(page))).height).toBeGreaterThanOrEqual(44);
+      await search(page).fill('indigo');
+      await clear(page).tap();
+      await expect(search(page)).toHaveValue('');
+    });
+  });
+
+  test.describe('virtual keyboard', () => {
+    test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+    // Same stand-in for the visual viewport as e2e/sheet.spec.ts.
+    test('the focused search stays above the keyboard', async ({ page }) => {
+      await page.addInitScript(() => {
+        const target = new EventTarget();
+        let keyboard = 0;
+        const vv = Object.defineProperties(target, {
+          offsetTop: { value: 0 },
+          offsetLeft: { value: 0 },
+          pageTop: { value: 0 },
+          pageLeft: { value: 0 },
+          scale: { value: 1 },
+          height: { get: () => window.innerHeight - keyboard },
+          width: { get: () => window.innerWidth },
+        });
+        Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
+        (window as unknown as { __setKeyboard: (px: number) => void }).__setKeyboard = (px) => {
+          keyboard = px;
+          target.dispatchEvent(new Event('resize'));
+        };
+      });
+      await gotoStory(page, STORY('keyboard-safe'));
+      const keyboard = 300;
+      const limit = 667 - keyboard;
+      const bottom = () => search(page).evaluate((el) => el.getBoundingClientRect().bottom);
+      await search(page).evaluate((el) => el.scrollIntoView({ block: 'end' }));
+      expect(await bottom()).toBeGreaterThan(limit);
+      await search(page).focus();
+      await page.evaluate((px) => (window as unknown as { __setKeyboard: (n: number) => void }).__setKeyboard(px), keyboard);
+      await expect.poll(bottom).toBeLessThanOrEqual(limit);
+    });
+  });
+});
