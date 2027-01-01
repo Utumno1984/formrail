@@ -1,0 +1,16 @@
+{
+  // A consumer's compiler options, against the published types (no `paths`): see `../../consumers.test.ts`.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "types": [],
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "files": ["consumer.tsx"]
+}

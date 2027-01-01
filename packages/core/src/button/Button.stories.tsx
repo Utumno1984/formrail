@@ -122,7 +122,8 @@ export const DisabledReason: Story = {
     </div>
   ),
   play: async ({ args, canvasElement }) => {
-    if (!args.disabledReason?.trim() || args.disabled) return;
+    const reason = args.disabledReason;
+    if (!reason || !reason.trim() || args.disabled) return;
     const canvas = within(canvasElement);
     const page = within(canvasElement.ownerDocument.body);
     const exportButton = canvas.getByRole('button', { name: 'Export' });
@@ -133,8 +134,8 @@ export const DisabledReason: Story = {
     await expect(exportButton).toHaveAttribute('aria-disabled', 'true');
     await expect(exportButton).not.toHaveAttribute('disabled');
     await expect(exportButton).toHaveAccessibleName('Export');
-    await expect(exportButton).toHaveAccessibleDescription(args.disabledReason);
-    await expect(await page.findByRole('tooltip')).toHaveTextContent(args.disabledReason);
+    await expect(exportButton).toHaveAccessibleDescription(reason);
+    await expect(await page.findByRole('tooltip')).toHaveTextContent(reason);
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard(' ');
     await expect(args.onClick).not.toHaveBeenCalled();

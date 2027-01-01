@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -1692,5 +1693,18 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     const box = document.createElement('div');
     box.innerHTML = renderToString(<Header />);
     expect([...box.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['More, 2', 'aaaa']);
+  });
+});
+
+describe('ActionBar: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the action works', ({ value }) => {
+    const onSelect = vi.fn();
+    render(<Bar actions={[action('aaaa', { onSelect })]} />);
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(<Bar actions={[action('aaaa', { onSelect, disabledReason: value })]} />);
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: 'aaaa' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

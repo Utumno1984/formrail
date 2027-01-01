@@ -1,7 +1,8 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, StrictMode, useState, type ReactElement } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
@@ -1423,5 +1424,48 @@ describe('Button: pressed (#1116)', () => {
     act(() => root.unmount());
     host.remove();
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Button: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the button works', ({ value }) => {
+    const onClick = vi.fn();
+    render(<Button onClick={onClick}>Save</Button>);
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <Button onClick={onClick} disabledReason={value}>
+        Save
+      </Button>,
+    );
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // With `disabled` too: plainly disabled, and no "both are set" warning.
+    render(
+      <Button disabled disabledReason={value}>
+        Save
+      </Button>,
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a reason that comes and goes from false keeps the DOM node and the focus', () => {
+    const { rerender } = render(<Button disabledReason={false}>Save</Button>);
+    const button = screen.getByRole('button', { name: 'Save' });
+    act(() => button.focus());
+    rerender(<Button disabledReason="Saving…">Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' })).toBe(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    rerender(<Button disabledReason={false}>Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' })).toBe(button);
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
   });
 });

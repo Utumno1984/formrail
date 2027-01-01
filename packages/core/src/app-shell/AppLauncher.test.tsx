@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, useLayoutEffect, useRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -782,5 +783,25 @@ describe('AppLauncher: SSR', () => {
     expect(renderToString(<AppLauncher apps={[]} loading />)).toContain('aria-busy="true"');
     expect(renderToString(<AppLauncher apps={[]} />)).toContain(DEFAULT_LABELS.empty);
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('AppLauncher: a disabledReason that counts as none', () => {
+  // A blank string is the case that truthiness let through: an empty line on the tile and an empty description.
+  it.each(NO_REASONS)('$name draws no line and adds no description', ({ value }) => {
+    const apps = (extra: Partial<AppDescriptor>): AppDescriptor[] => [
+      { id: 'one', label: 'App one', href: '/one', disabled: true, ...extra },
+      { id: 'two', label: 'App two', href: '/two', ...extra },
+    ];
+    render(<AppLauncher apps={apps({})} />);
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    const onNavigate = vi.fn((_app: AppDescriptor, event: { preventDefault(): void }) => event.preventDefault());
+    render(<AppLauncher apps={apps({ disabledReason: value })} onNavigate={onNavigate} />);
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    expect(document.querySelector('[data-rop-app-disabled-reason]')).toBeNull();
+    expect(document.querySelector('[aria-describedby]')).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'App two' }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
   });
 });

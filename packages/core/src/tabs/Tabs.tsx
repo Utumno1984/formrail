@@ -104,9 +104,11 @@ export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'
    * - the reason is its accessible description (`aria-describedby`); its accessible name does not change;
    * - a hint shows the reason on hover, on keyboard focus and on a tap (never at mount); Escape hides it.
    *
-   * Plain text only. `undefined`, a non-string and a blank string count as no reason. It wins over `disabled`.
+   * Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * It wins over `disabled`.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
 }
 
 export interface TabsContentProps extends Omit<ComponentPropsWithoutRef<'div'>, 'value'> {
