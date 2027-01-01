@@ -749,7 +749,7 @@ describe('AppSwitcher: a disabledReason that counts as none', () => {
       { id: 'two', label: 'App two', href: '/two', ...extra },
       { id: 'three', label: 'App three', href: '/three', disabled: true, ...extra },
     ];
-    const plain = renderSwitcher({ apps: apps({}) });
+    renderSwitcher({ apps: apps({}) });
     await userEvent.click(trigger());
     const expected = withStableIds(document.body.innerHTML);
     cleanup();
