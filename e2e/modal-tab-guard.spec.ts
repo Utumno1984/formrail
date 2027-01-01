@@ -86,6 +86,9 @@ for (const panel of PANELS)
   for (const control of ['menu', 'date'] as const)
     for (const position of ['last', 'first'] as const)
       test(`${panel}, ${control} as the ${position} stop: Escape, Enter or a click and Tab with no pause @engines`, async ({ page }) => {
+        // Tall enough for the whole calendar: in a lower window Tab scrolls its popover, and when the browser handles Tab
+        // before the release of the button, the release falls on another row.
+        await page.setViewportSize({ width: 1280, height: 900 });
         await open(page, panel, control, position);
         const { opener, key, layer } = CONTROLS[control];
         const fromField = control === 'date' && position === 'first';

@@ -43,6 +43,7 @@ import { tableSize } from './list-report-table-layout';
 import {
   captionClass,
   containerClass,
+  stableGutterClass,
   ROW_ACTIONS_COLUMN_WIDTH,
   ROW_ACTIONS_INLINE_COLUMN_WIDTH,
   rowActionsInlineContainerClass,
@@ -90,6 +91,16 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * the height its parent gives it (e.g. a flex child with `min-height: 0`).
    */
   maxHeight?: number | string;
+  /**
+   * `stable` keeps the room of the vertical scrollbar of the container (`overflow-y: scroll`), with and without rows
+   * to scroll. Use it when the height of the table is bounded (`maxHeight`, a height from its parent, or the
+   * `max-height` of any ancestor the height comes through) and its rows come and go (a pill, a search, another page),
+   * so that the columns do not move when the scrollbar does. The cost, where scrollbars are classic: with few rows an
+   * empty scrollbar track is shown (not on paper). Where scrollbars are drawn over the content it reserves nothing. Do not use it for
+   * a table in the flow of the page, which never scrolls vertically: the empty track would always be there.
+   * @default 'auto'
+   */
+  scrollbarGutter?: 'auto' | 'stable';
   /**
    * `loading` keeps the rows it has (or shows `loadingRowCount` skeleton rows when there are none). With rows, a
    * reload that lasts 300 ms or more shows a thin line at the bottom of the header, for at least 500 ms; rows, sorting,
@@ -206,6 +217,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
   const {
     table,
     maxHeight,
+    scrollbarGutter = 'auto',
     status = 'ready',
     loadingRowCount = DEFAULT_LOADING_ROW_COUNT,
     errorMessage,
@@ -424,7 +436,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
       {...rest}
       ref={mergedRef}
       aria-busy={status === 'loading' ? true : undefined}
-      className={cn(containerClass, inlineCount > 0 && rowActionsInlineContainerClass, className)}
+      className={cn(containerClass, scrollbarGutter === 'stable' && stableGutterClass, inlineCount > 0 && rowActionsInlineContainerClass, className)}
       style={containerStyle}
     >
       <ListReportTableReload loading={status === 'loading'} hasRows={view === 'rows'} label={labels.loading} />
@@ -472,6 +484,7 @@ function ListReportTableShellImpl<Row>(props: ListReportTableShellProps<Row>, re
             <StateRow columnCount={columnCount} rows={stateRows} messageRows={messageRows}>
               <ErrorContent
                 message={hasContent(errorMessage) ? errorMessage : labels.error}
+                toneLabel={labels.errorTone}
                 retryLabel={labels.retry}
                 onRetry={thenFocusContainer(onRetry)}
               />

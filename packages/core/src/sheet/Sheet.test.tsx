@@ -380,3 +380,53 @@ describe('Sheet: what differs from Dialog', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 });
+
+describe('SheetContent style (#615)', () => {
+  it('is kept, and wins over the reset of the keyboard height for the content', () => {
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel" />
+      </Sheet>,
+    );
+    expect(screen.getByRole('dialog').style.getPropertyValue('--rop-keyboard-inset')).toBe('0px');
+    cleanup();
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel" style={{ maxWidth: 300, ['--rop-keyboard-inset' as string]: '120px' }} />
+      </Sheet>,
+    );
+    const { style } = screen.getByRole('dialog');
+    expect(style.maxWidth).toBe('300px');
+    expect(style.getPropertyValue('--rop-keyboard-inset')).toBe('120px');
+  });
+});
+
+describe('Sheet body: the smallest height of an Object Page inside (#615)', () => {
+  const ROOM = '--rop-object-page-min-height';
+  it('comes from what the keyboard takes, at most 10rem, given by the body, not by the panel, which does not scroll', () => {
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel">
+          <DialogBody data-testid="body" />
+        </SheetContent>
+      </Sheet>,
+    );
+    expect(screen.getByTestId('body').style.getPropertyValue(ROOM)).toBe(
+      'clamp(0px, (100dvh - var(--rop-vv-h, 100dvh) * var(--rop-vv-scale, 1)) * 2, 10rem)',
+    );
+    expect(screen.getByRole('dialog').style.getPropertyValue(ROOM)).toBe('');
+  });
+
+  it('a style of the application is kept, and wins', () => {
+    render(
+      <Sheet defaultOpen>
+        <SheetContent aria-label="Panel">
+          <DialogBody data-testid="body" style={{ maxWidth: 300, [ROOM as string]: '0px' }} />
+        </SheetContent>
+      </Sheet>,
+    );
+    const { style } = screen.getByTestId('body');
+    expect(style.maxWidth).toBe('300px');
+    expect(style.getPropertyValue(ROOM)).toBe('0px');
+  });
+});

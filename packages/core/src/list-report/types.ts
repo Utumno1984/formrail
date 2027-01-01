@@ -56,7 +56,10 @@ export interface ListReportColumn<Row> {
   /** Direction of the first click on this column. Default: `'asc'`. The cycle is first -> opposite -> none. */
   firstSortDirection?: ListReportSortDirection;
   // Layout fields: only declared here, consumed by the table component.
-  /** Horizontal alignment of the header and of the cells (e.g. `end` for amounts). Default `'start'`. */
+  /**
+   * Horizontal alignment of the header and of the cells (e.g. `end` for amounts). `end` also gives tabular figures,
+   * so that the digits of a numeric column stack and an updated value keeps its width. Default `'start'`.
+   */
   align?: 'start' | 'center' | 'end';
   /** Column width: a number (px) or a CSS length/percentage. Columns without one share the remaining space equally. */
   width?: number | string;

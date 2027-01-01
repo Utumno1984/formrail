@@ -15,6 +15,7 @@ import {
   useState,
   type ComponentPropsWithoutRef,
   type ComponentType,
+  type CSSProperties,
   type ElementRef,
   type ForwardedRef,
   type HTMLAttributes,
@@ -287,6 +288,27 @@ export function modalPanelClass(placement: string): string {
     '[outline:1px_solid_var(--color-rop-border)] [outline-offset:-1px]'
   );
 }
+
+// The panel already ends above the on-screen keyboard (`--rop-vv-h`), so the keyboard's height published by a focused
+// Field (`--rop-keyboard-inset`, on the document's root) is reset to 0px for what the panel holds: a control keeps only
+// its own small scroll margin, and a floorplan inside does not leave the keyboard's room a second time. The toast,
+// portalled to the body, is outside the panel and still reads the root's value. Inline, not in a class: the shipped CSS
+// declares no such property.
+const KEYBOARD_COUNTED = /* @__PURE__ */ (() => ({ '--rop-keyboard-inset': '0px' }) as CSSProperties)();
+
+// The smallest height of the scroll area of an Object Page in the panel's body: a short screen with the keyboard open
+// leaves the body less than the page's own pinned header and save bar take. Below it the page is taller than the body,
+// which scrolls it. 10rem: the pinned header (at most 40%) and a whole Field with its margins. It is there only while the
+// keyboard takes room from the panel: without it the height is 0, and the save bar stays in view on a low window too.
+// Twice what the keyboard takes, so that the low keyboard of a very low screen gives the whole 10rem as well; a few px of
+// difference between `dvh` and the visual viewport still do nothing, less than the area's own padding. Times the scale:
+// pinch-zoom lowers the visual viewport as well.
+// On the body, not on the panel: a page placed straight in the panel, which clips and does not scroll, would lose its
+// save bar.
+const OBJECT_PAGE_ROOM = /* @__PURE__ */ (() =>
+  ({
+    '--rop-object-page-min-height': 'clamp(0px, (100dvh - var(--rop-vv-h, 100dvh) * var(--rop-vv-scale, 1)) * 2, 10rem)',
+  }) as CSSProperties)();
 
 /** Longest animation duration + delay in effect on the node, in ms (0 when it has none). */
 function animationTotalMs(node: HTMLElement): number {
@@ -620,6 +642,7 @@ export const ModalPanel = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixDial
             {...rest}
             ref={setNode}
             className={panelClassName}
+            style={{ ...KEYBOARD_COUNTED, ...rest.style }}
             onKeyDown={(event) => {
               onKeyDown?.(event);
               keepTabInside(event, contentNode.current);
@@ -813,7 +836,7 @@ export const ModalDescription = /* @__PURE__ */ forwardRef<ElementRef<typeof Rad
  * can scroll it. A wide child (table) scrolls horizontally inside it; the panel never widens.
  */
 export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function ModalBody(
-  { className, tabIndex, ...rest },
+  { className, style, tabIndex, ...rest },
   ref,
 ) {
   const node = useRef<HTMLDivElement | null>(null);
@@ -842,6 +865,7 @@ export const ModalBody = /* @__PURE__ */ forwardRef<HTMLDivElement, HTMLAttribut
       {...rest}
       ref={setRef}
       tabIndex={tabIndex ?? (scrollable ? 0 : undefined)}
+      style={{ ...OBJECT_PAGE_ROOM, ...style }}
       className={cn(
         // Clear of the edge: the body reaches the edges of the panel, which clips what it holds.
         'min-h-0 min-w-0 flex-1 overflow-auto supports-[overscroll-behavior:contain]:overscroll-contain px-6 py-4 text-rop-body ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR,

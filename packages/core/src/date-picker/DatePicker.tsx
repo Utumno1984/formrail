@@ -58,11 +58,9 @@ export interface DatePickerLabels extends CalendarLabels {
 }
 
 /** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
-export const DEFAULT_LABELS: Required<DatePickerLabels> = {
+export const DEFAULT_LABELS: Required<Omit<DatePickerLabels, keyof CalendarLabels>> = {
   chooseDate: 'Choose date',
   chooseDateSelected: (date) => `Choose date, selected ${date}`,
-  previousMonth: 'Previous month',
-  nextMonth: 'Next month',
   unparsable: 'Enter a date.',
   outOfRange: (min, max) =>
     min === max
@@ -206,6 +204,9 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  * DatePicker: a text input in the locale's numeric format plus a button that opens a `Calendar` in
  * a popover. The value is a calendar date `YYYY-MM-DD`, like the Calendar's.
  *
+ * The phone's own date picker is not used: it cannot refuse single dates (`isDateDisabled`), and it follows the phone's
+ * language, not `locale`. An application that prefers it can put an `<Input type="date">` in a `Field`.
+ *
  * The typed input sets no `inputMode`: the locale format contains separators that the numeric keypad of
  * iOS lacks. `inputMode` and `enterKeyHint` given by the consumer reach the input.
  *
@@ -215,7 +216,8 @@ function longDateFormatter(locale: string | undefined): (date: IsoDate) => strin
  *   `onValueChange`/`onInvalidInput` for the empty and invalid cases.
  * - Popover: the button or Alt+ArrowDown in the input open it, with the focus on the selected date
  *   (else today, else the first selectable day). Picking a date (also the one already selected)
- *   closes it; Escape and a click outside close it without changes. The focus then returns to the
+ *   closes it, and so does "Today"; Escape (which first goes back to the days from the months or the years of the
+ *   calendar) and a click outside close it without changes. The focus then returns to the
  *   element that opened it (the button, or the input for Alt+ArrowDown), unless the user has
  *   already put it on another element. It is a `role="dialog"` on the `popover` level, above a
  *   Dialog or Sheet, whose Escape closes only the popover.
@@ -320,15 +322,14 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   const blocked = !disabled && (fieldProps.readOnly === true || control?.interactionBlocked === true);
   const locked = disabled || blocked;
 
-  const text: Required<DatePickerLabels> = {
+  // The calendar's own texts go to it as they are.
+  const text: typeof DEFAULT_LABELS = {
     // A blank message gives its own default: never a blank one, which would let the empty value go.
     unparsable: labels?.unparsable || DEFAULT_LABELS.unparsable,
     outOfRange: (from, to) => labels?.outOfRange?.(from, to) || DEFAULT_LABELS.outOfRange(from, to),
     disabledDate: labels?.disabledDate || DEFAULT_LABELS.disabledDate,
     chooseDate: labels?.chooseDate ?? DEFAULT_LABELS.chooseDate,
     chooseDateSelected: labels?.chooseDateSelected ?? DEFAULT_LABELS.chooseDateSelected,
-    previousMonth: labels?.previousMonth ?? DEFAULT_LABELS.previousMonth,
-    nextMonth: labels?.nextMonth ?? DEFAULT_LABELS.nextMonth,
   };
 
   // --- inputs -----------------------------------------------------------------------------------
@@ -506,9 +507,11 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
   // `Calendar` reports only a change: picking the date already selected is a pick too. It drops a text being typed (or
   // kept) and closes the popover; as for a typed text, the draft ends with `'cancel'` and nothing is called, unless the
   // field emitted another date since the value came (the parent may not have applied it yet).
+  // So is "Today" pressed with today selected.
   const reselect = (target: EventTarget | null) => {
-    const cell = (target as HTMLElement | null)?.closest?.('[role="gridcell"]');
-    if (cell?.getAttribute('aria-selected') === 'true' && cell.getAttribute('aria-disabled') !== 'true') pick(cell.getAttribute('data-iso') as IsoDate);
+    const cell = (target as HTMLElement | null)?.closest?.('[data-iso]:not([aria-disabled="true"]),[data-rop-today]');
+    const date = cell?.getAttribute('data-iso') ?? cell?.getAttribute('data-rop-today');
+    if (date && date === selected) pick(date);
   };
 
   // --- rendering --------------------------------------------------------------------------------
@@ -636,10 +639,12 @@ export const DatePicker = /* @__PURE__ */ forwardRef<HTMLInputElement, DatePicke
                 today={today}
                 locale={locale}
                 weekStartsOn={weekStartsOn}
-                labels={{ previousMonth: text.previousMonth, nextMonth: text.nextMonth }}
-                onClick={(event) => reselect(event.target)}
+                labels={labels}
+                // Prevented: the second click of a double click on a month or a year, which is not a pick.
+                onClick={(event) => !event.defaultPrevented && reselect(event.target)}
                 onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') reselect(event.target);
+                  // On a day only: "Today" is a button, which these keys click.
+                  if ((event.key === 'Enter' || event.key === ' ') && (event.target as HTMLElement).dataset.iso) reselect(event.target);
                 }}
               />
             </FieldContext.Provider>

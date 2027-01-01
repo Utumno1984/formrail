@@ -58,6 +58,7 @@ interface DemoArgs {
   overscan: number;
   rowHeight: RowHeight;
   selectable: boolean;
+  scrollbarGutter: 'auto' | 'stable';
   /** Pass `bulkActions` (Approve, Export) to the floorplan. */
   withBulkActions: boolean;
   locale: 'en-US' | 'de-DE' | 'fr-FR';
@@ -85,6 +86,7 @@ function Demo({
   withBulkActions,
   locale,
   boxWidth,
+  scrollbarGutter,
   onSearchQueryChange,
   onSelectedIdsChange,
   onApprove,
@@ -107,6 +109,7 @@ function Demo({
           table={table}
           virtualizeThreshold={virtualizeThreshold}
           overscan={overscan}
+          scrollbarGutter={scrollbarGutter}
           handleRef={handle}
           filtersLabel="Status"
           searchLabel="Search invoices"
@@ -201,6 +204,7 @@ const meta: Meta<DemoArgs> = {
       options: ['default', '3rem'],
       description: 'Overrides `--rop-list-report-row-height` on the scroll container (consumer CSS): the pitch is re-measured.',
     }),
+    scrollbarGutter: { control: 'radio', options: ['auto', 'stable'] },
     selectable: storyControl({ control: 'boolean', description: 'An option of the hook, not a prop: `useListReport({ selectable })`.' }),
     withBulkActions: storyControl({
       control: 'boolean',
@@ -227,6 +231,7 @@ const meta: Meta<DemoArgs> = {
     overscan: 10,
     rowHeight: 'default',
     selectable: true,
+    scrollbarGutter: 'auto',
     withBulkActions: true,
     locale: 'en-US',
     boxWidth: 1100,
