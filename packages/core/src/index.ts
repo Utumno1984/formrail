@@ -160,6 +160,8 @@ export type {
 } from './list-report/types';
 export { ObjectPage } from './object-page/ObjectPage';
 export type { ObjectPageProps } from './object-page/ObjectPage';
+export { ObjectPageActions } from './object-page/ObjectPageActions';
+export type { ObjectPageActionsProps, ObjectPageActionsLabels } from './object-page/ObjectPageActions';
 export { ObjectPageHeader } from './object-page/ObjectPageHeader';
 export type { ObjectPageHeaderBack, ObjectPageHeaderProps } from './object-page/ObjectPageHeader';
 export { ObjectPageFooter } from './object-page/ObjectPageFooter';
