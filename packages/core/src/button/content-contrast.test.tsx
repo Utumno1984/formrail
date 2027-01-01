@@ -68,6 +68,161 @@ describe('Button content contrast warning (#1039)', () => {
     expect(warnings(warn)).toEqual([expect.stringContaining('#c4cdd6 on the background #ffffff')]);
   });
 
+  it('a toggle that is on is checked also as text and inline: white of yours is a white plate (#1116)', () => {
+    const warn = spyWarn();
+    const white = { style: { color: '#ffffff' } };
+    const button = (props: object, name: string) => render(<Button {...props}>{name}</Button>);
+    button({ pressed: true, ...white }, 'Text');
+    button({ pressed: true, size: 'inline', ...white }, 'Inline');
+    button({ pressed: true, size: 'inline', variant: 'ghost', ...white }, 'Ghost inline');
+    expect(warnings(warn)).toEqual(['Text', 'Inline', 'Ghost inline'].map((name) => expect.stringContaining(`"${name}": its content colour #ffffff on the background #ffffff`)));
+    warn.mockClear();
+    // Off, filled, disabled, or not a toggle: no such plate.
+    button({ pressed: false, ...white }, 'Off');
+    button({ pressed: false, size: 'inline', ...white }, 'Off inline');
+    button({ pressed: true, variant: 'primary', ...white }, 'Filled');
+    button({ pressed: true, disabled: true, ...white }, 'Disabled');
+    render(
+      <Button asChild pressed style={{ color: '#ffffff', backgroundColor: '#1d2d3e' }}>
+        <a href="#x">Link</a>
+      </Button>,
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  describe('a toggle turned off: the look it settles in (#1116)', () => {
+    // What jsdom does not have: the transitions of an element, `:active` and `:hover`.
+    let running: Record<string, unknown>[];
+    let states: string[];
+    let frames: FrameRequestCallback[];
+    beforeEach(() => {
+      [running, states, frames] = [[], [], []];
+      (Element.prototype as { getAnimations?: unknown }).getAnimations = function (this: Element) {
+        return running.filter((animation) => animation.target === this);
+      };
+      const matches = Element.prototype.matches;
+      vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector) {
+        return /^:(active|hover)$/.test(selector) ? states.includes(selector) : matches.call(this, selector);
+      });
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+    });
+    afterEach(() => {
+      delete (Element.prototype as { getAnimations?: unknown }).getAnimations;
+    });
+    const frame = () => frames.splice(0).forEach((callback) => callback(0));
+    const transition = (target: Element) => {
+      let end!: () => void;
+      let cancel!: () => void;
+      const finished = new Promise<void>((resolve, reject) => ([end, cancel] = [resolve, () => reject(new Error('cancelled'))]));
+      const animation = { target, transitionProperty: 'background-color', finished };
+      running.push(animation);
+      const stop = (settle: () => void) => async () => {
+        running.splice(running.indexOf(animation), 1);
+        settle();
+        // `finished`, `allSettled`, `then`.
+        await new Promise((done) => setTimeout(done));
+      };
+      return { end: stop(end), cancel: stop(cancel) };
+    };
+    const INK = '#1d2d3e';
+    const WHITE = { color: INK, backgroundColor: '#ffffff' };
+    const PLATE = { color: INK, backgroundColor: INK };
+    const ui = (pressed: boolean, style: object, rest: object = {}) => <div className="panel">{ghost({ pressed, style, ...rest })}</div>;
+    const own = (view: ReturnType<typeof render>) => view.getByRole('button');
+    const FAILS = [expect.stringContaining(`${INK} on the background ${INK}`)];
+
+    it('waits for the transition of the button or of what is around it, ended or cancelled; an animation is not waited for', async () => {
+      const warn = spyWarn();
+      const view = render(ui(true, PLATE));
+      for (const target of [own(view), own(view).parentElement!]) {
+        for (const how of ['end', 'cancel'] as const) {
+          view.rerender(ui(true, PLATE));
+          const moving = transition(target);
+          // Off, and still the colour of the plate.
+          view.rerender(ui(false, PLATE));
+          expect(warn).not.toHaveBeenCalled();
+          own(view).style.backgroundColor = '#ffffff';
+          await moving[how]();
+          expect(warn).not.toHaveBeenCalled();
+          own(view).style.backgroundColor = INK;
+        }
+      }
+      // A true one: the same colour once the transition has ended, and next to a keyframe animation that does not end.
+      running.push({ target: own(view), animationName: 'pulse', finished: new Promise(() => undefined) });
+      view.rerender(ui(true, PLATE));
+      const moving = transition(own(view));
+      view.rerender(ui(false, PLATE));
+      expect(warn).not.toHaveBeenCalled();
+      await moving.end();
+      expect(warnings(warn)).toEqual(FAILS);
+    });
+
+    it('a transition that ends after the button is on again, or gone, reads nothing', async () => {
+      const warn = spyWarn();
+      const view = render(ui(true, PLATE));
+      let moving = transition(own(view));
+      view.rerender(ui(false, PLATE));
+      view.rerender(ui(true, PLATE));
+      await moving.end();
+      expect(warn).not.toHaveBeenCalled();
+      moving = transition(own(view));
+      view.rerender(ui(false, PLATE));
+      view.unmount();
+      await moving.end();
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('held down it waits for the release; a toggle that is on does not', () => {
+      const warn = spyWarn();
+      states = [':active'];
+      const view = render(ui(true, { color: '#f4f6f8' }));
+      expect(warn).toHaveBeenCalledTimes(1);
+      warn.mockClear();
+      view.rerender(ui(false, PLATE));
+      frame();
+      frame();
+      expect(warn).not.toHaveBeenCalled();
+      states = [];
+      frame();
+      expect(warnings(warn)).toEqual(FAILS);
+      expect(frames).toEqual([]);
+    });
+
+    it('open it waits until it is closed', () => {
+      const warn = spyWarn();
+      const menu = (state: string) => ({ 'aria-haspopup': 'menu', 'data-state': state });
+      const view = render(ui(true, PLATE, menu('open')));
+      view.rerender(ui(false, PLATE, menu('open')));
+      expect(warn).not.toHaveBeenCalled();
+      view.rerender(ui(false, PLATE, menu('closed')));
+      expect(warnings(warn)).toEqual(FAILS);
+    });
+
+    it('under the pointer it is read now and when the pointer leaves, once, and no more when it is gone', () => {
+      const warn = spyWarn();
+      states = [':hover'];
+      const view = render(ui(false, WHITE));
+      const leave = () => own(view).dispatchEvent(new Event('pointerleave'));
+      const button = own(view);
+      states = [];
+      button.style.backgroundColor = INK;
+      expect(warn).not.toHaveBeenCalled();
+      leave();
+      frame();
+      expect(warnings(warn)).toEqual(FAILS);
+      leave();
+      expect(frames).toEqual([]);
+      // Read at once too.
+      states = [':hover'];
+      warn.mockClear();
+      view.rerender(ui(false, { color: '#f4f6f8', backgroundColor: '#fefefe' }, { className: 'next' }));
+      expect(warn).toHaveBeenCalledTimes(1);
+      view.unmount();
+      button.dispatchEvent(new Event('pointerleave'));
+      expect(frames).toEqual([]);
+    });
+  });
+
   it('walks the ancestors to the first opaque background', () => {
     const warn = spyWarn();
     // #c4cdd6 on a #f4f6f8 panel: ~1.5:1; on the page surface (white) it is 1.6:1: the ratios tell which one was read.

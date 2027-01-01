@@ -41,7 +41,7 @@ function useToggleWarningsDev(props: ButtonProps, toggle: boolean, on: boolean) 
     logOnce(
       'warn',
       `[formrail] <Button> "${before.name}" became "${name}" as \`pressed\` changed. The state is already announced, so a new name says it ` +
-        'twice, or says the opposite: keep one name, or drop `pressed` and change the name alone.',
+        'twice, or says the opposite: keep one name, or drop `pressed` and change the name alone. If this is the button of another record, give it a `key` of its own.',
     );
   }, [toggle, name, on]);
 }

@@ -272,14 +272,16 @@ interface ButtonBaseProps
    * that changes together with `pressed` logs a development warning.
    * - `secondary` and `ghost` only: a `primary` or `danger` button is the action of its block (a development warning).
    * - The plate has the colour of the text, so a text colour in `className` becomes the colour of the plate.
+   * - The label is plain text: a badge inside it does not take the colours of the plate.
    * - Disabled, or unavailable with a reason, it is grey and keeps `aria-pressed` and its icon; pending, it keeps the plate.
-   * - Printed without backgrounds, it looks as it does when off: give it a `pressedIcon` if the state matters on paper.
+   * - Disabled, unavailable or printed it has no plate, so without a `pressedIcon` it looks as it does when off: give it one.
+   * - In a list, give the button of each record its own `key`: reused for another record, its label and its state change together.
    * - Ignored with `asChild` (a link has no pressed state), and not for an action of an `ActionBar`, whose menu has no toggles.
    */
   pressed?: boolean | undefined;
   /**
    * An `<svg>` that takes the place of `leadingIcon` (of the content, in the icon-only sizes) while `pressed` is true, at the
-   * same size. Decorative. Without an icon to replace, the width would change, and a development warning says so. Both icons
+   * same size. Decorative. It is what still shows the state where there is no plate: disabled, unavailable, printed. Without an icon to replace, the width would change, and a development warning says so. Both icons
    * follow the size rules of `actionStatus`, whose status is drawn instead of either.
    */
   pressedIcon?: IconElement | undefined;

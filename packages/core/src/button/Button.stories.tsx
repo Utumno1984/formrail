@@ -492,6 +492,18 @@ const TOGGLE_ROWS: { state: string; props: Partial<ButtonProps> }[] = [
   { state: 'On, disabled', props: { pressed: true, disabled: true } },
 ];
 
+// Large text in a narrow frame: the columns no longer fit, so each state is a caption with its buttons below. `rem` in a
+// container query follows the text size of the page, which a media query does not.
+const TOGGLE_GRID_CSS = `
+.rop-demo-toggle { container-type: inline-size; justify-self: stretch; }
+.rop-demo-toggle > div { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; align-items: center; gap: 12px 16px; }
+.rop-demo-toggle > div > div { display: contents; }
+@container (max-width: 18rem) {
+  .rop-demo-toggle > div { display: flex; flex-wrap: wrap; }
+  .rop-demo-toggle > div > span, .rop-demo-toggle > div > div > span { flex-basis: 100%; }
+  .rop-demo-toggle [data-column] { display: none; }
+}`;
+
 /**
  * A toggle: `pressed` says whether it is on, `onClick` changes it. On, the button is a filled plate with its `pressedIcon`,
  * the same for `secondary`, `ghost` and icon-only; the label and the box never change. The first button works: the play
@@ -509,34 +521,37 @@ export const Toggle: StoryObj<ToggleArgs> = {
   render: (args) => (
     <div style={{ display: 'grid', gap: 24, justifyItems: 'start', color: 'var(--color-rop-text)' }}>
       <FollowToggle key={String(args.initiallyPressed)} {...args} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, auto)', alignItems: 'center', gap: '12px 16px' }}>
-        <span />
-        {['secondary', 'ghost', 'icon'].map((title) => (
-          <Text key={title} variant="caption" as="span">
-            {title}
-          </Text>
-        ))}
-        {TOGGLE_ROWS.map(({ state, props }) => (
-          <div key={state} style={{ display: 'contents' }}>
-            <Text variant="caption" as="span">
-              {state}
+      <style>{TOGGLE_GRID_CSS}</style>
+      <div className="rop-demo-toggle">
+        <div>
+          <span data-column="" />
+          {['secondary', 'ghost', 'icon'].map((title) => (
+            <Text key={title} variant="caption" as="span" data-column="">
+              {title}
             </Text>
-            {(['secondary', 'ghost'] as const).map((variant) => (
-              <Button key={variant} {...(props as object)} variant={variant} leadingIcon={bellIcon} pressedIcon={bellOnIcon}>
-                Follow
+          ))}
+          {TOGGLE_ROWS.map(({ state, props }) => (
+            <div key={state}>
+              <Text variant="caption" as="span">
+                {state}
+              </Text>
+              {(['secondary', 'ghost'] as const).map((variant) => (
+                <Button key={variant} {...(props as object)} variant={variant} leadingIcon={bellIcon} pressedIcon={bellOnIcon}>
+                  Follow
+                </Button>
+              ))}
+              <Button {...(props as object)} size="icon-md" aria-label={`Follow, ${state}`} pressedIcon={bellOnIcon}>
+                {bellIcon}
               </Button>
-            ))}
-            <Button {...(props as object)} size="icon-md" aria-label={`Follow, ${state}`} pressedIcon={bellOnIcon}>
-              {bellIcon}
-            </Button>
-          </div>
-        ))}
-        <Text variant="caption" as="span">
-          On, focused
-        </Text>
-        <Button pressed leadingIcon={bellIcon} pressedIcon={bellOnIcon} data-visual-focus="">
-          Follow
-        </Button>
+            </div>
+          ))}
+          <Text variant="caption" as="span">
+            On, focused
+          </Text>
+          <Button pressed leadingIcon={bellIcon} pressedIcon={bellOnIcon} data-visual-focus="">
+            Follow
+          </Button>
+        </div>
       </div>
     </div>
   ),

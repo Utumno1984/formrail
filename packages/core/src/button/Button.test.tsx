@@ -1214,6 +1214,51 @@ describe('Button: pressed (#1116)', () => {
     expect(icons()).toEqual([]);
   });
 
+  it('without pressed, a pressedIcon changes nothing in the markup, with an icon, a status or asChild', () => {
+    const own = <svg data-testid="off" className="size-7 m-1" style={{ margin: 3 }} />;
+    const link = <a href="#x">Open</a>;
+    for (const props of [
+      { leadingIcon: own },
+      { leadingIcon: own, trailingIcon: on },
+      { leadingIcon: own, pressed: undefined },
+      { leadingIcon: own, 'aria-pressed': true },
+      { leadingIcon: own, actionStatus: 'idle' },
+      { size: 'icon-md', 'aria-label': 'Follow', children: own },
+      { leadingIcon: own, asChild: true, children: link },
+      { leadingIcon: own, asChild: true, children: link, pressed: true },
+      {},
+    ]) {
+      const html = (extra: object) => {
+        const { container, unmount } = render(toggle({ ...props, ...extra }));
+        const text = container.innerHTML;
+        unmount();
+        return text;
+      };
+      expect(html({ pressedIcon: on }), JSON.stringify(Object.keys(props))).toBe(html({}));
+    }
+  });
+
+  it('off, it keeps the class that carries the transition of the plate, so it fades out as it fades in', () => {
+    const { rerender } = render(toggle({ pressed: false }));
+    for (const size of ['md', 'inline', 'icon-md'] as const) {
+      rerender(toggle({ size, 'aria-label': 'Follow', pressed: false }));
+      expect(button(), size).toHaveClass('rop-btn-toggle');
+    }
+    for (const variant of ['primary', 'danger'] as const) {
+      rerender(toggle({ variant, pressed: false }));
+      expect(button()).toHaveClass(`rop-btn-toggle-${variant}`);
+    }
+  });
+
+  it('a pressedIcon that is not an icon is as none: leadingIcon stays', () => {
+    for (const pressedIcon of ['on', <span key="on">on</span>, [on, off], true]) {
+      const { unmount } = render(toggle({ pressed: true, leadingIcon: off, pressedIcon }));
+      expect(icons()).toEqual(['off']);
+      expect(button()).toHaveTextContent(/^Follow$/);
+      unmount();
+    }
+  });
+
   it('an aria-pressed of your own keeps the look of today; pressed wins over it', () => {
     const { rerender } = render(toggle({}));
     const classes = button().className;
@@ -1294,10 +1339,13 @@ describe('Button: pressed (#1116)', () => {
       [{ variant: 'primary' }, []],
       [{ pressedIcon: on }, []],
       [{ pressed: false, pressedIcon: on }, ['no `leadingIcon`']],
+      // Something that is not an icon leaves the slot empty too.
+      [{ pressed: false, pressedIcon: on, leadingIcon: 'bell' }, ['no `leadingIcon`']],
       [{ pressed: false, variant: 'primary' }, ['<Button variant="primary"> "Follow" has `pressed`']],
       [{ pressed: true, variant: 'danger' }, ['<Button variant="danger"> "Follow" has `pressed`']],
       [{ asChild: true, children: link }, []],
       [{ asChild: true, children: link, pressed: true, variant: 'primary', pressedIcon: on }, ['<Button asChild>: `pressed` is ignored']],
+      [{ asChild: true, children: link, pressed: false }, ['<Button asChild>: `pressed` is ignored']],
     ];
     for (const [props, expected] of cases) {
       resetDesignWarnings();
@@ -1336,6 +1384,7 @@ describe('Button: pressed (#1116)', () => {
       rerender(ui('Mute', false));
       rerender(ui('Unmute', true));
       expect(messages()).toEqual([expect.stringContaining('"Mute" became "Unmute" as `pressed` changed')]);
+      expect(messages()[0]).toContain('give it a `key` of its own');
       unmount();
     }
   });
@@ -1347,6 +1396,9 @@ describe('Button: pressed (#1116)', () => {
     rerender(toggle({ children: 'Mute', pressed: true }));
     rerender(toggle({ children: 'Mute' }));
     rerender(toggle({ children: 'Unmute', pressed: false }));
+    // And one that becomes a toggle already on.
+    rerender(toggle({ children: 'Unmute' }));
+    rerender(toggle({ children: 'Mute', pressed: true }));
     expect(messages()).toEqual([]);
   });
 
