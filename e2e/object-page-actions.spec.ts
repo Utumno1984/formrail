@@ -343,11 +343,11 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
             await setArgs(page, { labels: [`${word}!`, 'Edit', 'Duplicate', 'Delete~'] });
             for (const width of [320, 360, 375, 412]) {
               await size(page, width, 667);
-              const room = width - 32;
+              const room = width - 2 * rem;
               // "⋯", the gap, and the longest word with its border, without its padding.
               const least = await button(page, word).evaluate((el) => {
                 const copy = el.cloneNode(true) as HTMLElement;
-                copy.style.cssText = 'position:absolute;padding-inline:0!important;min-width:0!important;width:min-content;overflow-wrap:normal';
+                copy.style.cssText = 'position:absolute;padding-inline:0!important;min-width:0!important;width:min-content;overflow-wrap:normal;white-space:normal';
                 el.ownerDocument.body.append(copy);
                 const { width } = copy.getBoundingClientRect();
                 copy.remove();
