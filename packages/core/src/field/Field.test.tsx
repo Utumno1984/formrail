@@ -1,4 +1,4 @@
-import { useState, type ButtonHTMLAttributes } from 'react';
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Input } from '../input/Input';
@@ -441,6 +441,53 @@ describe('keyboard-safe focus', () => {
     act(() => fire());
     seen.push(inset());
     expect(seen).toEqual(expected);
+  });
+
+  /** A Field out of view, and what it does at each change of the visual viewport. */
+  function fieldOutOfView(children: ReactNode) {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const { vv, fire } = installVisualViewport({ height: 800 });
+    Object.assign(vv, { width: 400 });
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = () => void seen.push('scroll');
+    render(<Field label="City">{children}</Field>);
+    const field = screen.getAllByRole('textbox')[0]!.closest('[data-state]') as HTMLElement;
+    field.getBoundingClientRect = () => ({ top: 780, bottom: 830 }) as DOMRect;
+    field.addEventListener(KEYBOARD_INSET_EVENT, () => seen.push('event'));
+    const resize = (size: { width?: number; height: number }) => {
+      seen.length = 0;
+      Object.assign(vv, size);
+      act(() => fire());
+      return [...seen];
+    };
+    return { seen, resize };
+  }
+
+  it('a control with inputmode="none" stays where it is with a keyboard that comes and grows, and is taken into view when the screen turns', () => {
+    const { seen, resize } = fieldOutOfView(<Input inputMode="none" />);
+    act(() => screen.getByRole('textbox').focus());
+    expect(seen).toEqual([]);
+    expect(resize({ height: 600 })).toEqual([]);
+    expect(resize({ height: 500 })).toEqual([]);
+    expect(resize({ width: 800, height: 400 })).toEqual(['event', 'scroll']);
+    // At the new width it stays again.
+    expect(resize({ width: 800, height: 300 })).toEqual([]);
+  });
+
+  it('with two controls in the Field, the one with the focus decides', () => {
+    const { seen, resize } = fieldOutOfView(
+      <>
+        <input aria-label="Opens a list" inputMode="none" />
+        <input aria-label="Typed" />
+      </>,
+    );
+    act(() => screen.getByLabelText('Opens a list').focus());
+    expect(seen).toEqual([]);
+    expect(resize({ height: 500 })).toEqual([]);
+    act(() => screen.getByLabelText('Typed').focus());
+    expect(resize({ height: 450 })).toEqual(['event', 'scroll']);
+    act(() => screen.getByLabelText('Opens a list').focus());
+    expect(resize({ height: 400 })).toEqual([]);
   });
 
   it('the part of the screen above a visual viewport that has moved down is not counted as covered', () => {
