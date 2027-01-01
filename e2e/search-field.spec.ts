@@ -83,6 +83,27 @@ test.describe('Data/SearchField', () => {
     expect([after.width, after.height, after.x, after.y]).toEqual([before.width, before.height, before.x, before.y]);
   });
 
+  test('a decorative magnifier marks the field also with a value, and leaves the row aligned', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 830 });
+    await gotoStory(page, STORY('next-to-custom-control'));
+    await search(page).fill('indigo');
+    const icon = search(page).locator('xpath=..').locator('svg[aria-hidden="true"]').first();
+    await expect(icon).toBeVisible();
+    const textStart = (locator: Locator) =>
+      locator.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return el.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+      });
+    const [field, glyph, date] = [await box(search(page)), await box(icon), page.getByRole('textbox', { name: 'Created from' })];
+    // At the inline start, inside the box, and the text begins after it.
+    expect(glyph.x).toBeGreaterThan(field.x);
+    expect(glyph.x + glyph.width).toBeLessThanOrEqual(await textStart(search(page)));
+    // The other fields of the row: same height and top edge, and their text starts where the magnifier does.
+    const neighbour = await box(date);
+    expect([neighbour.y, neighbour.height]).toEqual([field.y, field.height]);
+    expect(Math.abs((await textStart(date)) - neighbour.x - (glyph.x - field.x))).toBeLessThanOrEqual(1.5);
+  });
+
   for (const width of [375, 412, 768, 1280]) {
     test(`at ${width}px the field fills the row, with no horizontal overflow`, async ({ page }) => {
       await page.setViewportSize({ width, height: 830 });

@@ -65,7 +65,7 @@ const meta: Meta<PlaygroundArgs> = {
     label: { control: 'text' },
     placeholder: { control: 'text' },
     clearLabel: { control: 'text' },
-    ...withoutControls('table', 'className', 'style', 'ref'),
+    ...withoutControls('table', 'className', 'style'),
     searchCommitDelay: storyControl({
       control: 'select',
       options: [0, 300, 'Enter only'],

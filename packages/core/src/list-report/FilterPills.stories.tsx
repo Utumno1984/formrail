@@ -64,7 +64,7 @@ const meta: Meta<PlaygroundArgs> = {
   parameters: { layout: 'fullscreen' },
   argTypes: {
     label: { control: 'text' },
-    ...withoutControls('table', 'className', 'style', 'ref'),
+    ...withoutControls('table', 'className', 'style'),
     filterCount: storyControl({ control: { type: 'range', min: 0, max: 5, step: 1 }, description: 'How many filters the hook gets; with none, nothing is rendered.' }),
     dir: storyControl({ control: 'radio', options: ['ltr', 'rtl'], description: '`dir` of the demo wrapper (RTL layout).' }),
     onFilterChange: storyControl({ control: false, description: 'An option of the hook: `useListReport({ onFilterChange })`.' }),
