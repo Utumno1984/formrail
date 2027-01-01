@@ -43,10 +43,11 @@ const TITLE =
   'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
 const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
 // In a panel that scrolls the title goes up and the search stays, with 2px above it: at rest they are the room under the
-// title. No more, or it would cover the edge of the close button.
+// title. No more, or it would cover the edge of the close button. On one line the search takes what the title leaves, with
+// no least width: the one a browser gives an input grows with the text, and would push the title and the button out.
 const SEARCH_ROW =
   'sticky top-0 z-rop-sticky -mt-[2px] flex shrink-0 flex-col border-b border-rop-border-subtle bg-rop-surface-subtle px-[16px] pt-[2px] pb-[12px] ' +
-  'min-[560px]:static min-[560px]:m-0 min-[560px]:flex-1 min-[560px]:border-b-0 min-[560px]:p-0';
+  'min-[560px]:static min-[560px]:m-0 min-[560px]:min-w-0 min-[560px]:flex-1 min-[560px]:border-b-0 min-[560px]:p-0';
 // 44px, and its icon ends at the margin of the panel.
 const CLOSE =
   'absolute top-[6px] end-[calc(clamp(20px,1.25rem,28px)/2-6px)] size-[44px] pointer-coarse:size-[44px] rounded-rop-md text-rop-control-ink ' +
@@ -208,7 +209,8 @@ function centreChosen(list: HTMLElement | null) {
 /**
  * The last part: the room of the safe area. A panel that has to scroll starts from here: the search, the list and the
  * footer are in view, and what is above is the title. When its height changes (the keyboard, a rotation) it comes back
- * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. Where
+ * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. When only
+ * the list changes height (the rows are back after "no results") it comes back here if the user is typing. Where
  * everything fits there is nothing to scroll.
  */
 function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; list: RefObject<HTMLElement | null> }) {
@@ -222,22 +224,32 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
     // user scrolls.
     let placed = list.current?.scrollTop;
     const clear = () => clearCovered(panel, list.current, search.current);
-    const observer = new ResizeObserver(() => {
+    const isTyping = () => !!search.current?.contains(document.activeElement);
+    const settle = (atEnd: boolean) => {
       const max = panel.scrollHeight - panel.clientHeight;
-      const active = document.activeElement;
-      if (panel.scrollTop >= last - 1 || search.current?.contains(active)) panel.scrollTop = max;
+      if (atEnd) panel.scrollTop = max;
       last = max;
       clear();
+    };
+    const observer = new ResizeObserver(() => {
+      settle(panel.scrollTop >= last - 1 || isTyping());
       if (list.current?.scrollTop === placed) {
         centreChosen(list.current);
         placed = list.current?.scrollTop;
       }
-      reveal(panel, active, search.current);
+      reveal(panel, document.activeElement, search.current);
     });
     observer.observe(panel);
+    // The room of the list, which the panel does not follow when it has a height of its own.
+    const room = list.current?.parentElement;
+    const listObserver = new ResizeObserver(() => {
+      if (isTyping()) settle(true);
+    });
+    if (room) listObserver.observe(room);
     panel.addEventListener('scroll', clear);
     return () => {
       observer.disconnect();
+      listObserver.disconnect();
       panel.removeEventListener('scroll', clear);
     };
   }, [search, list]);

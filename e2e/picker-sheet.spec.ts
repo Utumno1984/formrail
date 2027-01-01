@@ -589,6 +589,48 @@ test.describe('when the parts do not fit', () => {
     }
   });
 
+  // The message of no results is not as tall as the rows: the panel has another end once they are back.
+  for (const [width, height, percent, keyboard] of [
+    [667, 375, 200, 206],
+    [844, 390, 200, 210],
+    [320, 568, 200, 300],
+    [568, 320, 150, 160],
+    [640, 360, 100, 220],
+  ] as const) {
+    test(`${width}x${height}, text at ${percent}%, keyboard of ${keyboard}px: the rows are back after no results, and Done is whole @engines`, async ({ page }) => {
+      await page.addInitScript(() => {
+        const errors: string[] = ((window as unknown as { __errors: string[] }).__errors = []);
+        window.addEventListener('error', (event) => errors.push(event.message));
+      });
+      await page.setViewportSize({ width, height });
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, 'presentation:sheet;data:cities;multiple:!true;start:list');
+      await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+      const panel = await openFromScript(page);
+      await setKeyboard(keyboard);
+      const bottom = height - keyboard;
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+      await searchOf(page).focus();
+      for (const [way, back] of [
+        ['Backspace', () => page.keyboard.press('Backspace')],
+        ['the button in the search', () => page.getByRole('button', { name: 'Clear search' }).first().click()],
+        ['the button under the message', () => page.getByRole('button', { name: 'Clear search' }).last().click()],
+      ] as const) {
+        await searchOf(page).fill('');
+        await page.keyboard.type('mx');
+        await expect(page.getByRole('option')).toHaveCount(0);
+        await frames(page);
+        await back();
+        await expect(page.getByRole('option')).not.toHaveCount(0);
+        await frames(page);
+        await expect(searchOf(page)).toBeFocused();
+        expect(await inView(page, bottom), way).toMatchObject({ search: true, done: true });
+        expectNear(await panel.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), 0);
+      }
+      expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)).toEqual([]);
+    });
+  }
+
   // Lower than one row with its second line: the name is what can be read, and Done is whole.
   for (const [chosen, extra] of [
     [0, ''],
@@ -921,6 +963,54 @@ test.describe('the look', () => {
       else expect(search).toBeGreaterThan(title + 30);
     }
   });
+
+  // The width a browser gives an input grows with the text: on one line the search must give it up, not the title.
+  for (const [width, height] of [
+    [560, 800],
+    [568, 320],
+    [600, 800],
+    [667, 375],
+  ] as const) {
+    for (const percent of [150, 200]) {
+      for (const inside of ['page', 'dialog']) {
+        test(`one line at ${width}px, text at ${percent}%, in a ${inside}: the title, the search and the close button have their room @engines`, async ({ page }) => {
+          await page.setViewportSize({ width, height });
+          for (const title of ['Cities', LONG_TITLE]) {
+            await goto(page, `presentation:sheet;${CITIES};multiple:!true;inside:${inside};title:${title}`);
+            await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+            if (inside === 'dialog') await page.getByRole('button', { name: 'Edit order' }).click();
+            const panel = await openFromScript(page);
+            const seen = await panel.evaluate((el) => {
+              const edge = el.getBoundingClientRect();
+              const [heading, search, close] = [el.querySelector('h2')!, el.querySelector('input')!, el.querySelector('[data-rop-picker-close]')!];
+              const text = document.createRange();
+              text.selectNodeContents(heading);
+              const [letters, box, field, button] = [text, heading, search, close].map((part) => part.getBoundingClientRect());
+              const style = getComputedStyle(search);
+              const context = document.createElement('canvas').getContext('2d')!;
+              context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+              // Not from `clientWidth`, which in Firefox is already without the padding of an input.
+              const room = field!.width - 2 - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+              return {
+                // The letters, not the box: a title that is cut has lines below it.
+                titleWhole: letters!.right <= box!.right + 1 && letters!.bottom <= box!.bottom + 1,
+                titleWidth: box!.width,
+                placeholderFits: room >= context.measureText(search.placeholder).width,
+                inOrder: box!.right <= field!.left && field!.right <= button!.left && button!.right <= edge.right,
+                close: [button!.width, button!.height],
+                closeCanBePressed: [button!.left + 2, button!.right - 2].every((x) => close.contains(document.elementFromPoint(x, (button!.top + button!.bottom) / 2))),
+                sideways: [el, el.querySelector('[role="listbox"]')!.parentElement!].map((part) => part.scrollWidth - part.clientWidth),
+              };
+            });
+            const { titleWidth, ...rest } = seen;
+            expect(rest, title).toEqual({ titleWhole: title === 'Cities', placeholderFits: true, inOrder: true, close: [44, 44], closeCanBePressed: true, sideways: [0, 0] });
+            // A long one takes its share of the line: 45%.
+            if (title === LONG_TITLE) expectNear(titleWidth, (width - 16) * 0.45);
+          }
+        });
+      }
+    }
+  }
 
   test('every part has the same box with a border-box reset in the page @engines', async ({ page }) => {
     await goto(page, `${CITIES};multiple:!true;groups:!true;chosen[0]:0;query:m`);

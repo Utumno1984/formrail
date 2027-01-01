@@ -49,6 +49,15 @@ describe('PickerSearch', () => {
     expect(ref.current).toBe(screen.getByRole('searchbox', { name: 'Cerca' }));
     expect(screen.getByRole('button', { name: 'Svuota' })).toBeInTheDocument();
   });
+
+  it('what the control gives reaches the input: its keys, the row they are on; not its type', () => {
+    const onKeyDown = vi.fn();
+    render(<PickerSearch value="" onValueChange={() => undefined} onKeyDown={onKeyDown} aria-activedescendant="row-1" {...{ type: 'text' }} />);
+    const input = screen.getByRole('searchbox');
+    expect(input).toHaveAttribute('aria-activedescendant', 'row-1');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('PickerOption', () => {

@@ -270,12 +270,12 @@ describe('PickerSheet', () => {
           <button type="button">Milan</button>
         </Host>,
       );
-      const size = { height: 300 };
-      const scroller = (el: HTMLElement, content: number, visible: () => number) => {
+      const size = { height: 300, content: CONTENT };
+      const scroller = (el: HTMLElement, content: () => number, visible: () => number) => {
         let position = 0;
-        const max = () => Math.max(0, content - visible());
+        const max = () => Math.max(0, content() - visible());
         Object.defineProperties(el, {
-          scrollHeight: { get: () => Math.max(content, visible()) },
+          scrollHeight: { get: () => Math.max(content(), visible()) },
           clientHeight: { get: visible },
           scrollTop: { get: () => Math.min(position, max()), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
         });
@@ -284,8 +284,8 @@ describe('PickerSheet', () => {
       const dialog = panel();
       const list = screen.getByText('Rome').parentElement!;
       const row = searchBox().parentElement!;
-      scroller(dialog, CONTENT, () => size.height);
-      scroller(list, LIST_CONTENT, () => 100);
+      scroller(dialog, () => size.content, () => size.height);
+      scroller(list, () => LIST_CONTENT, () => 100);
       list.style.overflowY = 'auto';
       const place = (el: Element, part: keyof typeof PARTS, inList = false) => {
         el.getBoundingClientRect = () => {
@@ -310,7 +310,12 @@ describe('PickerSheet', () => {
         size.height = height;
         act(() => observers.get(dialog)!());
       };
-      return { dialog, list, close, done, resize };
+      /** The list gets taller or shorter in a panel that keeps its height. */
+      const resizeList = (content: number) => {
+        size.content = content;
+        act(() => observers.get(list.parentElement!)!());
+      };
+      return { dialog, list, close, done, resize, resizeList };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -593,12 +598,52 @@ describe('PickerSheet', () => {
       expect(dialog.scrollTop).toBe(400);
     });
 
-    it('is not watched any more once closed', () => {
-      const { dialog, resize } = layout();
+    it('a list that changes height takes the panel to its end while the user is typing, and only then', () => {
+      const { dialog, list, done, resize, resizeList } = layout();
       resize();
-      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      for (const content of [650, CONTENT]) {
+        resizeList(content);
+        expect(dialog.scrollTop).toBe(content - 300);
+      }
+      // The part under the search is measured again at once: the list starts at 540 - 400, and the search ends at 150.
+      searchBox().parentElement!.getBoundingClientRect = () => new DOMRect(0, 100, 100, 50);
+      resizeList(CONTENT);
+      expect(list.style.paddingTop).toBe('10px');
+      focus(done);
+      dialog.scrollTop = 395;
+      for (const content of [CONTENT + 50, CONTENT]) {
+        resizeList(content);
+        expect(dialog.scrollTop).toBe(395);
+      }
+    });
+
+    it('a list that changes height does not bring the chosen row back to the middle', () => {
+      const { list, resize, resizeList } = layout();
+      resize();
+      choose(list, 260, 44);
+      resizeList(650);
+      expect(list.scrollTop).toBe(0);
+    });
+
+    it('once the list has changed height while typing, the end is the new one', () => {
+      const { dialog, done, resize, resizeList } = layout();
+      resize();
+      resizeList(650);
+      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(done);
+      dialog.scrollTop = 350;
+      resize(290);
+      expect(dialog.scrollTop).toBe(360);
+    });
+
+    it('is not watched any more once closed', () => {
+      const { dialog, resize, resizeList } = layout();
+      resize();
+      const search = searchBox();
+      fireEvent.keyDown(search, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
       resize(200);
+      vi.spyOn(document, 'activeElement', 'get').mockReturnValue(search);
+      resizeList(CONTENT + 50);
       expect(dialog.scrollTop).toBe(400);
     });
   });
@@ -655,6 +700,29 @@ describe('PickerSheet', () => {
     for (const input of [searchBox(), screen.getByRole('textbox', { name: 'Other' })]) {
       for (const attribute of ['id', 'aria-labelledby', 'aria-describedby', 'aria-invalid', 'data-rop-name']) expect(input).not.toHaveAttribute(attribute);
     }
+  });
+
+  it('a keyboard that is up counts only with a search, the one that brings it', () => {
+    vi.stubGlobal('visualViewport', Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight - 300, offsetTop: 0 }));
+    const { unmount } = render(<Host />);
+    open();
+    expect(panel()).toHaveAttribute('data-keyboard');
+    unmount();
+    render(<Host search={false} />);
+    open();
+    expect(panel()).not.toHaveAttribute('data-keyboard');
+  });
+
+  it('the last row has room below it only where nothing else comes after: no search and no footer', () => {
+    const room = (props: HostProps) => {
+      render(<Host {...props} />);
+      open();
+      const { className } = screen.getByText('Rome').parentElement!;
+      cleanup();
+      return className.split(' ').includes('pb-[16px]');
+    };
+    const footer = <button type="button">Done</button>;
+    expect([room({ search: false }), room({ search: false, footer }), room({}), room({ footer })]).toEqual([true, false, false, false]);
   });
 
   it('title, search, list and footer, in this order, and one close button named from the title', async () => {
