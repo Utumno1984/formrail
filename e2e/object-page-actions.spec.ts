@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { devices, expect, test, type Page } from '@playwright/test';
 import { expectNoA11yViolations } from './helpers/a11y';
 import { settle } from './helpers/motion';
@@ -34,6 +36,11 @@ const scrollTo = async (page: Page, top: number) => {
   await page.locator('[data-object-page-scroller]').evaluate((el, y) => (el.scrollTop = y), top);
   await frames(page);
 };
+/** The size of the text, in per cent, as set for the page. */
+const textSize = async (page: Page, percent: number) => {
+  await page.evaluate((value) => (document.documentElement.style.fontSize = `${value}%`), percent);
+  await frames(page);
+};
 const condense = async (page: Page) => {
   await scrollTo(page, 1_000_000);
   await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
@@ -47,16 +54,28 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   });
 
   // Letters of another font are some per cent wider or narrower: 0.05em on each is about 10%.
-  for (const [lang, spacing] of [['en', '0'], ['en', '0.05em'], ['en', '-0.05em'], ['ar', '0'], ['ar', '0.05em']] as const) {
+  for (const [lang, spacing, text, back] of [
+    ['en', '0', 100, false],
+    ['en', '0.05em', 100, false],
+    ['en', '-0.05em', 100, false],
+    ['ar', '0', 100, false],
+    ['ar', '0.05em', 100, false],
+    ['en', '0', 100, true],
+    ['en', '0', 150, false],
+    ['en', '0', 150, true],
+    ['en', '0', 200, false],
+    ['en', '0', 200, true],
+  ] as const) {
     for (const title of [1, 2, 3, 4, 5]) {
-      test(`24 headers with title ${title} are never taller than with the actions as buttons (${lang}, letters ${spacing}) @engines`, async ({ page }) => {
+      test(`24 headers with title ${title} are never taller than with the actions as buttons (${lang}, letters ${spacing}, text at ${text}%${back ? ', with the arrow' : ''}) @engines`, async ({ page }) => {
         test.slow();
         await size(page, 375, 800);
-        await gotoStory(page, MATRIX, `lang:${lang};title:${title}`);
+        await gotoStory(page, MATRIX, `lang:${lang};title:${title};back:!${back}`);
         await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important }` });
+        await textSize(page, text);
         const taller: string[] = [];
         let lower = 0;
-        for (const width of [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 1280]) {
+        for (const width of [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 800, 960, 1120, 1280]) {
           await size(page, width, 800);
           const cases = await page.locator('[data-case]').evaluateAll((els) =>
             els.map((el) => ({ name: el.getAttribute('data-case')!, height: el.querySelector('.rop-op-header')!.getBoundingClientRect().height })),
@@ -128,6 +147,100 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       await expect(page.locator('.rop-op-header')).not.toHaveAttribute('data-object-page-condensed');
     }
     expect(await page.evaluate(() => (window as unknown as { splits: number }).splits)).toBe(0);
+  });
+
+  // At a larger text, and beside a label on two lines, "⋯" was of another height than the action next to it, and the header taller for it.
+  for (const text of [100, 150, 200]) {
+    for (const back of [false, true]) {
+      test(`"⋯" is as tall as the actions beside it in both forms, with the text at ${text}%${back ? ' and the arrow' : ''} @engines`, async ({ page }) => {
+        test.slow();
+        await gotoStory(page, DATA, `back:!${back}`);
+        await textSize(page, text);
+        let wrapped = 0;
+        for (const labels of [['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete~'], ['Request more information!', 'Put on hold', 'Export']]) {
+          await setArgs(page, { labels });
+          for (const [width, height] of [[320, 667], [375, 667], [412, 830], [667, 375], [768, 800], [1280, 800]] as const) {
+            await size(page, width, height);
+            for (const top of [0, 1_000_000]) {
+              await scrollTo(page, top);
+              const where = `${labels[0]}, ${width}px, scrolled to ${top}`;
+              const boxes = await page.locator('[role="toolbar"] > button').evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((box) => [box.width, box.height] as const));
+              const tallest = Math.max(...boxes.map((box) => box[1]));
+              for (const box of boxes) expect(box[1], where).toBeCloseTo(tallest, 1);
+              // One line of text, its padding and its border.
+              const oneLine = (20 * text) / 100 + 16;
+              expect((await more(page).boundingBox())!.width, where).toBeCloseTo(oneLine, 1);
+              if (tallest > oneLine + 0.5) wrapped += 1;
+            }
+          }
+        }
+        expect(wrapped, 'precondition: a label on two lines').toBeGreaterThan(back || text > 100 ? 0 : -1);
+      });
+    }
+  }
+
+  test('only destructive actions: "⋯" alone is a square as tall as a button @engines', async ({ page }) => {
+    await size(page, 375, 667);
+    await gotoStory(page, DATA);
+    await setArgs(page, { labels: ['Delete~', 'Erase~'] });
+    for (const [text, side] of [[100, 36], [200, 56]] as const) {
+      await textSize(page, text);
+      const box = (await more(page).boundingBox())!;
+      expect([box.width, box.height]).toEqual([side, side]);
+    }
+  });
+
+  // The header is a size container, which has no natural width: a page as wide as its content was some 260px wide.
+  for (const [name, style, aside] of [
+    ['a flex item', 'display:flex', 0],
+    ['a flex item in right to left', 'display:flex;direction:rtl', 0],
+    ['fit-content', 'width:fit-content', 0],
+    ['max-content', 'width:max-content', 0],
+    ['a centred grid item', 'display:grid;justify-items:center', 0],
+    ['a flex item beside a sidebar', 'display:flex', 200],
+    ['a grid item beside a sidebar', 'display:grid;grid-template-columns:auto 1fr', 200],
+  ] as const) {
+    test(`a page as wide as its content (${name}) takes the room there is, and nothing scrolls sideways @engines`, async ({ page }) => {
+      await size(page, 1280, 800);
+      await gotoStory(page, DATA);
+      await page.locator('.rop-op-header').evaluate((header, [css, side]) => {
+        const around = header.closest('[data-object-page-scroller]')!.parentElement!.parentElement!.parentElement!;
+        around.style.cssText += `;${css}`;
+        if (!side) return;
+        const sidebar = document.createElement('div');
+        sidebar.style.cssText = `width:${side}px;flex:none`;
+        around.prepend(sidebar);
+      }, [style, aside] as const);
+      for (const width of [320, 375, 639, 640, 768, 1280]) {
+        await size(page, width, 800);
+        const box = (await page.locator('.rop-op-header').boundingBox())!;
+        expect(box.width, `${width}px`).toBeCloseTo(width - aside, 0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBe(0);
+      }
+    });
+  }
+
+  test('a font that comes after the page: the actions are measured and split again @engines', async ({ page }) => {
+    await size(page, 1280, 800);
+    await gotoStory(page, DATA);
+    const before = await line(page);
+    expect(before).toEqual(['Edit', 'Duplicate', 'Export', '+1', 'Approve']);
+    // A font of the repository, twice as wide, so that the installed ones do not matter.
+    const manager = dirname(createRequire(join(process.cwd(), 'package.json')).resolve('storybook/package.json'));
+    let send = () => {};
+    const asked = new Promise<void>((resolve) => (send = resolve));
+    await page.route('**/late.woff2', async (route) => {
+      await asked;
+      await route.fulfill({ path: join(manager, 'assets/browser/nunito-sans-regular.woff2'), contentType: 'font/woff2' });
+    });
+    await page.addStyleTag({
+      content: `@font-face { font-family: Late; src: url('/late.woff2'); size-adjust: 200%; font-display: swap }
+        [role='toolbar'] > button, [role='toolbar'] > button * { font-family: Late, sans-serif !important }`,
+    });
+    await frames(page);
+    expect(await line(page)).toEqual(before);
+    send();
+    await expect.poll(() => line(page)).toEqual(['Edit', '+3', 'Approve']);
   });
 
   // What the one row shows: the actions whole, with no scroll of their own, and some of the title.
@@ -356,6 +469,40 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       await expect.poll(() => line(page)).toEqual(after);
     });
   }
+
+  test('"Edit" pressed with the menu open puts other actions in its place: all in view at once, and a double click runs none of them @engines', async ({ page }) => {
+    await size(page, 640, 800);
+    await gotoStory(page, DATA);
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        ran: string[];
+        __STORYBOOK_ADDONS_CHANNEL__: { emit: (e: string, p: unknown) => void };
+        __STORYBOOK_PREVIEW__: { currentRender: { id: string } };
+      };
+      w.ran = [];
+      // What runs no action does not get here.
+      document.addEventListener('click', (event) => {
+        const label = (event.target as Element).closest('button')?.textContent;
+        if (!label) return;
+        w.ran.push(label);
+        if (label === 'Edit') w.__STORYBOOK_ADDONS_CHANNEL__.emit('updateStoryArgs', { storyId: w.__STORYBOOK_PREVIEW__.currentRender.id, updatedArgs: { labels: ['Undo', 'Save!'] } });
+      });
+      // The second click of a double one, in the frame in which the new actions are there: on the one in the place of "Edit".
+      new MutationObserver((_, observer) => {
+        const save = [...document.querySelectorAll<HTMLElement>('[role="toolbar"] > button')].find((el) => el.textContent === 'Save');
+        if (!save) return;
+        observer.disconnect();
+        save.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await more(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menu')).toBeVisible();
+    const box = (await page.locator('[role="toolbar"] > button', { hasText: 'Edit' }).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect.poll(() => line(page)).toEqual(['Undo', 'Save']);
+    expect(await page.evaluate(() => (window as unknown as { ran: string[] }).ran)).toEqual(['Edit']);
+  });
 
   test('a page that is hidden, then shown at another width, is split for that width @engines', async ({ page }) => {
     await size(page, 1280, 800);

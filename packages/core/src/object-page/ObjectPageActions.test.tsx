@@ -99,6 +99,17 @@ describe('ObjectPageActions', () => {
     expect(all()).toBe('');
   });
 
+  it('the width of all the actions has a gap between each two, and none after the last', () => {
+    const real = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = real(el, pseudo);
+      if (el.getAttribute('role') === 'toolbar') Object.defineProperty(style, 'columnGap', { value: '8px', configurable: true });
+      return style;
+    });
+    render(<Page />);
+    expect(screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!.style.getPropertyValue('--rop-object-page-actions-all')).toBe('184px');
+  });
+
   it('actions given as elements: nothing is added to the header', () => {
     const view = (data: boolean) => (
       <ObjectPage>

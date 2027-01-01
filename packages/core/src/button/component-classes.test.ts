@@ -79,6 +79,8 @@ const expected: Record<string, string> = {
     'not-print:data-object-page-condensed:items-stretch ' +
     '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)] ' +
     '[&:has(.rop-op-actions)]:[container:rop-op-header/inline-size] ' +
+    '[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-2rem)] ' +
+    'sm:[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-3rem)] ' +
     'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:grid-cols-[minmax(5rem,1fr)_auto] ' +
     'not-print:data-object-page-condensed:[&:has(.rop-op-actions):has(.rop-op-header-lead)]:grid-cols-[minmax(7rem,1fr)_auto]',
   'rop-op-header-identity':
@@ -174,11 +176,14 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:col-span-full ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:row-start-1',
   'rop-op-actions':
-    'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! justify-end ' +
+    'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end ' +
     '[&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
     '[&>button]:[overflow-wrap:break-word] [&>button:not([data-rop-overflow-more])]:shrink ' +
     'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
-    'pointer-coarse:[&>button]:after:-inset-[5px] print:[&>[data-rop-overflow-more]]:hidden ' +
+    'pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto ' +
+    '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! ' +
+    '[&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] [&>[data-rop-overflow-more]>svg]:size-6 ' +
+    'print:[&>[data-rop-overflow-more]]:hidden ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pt-8 ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:@max-[16rem]/rop-op-header:pointer-events-none',
   'rop-op-header-share':

@@ -1279,6 +1279,54 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onSelect).toHaveBeenCalledTimes(2);
   });
 
+  // "Edit" that puts "Save" and "Cancel" in its place: with the pressed button gone there is nothing to wait for.
+  describe('the click puts other actions in the place of these', () => {
+    const replace = async (later = 0) => {
+      const save = vi.fn();
+      const onClickCapture = vi.fn();
+      const next = [action('undo'), action('save', { emphasis: 'primary', onSelect: save })];
+      const Swapped = () => {
+        const [edits, setEdits] = useState(false);
+        const edit = () => (later ? void setTimeout(() => act(() => setEdits(true)), later) : setEdits(true));
+        return <Bar actions={edits ? next : [action('aaaa', { onSelect: edit }), ...three().slice(1), action('pppp', { emphasis: 'primary' })]} onClickCapture={onClickCapture} />;
+      };
+      page.resizeTo(120);
+      render(<Swapped />);
+      await userEvent.click(more());
+      page.resizeTo(1000);
+      await settled();
+      expect(onLine()).toEqual(frozen);
+      await press('aaaa');
+      fireEvent.pointerUp(button('aaaa'));
+      fireEvent.click(button('aaaa'), { detail: 1 });
+      return { save, onClickCapture };
+    };
+
+    it('they are split at once, and the second click of a double one runs none of them', async () => {
+      const { save, onClickCapture } = await replace();
+      expect(onLine()).toEqual(['undo', 'save']);
+      onClickCapture.mockClear();
+      fireEvent.click(button('save'), { detail: 2 });
+      expect(save).not.toHaveBeenCalled();
+      expect(onClickCapture).toHaveBeenCalledTimes(1);
+      // A key is not a double click.
+      fireEvent.click(button('save'), { detail: 0 });
+      expect(save).toHaveBeenCalledTimes(1);
+      await waited(450);
+      fireEvent.click(button('save'), { detail: 1 });
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+
+    it('also when they come some time after the click', async () => {
+      const { save } = await replace(100);
+      expect(onLine()).toEqual(frozen);
+      await waited(150);
+      expect(onLine()).toEqual(['undo', 'save']);
+      fireEvent.click(button('save'), { detail: 2 });
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
   it('on the button of the menu too: it stays until its click', async () => {
     await start();
     await press('More');

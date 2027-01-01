@@ -9,6 +9,7 @@ import {
   type FocusEvent,
   type HTMLAttributes,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent,
   type ReactElement,
   type RefObject,
@@ -256,11 +257,13 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   const hasMenu = measuring || !!frozen || hidden.length > 0;
 
   // The press that closes the menu is on a button of the line, which stays under the pointer until its click.
-  const pressed = useRef(false);
+  const pressed = useRef<Element | null>(null);
+  /** No click of the pointer runs an action before this time: it would be the second one of a double click. */
+  const deafUntil = useRef(0);
   const onOpenChange = (opens: boolean) => {
     setOpen(opens);
     if (!opens) return;
-    pressed.current = false;
+    pressed.current = null;
     // Opened again before the focus is back: still the same.
     setFrozen((before) => before ?? { line: onLine.map((index) => actions[index]!.id), primary: actions[primary]?.id });
     if (presentation) setOpensAs(presentation());
@@ -268,7 +271,13 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   // A press in the menu gets here too, through React.
   const onPress = (event: PointerEvent<HTMLDivElement>) => {
     rest.onPointerDownCapture?.(event);
-    pressed.current = event.button === 0 && event.currentTarget.contains(event.target as Node);
+    const target = event.target as Element;
+    pressed.current = event.button === 0 && event.currentTarget.contains(target) ? (target.closest('button') ?? target) : null;
+  };
+  const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    rest.onClickCapture?.(event);
+    // A key has no count.
+    if (event.detail > 0 && performance.now() < deafUntil.current) event.stopPropagation();
   };
   const empty = open && hidden.length === 0;
   useIsomorphicLayoutEffect(() => {
@@ -305,6 +314,13 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
       cancelAnimationFrame(frame);
     };
   }, [open, frozen]);
+  // Its click can put other actions in the place of these ("Edit": "Save" and "Cancel"). With the button gone there is nothing
+  // to wait for: the new ones are split at once, before they are painted, and do not take the second click of a double one.
+  useIsomorphicLayoutEffect(() => {
+    if (open || !frozen || pressed.current?.isConnected !== false) return;
+    deafUntil.current = performance.now() + CLICK_WAIT;
+    setFrozen(null);
+  });
   // A dialog opened from the menu or from the line, closed when the button it gives the focus back to is gone: the focus goes to
   // the button of the menu, else to the line, as when that button goes away with the focus. With the bar gone too, never to what
   // is in it (they would send the search to one another for ever): the part around it says where.
@@ -382,7 +398,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   };
 
   return (
-    <div {...rest} ref={composed} role="toolbar" aria-label={name} onPointerDownCapture={onPress} onKeyDown={moveFocus} className={cn(BAR, frozen && 'overflow-x-clip', className)}>
+    <div {...rest} ref={composed} role="toolbar" aria-label={name} onPointerDownCapture={onPress} onClickCapture={onClickCapture} onKeyDown={moveFocus} className={cn(BAR, frozen && 'overflow-x-clip', className)}>
       {/* Not one list with keys: React would move the buttons that keep their role too, and a moved button loses the focus. */}
       {line.map(button)}
       {hasMenu ? (
