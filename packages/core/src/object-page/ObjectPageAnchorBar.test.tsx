@@ -176,6 +176,7 @@ describe('Anchor Bar scroll-spy', () => {
     expect(current().map((a) => a.textContent)).toEqual(['Sezione A']);
     // The active link is also visually distinct.
     expect(link('Sezione A')).toHaveClass('text-rop-primary-text');
+    expect(link('Sezione B')).not.toHaveClass('text-rop-primary');
     expect(link('Sezione B')).not.toHaveClass('text-rop-primary-text');
   });
 

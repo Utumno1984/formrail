@@ -223,7 +223,9 @@ describe('Calendar: the selected day per state', () => {
     expect(cls).toContain('not-forced-colors:border-rop-readonly-indicator');
     expect(cls).toContain('text-rop-text');
     expect(cls.some((c) => /bg-rop-(primary|error)/.test(c))).toBe(false);
+    expect(classes(today())).not.toContain('border-rop-primary');
     expect(classes(today())).not.toContain('border-rop-primary-text');
+    expect(classes(today())).not.toContain('text-rop-primary');
     expect(classes(today())).not.toContain('text-rop-primary-text');
     expect(classes(container.querySelector('[role="group"]')!)).toContain('border-dashed');
   });

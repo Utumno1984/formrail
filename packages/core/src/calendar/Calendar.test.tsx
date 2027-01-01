@@ -720,7 +720,7 @@ describe('Calendar: the frame and today when disabled (#876)', () => {
     cleanup();
     render(<Calendar {...BASE} aria-label="Due" disabled />);
     expect(todaySpan().className).toContain('border-rop-disabled-content');
-    expect(todaySpan().className).not.toContain('border-rop-primary-text');
+    expect(todaySpan().className).not.toContain('border-rop-primary');
   });
 });
 
