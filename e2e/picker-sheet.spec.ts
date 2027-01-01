@@ -584,6 +584,8 @@ test.describe('when the parts do not fit', () => {
       await expect(searchOf(page)).toHaveValue(text);
       await frames(page);
       expect((await inView(page, 110)).search, text).toBe(true);
+      // At its end, with the rows that are left.
+      expectNear(await panel.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), 0);
     }
   });
 
