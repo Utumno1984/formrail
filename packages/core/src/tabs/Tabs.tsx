@@ -132,18 +132,26 @@ const TabsContext = /* @__PURE__ */ createContext<TabsState>({
 // Full literals (Tailwind scan). One line of 2px (#1188), the same width in every state: each tab draws its own part, grey
 // or, selected, in the primary colour, so selecting a tab changes colours only, never the box: no layout shift. The rest of
 // the line (after the last tab, in a gap a `className` adds) is drawn on the same 2px: horizontal, by the box around the
-// list, which does not scroll; vertical, by the list itself. The tabs are positioned to be painted over it.
+// list, which does not scroll; vertical, by the background of the list. The tabs are positioned to be painted over it,
+// and an unselected one has a transparent line: the grey is painted once (no step at a fractional pixel density).
 const ROOT =
   'flex min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text ' +
-  'data-[orientation=horizontal]:flex-col data-[orientation=vertical]:flex-row';
+  'data-[orientation=horizontal]:flex-col data-[orientation=vertical]:flex-row ' +
+  // The side of the vertical line: the end one, by the `dir` the root always has (Radix). Not `:dir()`, which a CSS
+  // build with older targets rewrites into a list of languages.
+  '[--rop-tabs-line-side:right] [&[dir=rtl]]:[--rop-tabs-line-side:left]';
 const LIST =
   'flex min-w-0 shrink-0 data-[orientation=horizontal]:flex-row ' +
-  'data-[orientation=vertical]:relative data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
-  'data-[orientation=vertical]:before:pointer-events-none data-[orientation=vertical]:before:absolute data-[orientation=vertical]:before:inset-y-0 ' +
-  'data-[orientation=vertical]:before:end-0 data-[orientation=vertical]:before:border-e-2 data-[orientation=vertical]:before:border-rop-border-subtle ' +
-  'forced-colors:data-[orientation=vertical]:before:border-[CanvasText]';
+  'data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
+  // A background, not a pseudo-element: it does not scroll with the tabs, so a gap between them keeps its line.
+  'data-[orientation=vertical]:bg-[linear-gradient(var(--color-rop-border-subtle),var(--color-rop-border-subtle))] ' +
+  'data-[orientation=vertical]:bg-size-[2px_100%] data-[orientation=vertical]:bg-position-(--rop-tabs-line-side) data-[orientation=vertical]:bg-no-repeat ' +
+  'data-[orientation=vertical]:print:[print-color-adjust:exact] ' +
+  // Forced colours drop a gradient unless the list opts out; its children opt in again.
+  'forced-colors:data-[orientation=vertical]:bg-[linear-gradient(CanvasText,CanvasText)] ' +
+  'forced-colors:data-[orientation=vertical]:[forced-color-adjust:none] forced-colors:data-[orientation=vertical]:[&>*]:[forced-color-adjust:auto]';
 const TRIGGER = /* @__PURE__ */ (() =>
-  'relative inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-rop-border-subtle bg-transparent ' +
+  'relative inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent bg-clip-padding ' +
   'px-3 py-2 font-rop-sans text-rop-body font-medium text-rop-text-muted ' +
   'data-[orientation=horizontal]:border-b-2 ' +
   'data-[orientation=vertical]:border-e-2 data-[orientation=vertical]:justify-start data-[orientation=vertical]:text-start ' +

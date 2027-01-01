@@ -39,6 +39,58 @@ describe('useScrollEdges', () => {
   });
 });
 
+describe('the 1px tolerance at either end', () => {
+  it('hides a side up to 1px from its end, and shows it beyond', async () => {
+    function Demo() {
+      const list = useRef<HTMLUListElement>(null);
+      const edges = useScrollEdges(list);
+      return (
+        <div>
+          <ul ref={list} />
+          {edges}
+        </div>
+      );
+    }
+    render(<Demo />);
+    // 900 wide in 300: the end is at 600.
+    for (const [left, start, end] of [[1, false, true], [2, true, true], [598, true, true], [599, true, false]] as const) {
+      overflow(screen.getByRole('list'), left);
+      await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+      expect([edge('start') !== null, edge('end') !== null], `scrolled ${left}`).toEqual([start, end]);
+    }
+  });
+});
+
+describe('a `dir` changed after the mount, with no scroll and no resize', () => {
+  it.each(['document', 'shadow root', 'host of the shadow root'])('mirrors the indicators: `dir` set in the %s', async (where) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = where === 'document' ? host : host.attachShadow({ mode: 'open' });
+    const container = root.appendChild(document.createElement('div'));
+    function Demo() {
+      const list = useRef<HTMLUListElement>(null);
+      const edges = useScrollEdges(list);
+      return (
+        <div>
+          <ul ref={list} />
+          {edges}
+        </div>
+      );
+    }
+    const { unmount } = render(<Demo />, { container });
+    const list = container.querySelector('ul')!;
+    const gradient = () => container.querySelector('[data-rop-tabs-edge="end"]')?.className.match(/bg-linear-to-./)?.[0];
+    overflow(list, 0);
+    await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+    expect(gradient()).toBe('bg-linear-to-l');
+    // jsdom does not derive the computed direction from `dir`: the style says it, the attribute announces it.
+    list.style.direction = 'rtl';
+    await act(async () => (where === 'host of the shadow root' ? host : container).setAttribute('dir', 'rtl'));
+    expect(gradient()).toBe('bg-linear-to-r');
+    unmount();
+    host.remove();
+  });
+});
+
 describe('Anchor Bar: the indicators of Tabs', () => {
   const Page = () => (
     <ObjectPage>

@@ -92,12 +92,18 @@ export function useScrollEdges(
       });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
+    // A change of `dir` mirrors the sides, and not every browser fires `scroll` for it (Firefox does not). Watched in the
+    // document and in the list's own `ShadowRoot`: less than `useOverflowEdges` of the List Report walks, for the bundle
+    // of `ObjectPage` (a `ShadowRoot` between those two is not watched).
+    const dirs = typeof MutationObserver === 'undefined' ? null : new MutationObserver(refresh);
+    for (const root of [el.ownerDocument, el.getRootNode()]) dirs?.observe(root, { subtree: true, attributeFilter: ['dir'] });
     return {
       target: el,
       children: true,
       update: refresh,
       cleanup: () => {
         el.removeEventListener('scroll', onScroll);
+        dirs?.disconnect();
         if (frame !== null) cancelAnimationFrame(frame);
       },
     };

@@ -73,6 +73,19 @@ async function expectOneLine(page: Page, list: Locator, { grey: token, vertical 
   return primaryCount;
 }
 
+/** In forced colours, across a gap too: something is painted all along the outer edge of the list. */
+async function expectLineAlong(page: Page, list: Locator, vertical: boolean): Promise<void> {
+  await list.evaluate((el) => (el.style.gap = '16px'));
+  await settleMotion(page);
+  const box = (await list.boundingBox())!;
+  const length = Math.floor(vertical ? box.height : box.width) - 2;
+  const points = Array.from({ length }, (_, i): [number, number] =>
+    vertical ? [Math.round(box.x + box.width) - 1, Math.round(box.y) + 1 + i] : [Math.round(box.x) + 1 + i, Math.round(box.y + box.height) - 1],
+  );
+  const [background, ...line] = (await pixelsAt(page, [[0, 0], ...points])).map(String);
+  expect(line.filter((colour) => colour === background)).toEqual([]);
+}
+
 /** Positions and sizes of the list, of every item and of what follows the list. */
 const geometry = (page: Page) =>
   page.evaluate((items) => {
@@ -135,15 +148,56 @@ test.describe('one line under Tabs and under the Anchor Bar (#1188)', () => {
     });
   }
 
-  test('a vertical list taller than its room, scrolled: the line is whole', async ({ page }) => {
-    await gotoStory(page, 'navigation-tabs--many-tabs', 'orientation:vertical');
-    const list = page.locator(TABLIST);
-    await list.evaluate((el) => (el.style.maxHeight = '160px'));
-    await list.evaluate((el) => (el.scrollTop = 30));
-    expect(await list.evaluate((el) => el.scrollTop)).toBe(30);
-    expect(await expectOneLine(page, list, { ...TABS_LINE, vertical: true })).toBeGreaterThan(0);
-    await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
-    await expectOneLine(page, list, { ...TABS_LINE, vertical: true });
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`${dir}: a vertical list taller than its room, scrolled: the line is whole, also across a gap @engines`, async ({ page }) => {
+      await gotoStory(page, 'navigation-tabs--many-tabs', `orientation:vertical;dir:${dir}`);
+      const list = page.locator(TABLIST);
+      await list.evaluate((el) => (el.style.maxHeight = '160px'));
+      for (const gap of ['0px', '16px']) {
+        await list.evaluate((el, value) => (el.style.rowGap = value), gap);
+        for (const at of [0, 30, 'end'] as const) {
+          await list.evaluate((el, top) => (el.scrollTop = top === 'end' ? el.scrollHeight : top), at);
+          if (at !== 'end') expect(await list.evaluate((el) => el.scrollTop)).toBe(at);
+          const primary = await expectOneLine(page, list, { ...TABS_LINE, vertical: true });
+          if (at !== 'end') expect(primary).toBeGreaterThan(0);
+        }
+      }
+      const adjust = () => list.evaluate((el) => getComputedStyle(el).getPropertyValue('print-color-adjust') || getComputedStyle(el).getPropertyValue('-webkit-print-color-adjust'));
+      expect(await adjust()).toBe('economy');
+      // A background is left out of a printout unless asked for.
+      await page.emulateMedia({ media: 'print' });
+      expect(await adjust()).toBe('exact');
+    });
+  }
+
+  test('at a fractional pixel density the grey under an unselected item is painted once, as in the gap beside it', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, deviceScaleFactor: 2.625, viewport: { width: 412, height: 830 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    for (const [story, selector] of [['navigation-tabs--horizontal', TABLIST], [ANCHOR('scrollable'), BAR_LIST]] as const) {
+      await gotoStory(page, story);
+      await settleMotion(page);
+      // A gap between the items, where only the box draws the line, and rows at different fractions of a pixel.
+      await page.locator(selector).evaluate((el) => (el.style.columnGap = '12px'));
+      for (const shift of [0, 0.25, 0.5, 0.75]) {
+        await page.locator(selector).evaluate((el, y) => (el.closest<HTMLElement>('[data-rop-tabs-scroll], [data-object-page-anchor-bar]')!.style.translate = `0 ${y}px`), shift);
+        const { x, gap, bottom } = await page.locator(selector).evaluate((el) => {
+          const items = [...el.querySelectorAll('[role="tab"], a')].filter((item) => !item.matches('[aria-selected="true"], [aria-current]'));
+          const r = items[0]!.getBoundingClientRect();
+          return { x: r.left + r.width / 2, gap: r.right + 6, bottom: r.bottom };
+        });
+        const shot = await page.screenshot({ scale: 'device' });
+        const differ = await page.evaluate(async ({ png, xs, y }) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
+          const canvas = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+          canvas.drawImage(image, 0, 0);
+          const column = (cx: number) => [...canvas.getImageData(Math.round(cx), Math.round(y) - 8, 1, 8).data];
+          const [a, b] = xs.map(column) as [number[], number[]];
+          return Math.max(...a.map((v, i) => Math.abs(v - b[i]!)));
+        }, { png: shot.toString('base64'), xs: [x * 2.625, gap * 2.625], y: bottom * 2.625 });
+        expect(differ, `${story}, shifted ${shift}px`).toBeLessThanOrEqual(2);
+      }
+    }
+    await context.close();
   });
 
   test('at 320px with the text at 200% the line is whole and the page does not overflow', async ({ page }) => {
@@ -238,11 +292,17 @@ test.describe('one line under Tabs and under the Anchor Bar (#1188)', () => {
       expect(colours.filter(([on]) => on).map(([, c]) => c)).toEqual([await system('Highlight')]);
       expect(new Set(colours.filter(([on]) => !on).map(([, c]) => c))).toEqual(new Set([await system('CanvasText')]));
       const owner = page.locator(story.startsWith('nav') && vertical ? TABLIST : '[data-rop-tabs-scroll], [data-object-page-anchor-bar] > div');
-      const rest = await owner.evaluate((el, s) => {
+      // The line of the list: the background of a vertical list, the border of the box around a horizontal one.
+      const rest = await owner.evaluate((el, vertical) => {
+        if (vertical) {
+          const { backgroundImage, backgroundSize } = getComputedStyle(el);
+          return [backgroundImage.match(/rgba?\([^)]*\)/)![0], backgroundSize.split(' ')[0]];
+        }
         const style = getComputedStyle(el, '::before');
-        return [style[s as 'borderBottomColor'], s === 'borderRightColor' ? style.borderRightWidth : style.borderBottomWidth];
-      }, side);
+        return [style.borderBottomColor, style.borderBottomWidth];
+      }, vertical);
       expect(rest).toEqual([await system('CanvasText'), `${LINE_PX}px`]);
+      await expectLineAlong(page, page.locator(story.startsWith('nav') ? TABLIST : BAR_LIST), vertical);
     }
   });
 
@@ -328,6 +388,34 @@ test.describe('the Anchor Bar that overflows (#1188)', () => {
     expect(await page.locator('[data-object-page-scroller]').evaluate((el) => el.scrollTop)).toBe(0);
     await expect(edge(page, 'start')).toBeVisible();
   });
+
+  for (const story of ['scrollable', 'many-sections']) {
+    for (const from of ['start', 'end'] as const) {
+      test(`${story}: dir changed on an open page, from the ${from} of the list: the indicators are mirrored and scroll @engines`, async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 700 });
+        await gotoStory(page, ANCHOR(story));
+        const list = page.locator(BAR_LIST);
+        if (from === 'end') {
+          await list.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+          await expect(edge(page, 'end')).toHaveCount(0);
+        }
+        for (const dir of ['rtl', 'ltr'] as const) {
+          await page.evaluate((value) => (document.documentElement.dir = value), dir);
+          // A change of direction leaves the list at its new start, by itself.
+          await expect(edge(page, 'start')).toHaveCount(0);
+          const box = (await list.boundingBox())!;
+          const end = (await edge(page, 'end').boundingBox())!;
+          expect(Math.abs(dir === 'rtl' ? end.x - box.x : end.x + end.width - box.x - box.width)).toBeLessThanOrEqual(0.5);
+          await expect(edge(page, 'end')).toHaveClass(new RegExp(dir === 'rtl' ? 'bg-linear-to-r' : 'bg-linear-to-l'));
+          await expect(edge(page, 'end').locator('path')).toHaveAttribute('d', dir === 'rtl' ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5');
+          await edge(page, 'end').click();
+          await expect.poll(() => list.evaluate((el) => Math.round(el.scrollLeft))).not.toBe(0);
+          expect(Math.sign(await list.evaluate((el) => el.scrollLeft))).toBe(dir === 'rtl' ? -1 : 1);
+          await expect(edge(page, 'start')).toBeVisible();
+        }
+      });
+    }
+  }
 
   for (const dir of ['ltr', 'rtl'] as const) {
     test(`${dir}: each link focused with Tab is clear of the indicators, and an indicator scrolls towards its side @engines`, async ({ page, browserName }) => {

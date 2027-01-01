@@ -369,6 +369,8 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-fill-max-w' &&
         // The `display` of a DescriptionList item in `auto` (#1185), set and read by the item itself.
         name !== '--rop-dl-display' &&
+        // The side of the line of a vertical tab list (#1188), set by the Tabs root from its `dir` and read by its list.
+        name !== '--rop-tabs-line-side' &&
         // The room above the title of an ObjectPageHeader with actions (#1185), set by the header and read by its parts.
         name !== '--rop-object-page-header-lead' &&
         // With actions given as data (#1185), set by that header and read by its parts: the gap before the actions, the least
