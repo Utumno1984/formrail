@@ -203,8 +203,8 @@ export const BreadcrumbItem = /* @__PURE__ */ forwardRef<HTMLLIElement, LiHTMLAt
 );
 
 const LINK = /* @__PURE__ */ (() =>
-  'inline-flex min-w-0 max-w-full cursor-pointer rounded-rop-sm text-rop-primary no-underline rop-hover:text-rop-primary-hover rop-hover:underline ' +
-  'active:text-rop-primary-active active:underline ' +
+  'inline-flex min-w-0 max-w-full cursor-pointer rounded-rop-sm text-rop-primary-text no-underline rop-hover:text-rop-primary-text-hover rop-hover:underline ' +
+  'active:text-rop-primary-text-active active:underline ' +
   FOCUS_FILL_LINK)();
 
 // The "…" button: a link to the eye, one text line tall, with a 44px target under a finger.

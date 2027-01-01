@@ -166,17 +166,17 @@ const TRIGGER = /* @__PURE__ */ (() =>
   FOCUS_RING_CONTENT + ' ' +
   'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] ' +
   'motion-safe:ease-[var(--motion-rop-feedback-easing)]')();
-const TRIGGER_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary [&>svg]:size-5';
+const TRIGGER_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary-text [&>svg]:size-5';
 const TRIGGER_LABEL = 'min-w-0 truncate';
 
 // An app in the Menu: icon, label, the reason of a disabled app under it, and the check mark of the current app.
 const MENU_ITEM = 'gap-2 data-[current]:font-semibold';
-const ITEM_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary [&>svg]:size-5';
+const ITEM_ICON = 'flex size-5 shrink-0 items-center justify-center text-rop-primary-text [&>svg]:size-5';
 const ITEM_TEXT = 'flex min-w-0 flex-1 flex-col';
 // The text the user must read: the muted colour, also on a disabled item (whose name is grey).
 const ITEM_REASON = 'text-rop-caption italic text-rop-text-muted';
 const ITEM_ICON_DISABLED = 'text-rop-disabled-content forced-colors:text-[GrayText]';
-const ITEM_CHECK = 'shrink-0 text-rop-primary';
+const ITEM_CHECK = 'shrink-0 text-rop-primary-text';
 
 // An app in the Sheet: a full-width row with the same parts; the current app also has a bar on the start edge (a
 // shape, not only a colour; a system colour under forced colours). No width: the row stretches in its

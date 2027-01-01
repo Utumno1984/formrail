@@ -160,7 +160,7 @@ can use `text-rop-body`, `font-rop-mono`, `z-rop-modal`, `bg-rop-primary`... in 
 | Group | Names |
 |---|---|
 | Colors | `text`, `text-muted`, `surface`, `surface-subtle`, `border`, `primary`, `primary-contrast`, `focus`, `focus-item`, `focus-link` (the keyboard focus, see below), `info`, `success`, `warning`, `error` |
-| Derived colors (see below) | `primary-hover`, `primary-active`, `primary-subtle`, `primary-subtle-hover`, `primary-muted`, `error-hover`, `error-active`, `surface-pressed`, `focus-link-text`, `readonly-surface`, `readonly-indicator`, `control-ink` |
+| Derived colors (see below) | `primary-hover`, `primary-active`, `primary-text`, `primary-text-hover`, `primary-text-active`, `primary-subtle`, `primary-subtle-hover`, `primary-muted`, `error-hover`, `error-active`, `surface-pressed`, `focus-link-text`, `readonly-surface`, `readonly-indicator`, `control-ink` |
 | Disabled | `--color-rop-disabled-content` (`#a7b4c2`: the text, icons, border, indicator and focus line of a disabled control; 2.11:1 on `surface`, 1.95:1 on `surface-subtle`, 1.88:1 on a selected row, 1.79:1 on `disabled-surface`, lighter than `border` and darker than `border-subtle`) and `--color-rop-disabled-surface` (`#e9edf1`: the fill of a disabled filled control and of a disabled field, 1.18:1 on `surface`). Base tokens, never derived from `primary`, so a brand colour does not tint them; override them like any colour, and every disabled control of the subtree follows, its focus line included. A disabled control is drawn in these greys, never at a reduced opacity (WCAG 1.4.3 and 1.4.11 exempt inactive components) |
 | Control ink | `--color-rop-control-ink`: the one colour of the border (`currentColor`), label and icons of a light bordered control, the `secondary` Button and the controls built on it (design principle 8). Derived: `--color-rop-text` mixed 80% with `--color-rop-surface` (about `#4a5765`), so a theme that redefines them is followed; 7.39:1 on `surface`, 6.83:1 on `surface-subtle` (hover), 6.25:1 on `surface-pressed`, 6.60:1 on a selected row and 5.92:1 on its hover. The 1px border goes with a 400 label. A consumer text colour on a `secondary` Button recolours its border too; a consumer border colour class wins over it |
 | Keyboard focus | `--color-rop-focus` (the line and the bar: blue-800 by default, independent of `primary`), `--focus-rop-width` (the line, 2px), `--focus-rop-radius` (its corners on what has none, 6px); on the item of a menu or of a list `--color-rop-focus-item` (fill: the primary mixed with `--color-rop-surface`, so a dark surface of yours gives a dark fill), `--focus-rop-item-bar` (3px) and `--focus-rop-item-line` (0px); on a link `--color-rop-focus-link` (fill, mixed the same way), `--color-rop-focus-link-text` and `--focus-rop-link-underline` (2px). Two sets of values ready to copy, a band or a line alone, are on the Theming page of the Storybook |
@@ -189,6 +189,8 @@ mechanism.
 | Derived | Default |
 |---|---|
 | `primary-hover` / `primary-active` | `color-mix(in srgb, var(--color-rop-primary) 80%, black)` / `62%` |
+| `primary-text` | `var(--color-rop-primary)` (text and icons in the primary colour: links, the active navigation item, ghost buttons) |
+| `primary-text-hover` / `primary-text-active` | `primary-hover` / `primary-active` when set, else `primary-text` mixed with black at `80%` / `62%` |
 | `primary-subtle` / `primary-subtle-hover` / `primary-muted` | `color-mix(in srgb, var(--color-rop-primary) 8%, white)` / `16%` / `50%` (row selection fill at rest and on hover / press; count-flash border) |
 | `error-hover` / `error-active` | `color-mix(in srgb, var(--color-rop-error) 80%, black)` / `62%` |
 | `surface-pressed` | `color-mix(in srgb, var(--color-rop-surface-subtle) 96%, black)` |
@@ -203,6 +205,25 @@ mechanism.
 - **Override a derived token at any scope** only if you want a different shade:
   `.my-theme { --color-rop-primary-hover: #123456; }` wins over the computed one. Like any custom
   property it is inherited: a nested theme clears it with `--color-rop-primary-hover: initial`.
+- **A light brand colour** (a yellow, an orange) fills the primary commands but cannot be read as text. Give
+  the fill its contrast colour and the text a dark shade: the contrast on the primary fill, and the text on
+  your surfaces, at least 4.5:1 (WCAG 1.4.3):
+
+  ```css
+  .my-theme {
+    --color-rop-primary: #ffe08a;
+    --color-rop-primary-contrast: #1a1a1a;
+    --color-rop-primary-text: #6b4e00;
+  }
+  ```
+
+  Hover and pressed text are mixed from `primary-text`. **If the theme also sets a light `primary-hover` or
+  `primary-active`** (for the fill), the text follows it: set `primary-text-hover` / `primary-text-active` too.
+  The mix is with black, so on a dark surface set a light `primary-text` and both of its states.
+  **Limit:** `primary-contrast` is also drawn on the `error` fills (the `danger` Button, the invalid selected
+  day of a `Calendar`, the marks of an invalid checked Checkbox or Switch), so check a dark contrast there
+  too: `#1a1a1a` on the default `error` is below 4.5:1 (3.14:1 at rest, 2.24 on hover, 1.64 pressed). No
+  other `error` colour solves it: none reaches 4.5:1 both under `#1a1a1a` and as error text on white.
 - **Do not read a derived token with a bare `var()`**: the name is an optional override, unset by
   default, so `var(--color-rop-primary-hover)` resolves to nothing. To use the shade in your own CSS,
   keep the override and the formula together, **on the element**:

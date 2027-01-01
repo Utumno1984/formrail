@@ -180,7 +180,7 @@ const HEADER_LONG = 'flex-wrap justify-between';
 const HEADING_LONG = 'order-first basis-full';
 const TITLE_BUTTON = 'h-8 gap-0.5 whitespace-nowrap px-[3px] py-0 text-rop-title-sm font-[600]';
 // Open: the title says what is shown under it.
-const TITLE_BUTTON_OPEN = 'bg-rop-primary-subtle text-rop-primary forced-colors:border-[Highlight]';
+const TITLE_BUTTON_OPEN = 'bg-rop-primary-subtle text-rop-primary-text forced-colors:border-[Highlight]';
 const FOOTER = 'flex justify-center border-t border-rop-border-subtle pt-1.5';
 // The title and what is under it. As wide as 7 cells, except with text so large that 7 cells do not fit a phone
 // screen (40px: the page margins, the padding and the border): the columns then share that room.
@@ -209,7 +209,7 @@ const DAY_SELECTED_INVALID =
 const DAY_SELECTED_READONLY =
   'font-[600] text-rop-text not-forced-colors:border-rop-readonly-indicator forced-colors:border-[Highlight]';
 const DAY_TODAY = 'font-[600] underline underline-offset-2';
-const DAY_TODAY_UNSELECTED = 'border-rop-primary text-rop-primary forced-colors:border-[CanvasText]';
+const DAY_TODAY_UNSELECTED = 'border-rop-primary-text text-rop-primary-text forced-colors:border-[CanvasText]';
 // Forced / locked: today keeps its underline and frame, in neutral colours.
 const DAY_TODAY_UNSELECTED_READONLY = 'border-rop-readonly-indicator text-rop-text forced-colors:border-[CanvasText]';
 // Forced / locked frame: dashed, on the read-only surface (the dashed border stays in forced colours).
