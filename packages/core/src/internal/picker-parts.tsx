@@ -76,7 +76,7 @@ const ROW =
 // forced colours keep: it adds nothing to the height. Not over the first of its type: the title of a group is a `span`.
 const ROW_TEXT =
   'relative flex min-w-0 flex-1 items-center gap-[12px] pe-[16px] py-[12px] group-data-[two-lines]/option:py-[8px] ' +
-  'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 group-not-first-of-type/option:before:border-t before:border-rop-border-subtle/60';
+  'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 group-not-first-of-type/option:before:border-t before:border-rop-border-subtle before:opacity-60 forced-colors:before:opacity-100';
 // A chosen label is bold, and a bold label may need one line more: an unseen bold copy gives every row that room from the
 // start, so a choice moves nothing.
 const LABEL =
