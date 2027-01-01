@@ -142,8 +142,8 @@ test.describe('Data/SearchField', () => {
 
     test('a search key, 16px text, a 44px box, and a tap on the clear button clears', async ({ page, browserName }) => {
       test.skip(browserName === 'firefox', 'Firefox has no isMobile');
-      await gotoStory(page, STORY('inside-dialog'));
-      await page.getByRole('button', { name: 'Open search' }).tap();
+      // Not in the dialog: its opening animation scales the box while it is measured.
+      await gotoStory(page, STORY('inside-form'));
       await expect(search(page)).toHaveAttribute('type', 'search');
       await expect(search(page)).toHaveAttribute('enterkeyhint', 'search');
       expect(await search(page).evaluate((el) => getComputedStyle(el).fontSize)).toBe('16px');

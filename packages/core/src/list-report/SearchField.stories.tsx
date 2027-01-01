@@ -165,18 +165,21 @@ function CustomControlDemo() {
     <div style={PAGE}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
         {cell('14rem', <SearchField table={table} placeholder="Search records" />)}
-        {cell(
-          '11rem',
-          <Field label="Created from" reserveMessageSpace={false}>
-            <DatePicker value={from} onValueChange={setFrom} locale="en-US" />
-          </Field>,
-        )}
-        {cell(
-          '11rem',
-          <Field label="Created to" reserveMessageSpace={false}>
-            <DatePicker value={to} onValueChange={setTo} locale="en-US" />
-          </Field>,
-        )}
+        {/* The two dates wrap as a pair, so that on a phone they are equally wide. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 22rem', minWidth: 0, gap: 12 }}>
+          {cell(
+            '11rem',
+            <Field label="Created from" reserveMessageSpace={false}>
+              <DatePicker value={from} onValueChange={setFrom} locale="en-US" />
+            </Field>,
+          )}
+          {cell(
+            '11rem',
+            <Field label="Created to" reserveMessageSpace={false}>
+              <DatePicker value={to} onValueChange={setTo} locale="en-US" />
+            </Field>,
+          )}
+        </div>
         {/* As tall as an input, so that its middle is on the line of the others. */}
         <div style={{ display: 'flex', alignItems: 'center', minHeight: 36 }}>
           <Switch checked={activeOnly} onCheckedChange={setActiveOnly}>
