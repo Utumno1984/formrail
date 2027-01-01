@@ -196,6 +196,10 @@ describe('Button content contrast warning (#1039)', () => {
       expect(warn).not.toHaveBeenCalled();
       view.rerender(ui(false, PLATE, menu('closed')));
       expect(warnings(warn)).toEqual(FAILS);
+      // On, the plate is there anyway: nothing to wait for.
+      warn.mockClear();
+      view.rerender(ui(true, { color: '#f4f6f8' }, menu('open')));
+      expect(warn).toHaveBeenCalledTimes(1);
     });
 
     it('under the pointer it is read now and when the pointer leaves, once, and no more when it is gone', () => {
