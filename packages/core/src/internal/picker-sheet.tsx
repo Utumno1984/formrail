@@ -62,7 +62,7 @@ const LIST_ROOM =
   'h-[clamp(var(--rop-picker-row),var(--rop-vv-h)*0.5-132px,var(--rop-picker-row)*1.5)]';
 // A drag that starts on a list with nothing more to scroll goes on to the panel, which keeps it from the page. (`!`: over
 // the value of the Sheet's body, whose class has another condition.)
-const LIST = 'flex-auto p-0 supports-[overscroll-behavior:auto]:overscroll-auto!';
+const LIST = 'group/picker-list flex-auto p-0 supports-[overscroll-behavior:auto]:overscroll-auto!';
 const FOOTER =
   'gap-[8px] border-rop-border-subtle bg-rop-surface px-[16px] pt-[12px] pb-[16px] group-data-[keyboard]/picker:py-(--rop-picker-pad)';
 
