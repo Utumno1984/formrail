@@ -83,6 +83,7 @@ const EXPORTS = [
   'MultiSelect',
   'NumberInput',
   'ObjectPage',
+  'ObjectPageActions',
   'ObjectPageFooter',
   'ObjectPageHeader',
   'ObjectPageSection',

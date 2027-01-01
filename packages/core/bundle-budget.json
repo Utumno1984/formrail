@@ -274,6 +274,10 @@
       "baseline": 16175,
       "limit": 17647
     },
+    "ObjectPageActions": {
+      "baseline": 53766,
+      "limit": 59143
+    },
     "ObjectPageFooter": {
       "baseline": 50362,
       "limit": 55399
