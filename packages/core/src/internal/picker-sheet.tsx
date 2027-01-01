@@ -232,7 +232,6 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   let isTouch = false;
   const stop = () => {
     clearTimeout(timer);
-    pointers.clear();
     press.isOn = false;
   };
   const end = () => {
@@ -261,7 +260,7 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   };
   const onClick = (event: MouseEvent) => {
     // From the keyboard, with a finger down.
-    if (!press.isOn || pointers.size > 0) return;
+    if (pointers.size > 0) return;
     if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
     end();
   };

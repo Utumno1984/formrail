@@ -687,22 +687,33 @@ describe('PickerSheet', () => {
         expect(list.scrollTop).toBe(expected);
       });
 
-      it.each(['pointerUp', 'pointerCancel'] as const)('two fingers: the %s of one of them is not the end', (type) => {
+      it.each([
+        ['pointerUp', 1, 2],
+        ['pointerUp', 2, 1],
+        ['pointerCancel', 1, 2],
+        ['pointerCancel', 2, 1],
+      ] as const)('two fingers: the %s of number %i is not the end, as long as number %i is down', (type, first, last) => {
         const { list, row, done, wait } = pressed();
         fireEvent.pointerDown(done, { pointerId: 2, isPrimary: false });
-        fireEvent[type](row, { pointerId: 1 });
+        fireEvent[type](row, { pointerId: first });
         // Of a keyboard, with a finger down.
         fireEvent.click(done);
         wait(1000);
         expect(list.scrollTop).toBe(0);
-        // Of a pointer that was not pressed here.
-        fireEvent[type](document.body, { pointerId: 9 });
-        wait(1000);
-        expect(list.scrollTop).toBe(0);
         // Out of the panel, or on a row that is gone.
-        fireEvent.pointerUp(document.body, { pointerId: 2 });
+        fireEvent.pointerUp(document.body, { pointerId: last });
         wait(400);
         expect(list.scrollTop).toBe(12);
+      });
+
+      it('a finger that scrolls out of the panel says nothing about the list', () => {
+        const { list, row, resize } = pressed();
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        fireEvent.click(screen.getByText('Done'));
+        choose(list, 62, 44);
+        fireEvent.pointerCancel(document.body, { pointerId: 9 });
+        resize(280);
+        expect(list.scrollTop).toBe(34);
       });
 
       it('a press again before the end of the wait is waited for too', () => {
@@ -742,43 +753,106 @@ describe('PickerSheet', () => {
         expect(list.scrollTop).toBe(12);
       });
 
-      it('closed in the meantime: nothing is left of it, and the next opening follows its keyboard', () => {
+      it('closed in the meantime: nothing of it is left', () => {
+        const heard: unknown[] = [];
+        const name = (target: EventTarget, type: string, handler: unknown) => `${target === document ? 'document' : 'panel'} ${type} ${(handler as () => void).name}`;
+        const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
         const { dialog, row, wait } = pressed();
-        const removed = [vi.spyOn(dialog, 'removeEventListener'), vi.spyOn(document, 'removeEventListener')];
+        const ours = add.mock.calls.flatMap(([type, handler, capture], i) => {
+          const target = add.mock.contexts[i] as EventTarget;
+          return capture === true && /^on(Down|Up|Cancel|Click|Menu)$/.test((handler as () => void).name) ? [[target, type, handler] as const] : [];
+        });
+        expect(ours.map((one) => name(...one))).toEqual(['panel pointerdown onDown', 'document pointerup onUp', 'document pointercancel onCancel', 'document click onClick', 'document contextmenu onMenu']);
+        const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
         fireEvent.pointerUp(row, { pointerId: 1 });
         fireEvent.keyDown(searchBox(), { key: 'Escape' });
         expect(screen.queryByRole('dialog')).toBeNull();
-        const gone = removed.flatMap((spy) => spy.mock.calls.filter(([, , capture]) => capture === true).map(([type]) => type));
-        expect(gone).toEqual(expect.arrayContaining(['pointerdown', 'pointerup', 'pointercancel', 'click', 'contextmenu']));
+        for (const [target, type, handler] of ours) {
+          if (remove.mock.calls.some(([t, h, capture], i) => remove.mock.contexts[i] === target && t === type && h === handler && capture === true)) heard.push(type);
+        }
+        expect(heard).toEqual(['pointerdown', 'pointerup', 'pointercancel', 'click', 'contextmenu']);
         const before = dialog.scrollTop;
         wait(1000);
         expect(dialog.scrollTop).toBe(before);
       });
     });
 
-    it('the parts take the size they have with a keyboard after the press, also of a press that ends with the panel', () => {
-      const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
-      vi.stubGlobal('visualViewport', view);
-      const keyboard = (height: number) =>
+    describe('the size that the parts have with a keyboard', () => {
+      function withKeyboard() {
+        const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
+        vi.stubGlobal('visualViewport', view);
+        const keyboard = (height: number) =>
+          act(() => {
+            view.height = window.innerHeight - height;
+            view.dispatchEvent(new Event('resize'));
+          });
+        const parts = layout();
+        const down = (pointerId = 1) => fireEvent.pointerDown(screen.getByText('Done'), { pointerId, isPrimary: true });
+        const up = (pointerId = 1) => fireEvent.pointerUp(screen.getByText('Done'), { pointerId });
+        vi.useFakeTimers();
+        onTestFinished(() => void vi.useRealTimers());
+        return { ...parts, keyboard, down, up };
+      }
+
+      it('comes after the press', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+        up();
+        fireEvent.click(screen.getByText('Done'));
+        expect(panel()).toHaveAttribute('data-keyboard');
+      });
+
+      it('closed with a press that is on, or whose click may still come: the next opening has its own', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        up();
+        fireEvent.keyDown(searchBox(), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        keyboard(0);
+        open();
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+        // The wait of the press before is over too: it does not end this one.
+        act(() => vi.advanceTimersByTime(200));
+        down(2);
+        keyboard(200);
+        act(() => vi.advanceTimersByTime(1000));
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+      });
+
+      it('closed with something that waits for a press: the end of a press in the next opening does not do it', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        fireEvent.keyDown(searchBox(), { key: 'Escape' });
+        keyboard(0);
+        open();
+        down(2);
+        up(2);
+        fireEvent.click(screen.getByText('Done'));
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+      });
+
+      it('a press that starts just before they have it: the chosen row waits for its end', () => {
+        const { list, resize, keyboard, down, up } = withKeyboard();
+        resize();
+        choose(list, 40, 44);
+        resize();
+        down();
+        keyboard(300);
+        up();
         act(() => {
-          view.height = window.innerHeight - height;
-          view.dispatchEvent(new Event('resize'));
+          vi.advanceTimersByTime(400);
+          down(2);
         });
-      layout();
-      fireEvent.pointerDown(screen.getByText('Done'), { pointerId: 1, isPrimary: true });
-      keyboard(300);
-      expect(panel()).not.toHaveAttribute('data-keyboard');
-      fireEvent.pointerUp(screen.getByText('Done'), { pointerId: 1 });
-      fireEvent.click(screen.getByText('Done'));
-      expect(panel()).toHaveAttribute('data-keyboard');
-      fireEvent.pointerDown(screen.getByText('Done'), { pointerId: 1, isPrimary: true });
-      fireEvent.keyDown(searchBox(), { key: 'Escape' });
-      expect(screen.queryByRole('dialog')).toBeNull();
-      keyboard(0);
-      open();
-      expect(panel()).not.toHaveAttribute('data-keyboard');
-      keyboard(300);
-      expect(panel()).toHaveAttribute('data-keyboard');
+        expect(panel()).toHaveAttribute('data-keyboard');
+        expect(list.scrollTop).toBe(0);
+        up(2);
+        act(() => vi.advanceTimersByTime(400));
+        expect(list.scrollTop).toBe(12);
+      });
     });
 
     it('the parts that get smaller a moment after the panel leave the chosen row in the middle', () => {
