@@ -206,8 +206,10 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
   these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
   knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps
-  5rem, the actions the rest, wrapped between words and with no sideways scroll; with a header narrower than 16rem (text at
-  200% on a phone) the title is on a line of its own above them. While the menu is open the actions stay where they are and
+  5rem, the actions the rest, wrapped between words and with no sideways scroll. "⋯" is always whole: when the longest word of the
+  main action asks for more (`--rop-overflow-least`, written with the other), the title gives up 1rem, then it goes on a line of its
+  own above the actions, as with a header narrower than 16rem (text at 200% on a phone); a word longer than that whole row takes
+  some of the padding of its button, and only then is broken. While the menu is open the actions stay where they are and
   shrink when the header does. A press that closes the menu is followed by the new split 400ms after the last click, so that
   a double click is always on one action; at once when the pressed action is gone, and then no action takes a click for 400ms.
   The buttons and "⋯" are all as tall as the tallest one, at any text size. The header is a size container, which has no natural

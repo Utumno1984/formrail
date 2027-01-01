@@ -359,13 +359,16 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
                 const seen = await row(page);
                 expect(seen, where).toMatchObject({ sideways: 0, covered: 0, out: 0, cut: 0, over: 0, page: 0 });
                 expect((await more(page).boundingBox())!.width, where).toBeCloseTo(1.25 * rem + 16, 1);
-                // 6px at each side of the label, scaled with the text: the least of its padding.
-                expect(seen.broken, where).toBe(least + 0.75 * rem > room);
+                // 4px at each side of the label, scaled with the text: the least of its padding.
+                const over = least + 0.5 * rem - room;
+                // At the very edge the parts of a pixel decide, and they differ per engine and font.
+                if (Math.abs(over) > 1) expect(seen.broken, where).toBe(over > 0);
                 if (!top) continue;
                 await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
                 const own = (await page.locator('.rop-op-header h1').boundingBox())!.y + rem < (await more(page).boundingBox())!.y;
                 // The title at 4rem, the gap, and the arrow.
-                expect(own, where).toBe(room < 16 * rem || least + 1.75 * rem + 4.75 * rem + (back ? 2 * rem : 0) > room);
+                const beside = room - (least + 1.75 * rem + 4.75 * rem + (back ? 2 * rem : 0));
+                if (Math.abs(beside) > 1) expect(own, where).toBe(room < 16 * rem || beside < 0);
                 expect(seen.title, where).toBeGreaterThanOrEqual(own ? 5 : 4);
                 forms.add(own ? (seen.broken ? 'broken' : 'own row') : seen.title < 5 ? 'title of 4rem' : 'one row');
               }

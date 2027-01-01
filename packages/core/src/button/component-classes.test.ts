@@ -177,7 +177,7 @@ const expected: Record<string, string> = {
     'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end ' +
     '[&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
     '[&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink ' +
-    '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.375rem,(100cqi-var(--rop-overflow-least,0px))/2+0.875rem,0.875rem)] ' +
+    '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px))/2+0.875rem,0.875rem)] ' +
     'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
     'pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto ' +
     '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! ' +
