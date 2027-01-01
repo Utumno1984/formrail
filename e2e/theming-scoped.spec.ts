@@ -371,8 +371,9 @@ test.describe('primary text: scopes and fallbacks', () => {
 
   test('a token set on a wrapper reaches its links at every state, and a nested theme clears it with `initial` @engines', async ({ page }) => {
     await page.addStyleTag({ content: '[data-testid="scoped-theme"] { --color-rop-primary-text: #6b4e00; }' });
-    await expectStates(page, link(page), { rest: DARK_TEXT, hover: hover(DARK_TEXT), pressed: active(DARK_TEXT) }, 'color');
+    // The button first: in WebKit a press that leaves a link starts a link drag, which upsets the next hover.
     await expectStates(page, page.getByRole('button', { name: 'Approve', exact: true }), { rest: VIOLET, hover: hover(VIOLET), pressed: active(VIOLET) });
+    await expectStates(page, link(page), { rest: DARK_TEXT, hover: hover(DARK_TEXT), pressed: active(DARK_TEXT) }, 'color');
     const nested = await probe(page, 'nested-theme', 'text-rop-primary-text');
     expect(await colourOf(nested, 'color'), 'inherited').toEqual(DARK_TEXT);
     await page.addStyleTag({ content: '[data-testid="nested-theme"] { --color-rop-primary-text: initial; }' });
