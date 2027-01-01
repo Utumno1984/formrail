@@ -6,6 +6,7 @@ interface ContrastProps {
   variant?: string | undefined;
   size?: string | undefined;
   className?: string | undefined;
+  pressed?: boolean | undefined;
   disabled?: boolean | undefined;
   'aria-disabled'?: boolean | 'true' | 'false' | undefined;
 }
@@ -30,7 +31,7 @@ function nameOf(node: HTMLElement): string {
 /**
  * Development only (#1039): a button of the transparent family draws its focus line, and its pressed plate, in the colour
  * of its content, which a consumer can set to anything; CSS cannot check the contrast of that colour, so this does, once
- * after mount and when `className`, `variant` or `size` change. One `console.warn` per button and pair of colours. A
+ * after mount and when `className`, `variant`, `size` or `pressed` change. One `console.warn` per button and pair of colours. A
  * disabled button is not checked (its grey is deliberate), nor one over an image or a gradient (the colour behind it
  * cannot be known), nor a colour this cannot read (no warning, never an exception).
  */
@@ -45,13 +46,14 @@ function useContentContrastDev(forwarded: ForwardedRef<HTMLElement>, props: Cont
     },
     [forwarded],
   );
-  const { variant, size, className } = props;
+  const { variant, size, className, pressed } = props;
   const checked = drawsContentLine(props) && !unavailable && !props.disabled && String(props['aria-disabled']) !== 'true';
   useEffect(() => {
     const element = node.current;
     if (!checked || !element) return;
     const content = parseColour(getComputedStyle(element).color);
-    const behind = content ? backgroundBehind(element) : null;
+    // A toggle that is on is filled with its content colour: what counts is the colour around it.
+    const behind = content ? backgroundBehind((pressed && element.parentElement) || element) : null;
     if (!content || !behind) return;
     const ratio = contrastRatio(content, behind);
     if (ratio >= MIN_RATIO) return;
@@ -63,7 +65,7 @@ function useContentContrastDev(forwarded: ForwardedRef<HTMLElement>, props: Cont
         `${ratio.toFixed(1)}:1, below ${MIN_RATIO}:1. A transparent or icon-only button draws its focus line and its pressed plate ` +
         'in that colour (WCAG 1.4.11): give it a darker colour, or a lighter background.',
     );
-  }, [checked, className, variant, size]);
+  }, [checked, className, variant, size, pressed]);
   return ref;
 }
 

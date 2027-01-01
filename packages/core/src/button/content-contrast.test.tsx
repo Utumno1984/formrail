@@ -59,6 +59,15 @@ describe('Button content contrast warning (#1039)', () => {
     expect(warnings(warn)[0]).toContain('"Just below"');
   });
 
+  it('a toggle that is on is compared with the colour around its plate, not with the plate (#1116)', () => {
+    const warn = spyWarn();
+    const plate = (color: string): Partial<ButtonProps> => ({ pressed: true, style: { color, backgroundColor: color } });
+    render(ghost(plate('#1d2d3e'), 'Dark'));
+    expect(warn).not.toHaveBeenCalled();
+    render(ghost(plate('#c4cdd6'), 'Faint'));
+    expect(warnings(warn)).toEqual([expect.stringContaining('#c4cdd6 on the background #ffffff')]);
+  });
+
   it('walks the ancestors to the first opaque background', () => {
     const warn = spyWarn();
     // #c4cdd6 on a #f4f6f8 panel: ~1.5:1; on the page surface (white) it is 1.6:1: the ratios tell which one was read.

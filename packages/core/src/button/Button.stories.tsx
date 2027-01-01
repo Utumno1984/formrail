@@ -20,6 +20,18 @@ const saveIcon = (
   </svg>
 );
 
+const bell = 'M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4';
+const bellIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <path d={bell} />
+  </svg>
+);
+const bellOnIcon = (
+  <svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <path d={bell} />
+  </svg>
+);
+
 const meta = {
   title: 'Primitives/Button',
   component: Button,
@@ -42,6 +54,8 @@ const meta = {
     asChild: { control: false },
     leadingIcon: { control: false },
     trailingIcon: { control: false },
+    pressed: { control: 'inline-radio', options: [undefined, false, true] },
+    pressedIcon: { control: false },
     children: { control: 'text' },
   },
   args: { variant: 'secondary', size: 'md', disabled: false, disabledReason: '', children: 'Save', onClick: fn() },
@@ -57,7 +71,7 @@ export const Example: Story = {
 };
 
 /**
- * Controls: variant, size, disabled, label, `actionStatus`. The play function drives what the Controls toggle: a
+ * Controls: variant, size, disabled, label, `actionStatus`, `pressed` (`undefined`: not a toggle; for a toggle pick `secondary` or `ghost`). The play function drives what the Controls toggle: a
  * click reaches the Actions panel while enabled, and a disabled button receives neither focus from
  * Tab nor clicks. With `actionStatus` set to `pending` the button keeps the focus and the click runs nothing.
  */
@@ -440,6 +454,113 @@ export const FocusState: StoryObj<FocusStateArgs> = {
     if (args.ariaDisabled) await expect(args.onClick).not.toHaveBeenCalled();
     else await expect(args.onClick).toHaveBeenCalledTimes(1);
     await expect(marked).toHaveFocus();
+  },
+};
+
+interface ToggleArgs {
+  variant: 'secondary' | 'ghost';
+  initiallyPressed: boolean;
+  onClick: (pressed: boolean) => void;
+}
+
+/** One toggle as an app writes it: its own state, set in `onClick`. */
+function FollowToggle({ variant, initiallyPressed, onClick }: ToggleArgs) {
+  const [following, setFollowing] = useState(initiallyPressed);
+  return (
+    <div style={row}>
+      <Button
+        variant={variant}
+        pressed={following}
+        leadingIcon={bellIcon}
+        pressedIcon={bellOnIcon}
+        onClick={() => {
+          setFollowing(!following);
+          onClick(!following);
+        }}
+      >
+        Follow
+      </Button>
+      <Button variant={variant}>Share</Button>
+    </div>
+  );
+}
+
+const TOGGLE_ROWS: { state: string; props: Partial<ButtonProps> }[] = [
+  { state: 'Off', props: { pressed: false } },
+  { state: 'On', props: { pressed: true } },
+  { state: 'On, pending', props: { pressed: true, actionStatus: 'pending' } },
+  { state: 'On, disabled', props: { pressed: true, disabled: true } },
+];
+
+/**
+ * A toggle: `pressed` says whether it is on, `onClick` changes it. On, the button is a filled plate with its `pressedIcon`,
+ * the same for `secondary`, `ghost` and icon-only; the label and the box never change. The first button works: the play
+ * function turns it on and off again, and checks its name, icon, `aria-pressed` and box. Below, every state.
+ */
+export const Toggle: StoryObj<ToggleArgs> = {
+  tags: ['visual', 'visual-focus', 'visual-forced-colors'],
+  args: { variant: 'secondary', initiallyPressed: false, onClick: fn() },
+  parameters: { controls: { include: ['variant', 'initiallyPressed', 'onClick'] } },
+  argTypes: {
+    variant: { control: 'radio', options: ['secondary', 'ghost'] },
+    initiallyPressed: { control: 'boolean', description: 'Demo: the state the first button starts in.' },
+    onClick: { description: 'Click handler: change `pressed` here.' },
+  },
+  render: (args) => (
+    <div style={{ display: 'grid', gap: 24, justifyItems: 'start', color: 'var(--color-rop-text)' }}>
+      <FollowToggle key={String(args.initiallyPressed)} {...args} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, auto)', alignItems: 'center', gap: '12px 16px' }}>
+        <span />
+        {['secondary', 'ghost', 'icon'].map((title) => (
+          <Text key={title} variant="caption" as="span">
+            {title}
+          </Text>
+        ))}
+        {TOGGLE_ROWS.map(({ state, props }) => (
+          <div key={state} style={{ display: 'contents' }}>
+            <Text variant="caption" as="span">
+              {state}
+            </Text>
+            {(['secondary', 'ghost'] as const).map((variant) => (
+              <Button key={variant} {...(props as object)} variant={variant} leadingIcon={bellIcon} pressedIcon={bellOnIcon}>
+                Follow
+              </Button>
+            ))}
+            <Button {...(props as object)} size="icon-md" aria-label={`Follow, ${state}`} pressedIcon={bellOnIcon}>
+              {bellIcon}
+            </Button>
+          </div>
+        ))}
+        <Text variant="caption" as="span">
+          On, focused
+        </Text>
+        <Button pressed leadingIcon={bellIcon} pressedIcon={bellOnIcon} data-visual-focus="">
+          Follow
+        </Button>
+      </div>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const button = within(canvasElement).getAllByRole('button', { name: 'Follow' })[0]!;
+    const box = () => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      return [x, y, width, height].map(Math.round);
+    };
+    const filled = () => button.querySelector('svg')!.getAttribute('fill') !== 'none';
+    const rest = box();
+    const shows = async (pressed: boolean) => {
+      await expect(button).toHaveAttribute('aria-pressed', String(pressed));
+      await expect(button).toHaveAccessibleName('Follow');
+      await expect(filled()).toBe(pressed);
+      await expect(box()).toEqual(rest);
+    };
+    await shows(args.initiallyPressed);
+    for (const pressed of [!args.initiallyPressed, args.initiallyPressed]) {
+      await userEvent.click(button);
+      await shows(pressed);
+      await expect(args.onClick).toHaveBeenLastCalledWith(pressed);
+    }
+    await expect(args.onClick).toHaveBeenCalledTimes(2);
   },
 };
 
