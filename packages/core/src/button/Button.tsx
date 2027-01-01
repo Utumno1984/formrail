@@ -66,7 +66,7 @@ const UNAVAILABLE_FILLED = 'rop-btn-unavailable-fill';
 const UNAVAILABLE_CONTENT = 'rop-btn-unavailable';
 
 // The ghost variant and the `icon-xs` size are also read on their own, by `ghostIconXsButtonClass`.
-const GHOST = 'bg-transparent text-rop-primary rop-btn-ghost';
+const GHOST = 'bg-transparent text-rop-primary-text rop-btn-ghost';
 const GHOST_INLINE_PRESSED = 'rop-btn-ghost-inline-pressed';
 // Pressed or open, a transparent or icon-only button is a filled plate: the background takes the colour the content has
 // at rest (a danger icon, a consumer colour), so it must stay the element's `color`; what is drawn on it takes the
@@ -123,7 +123,7 @@ const SIZE_CLASS: Record<ButtonSize, string> = {
   // the width cap while `whitespace-nowrap` keeps it from wrapping would otherwise overflow
   // symmetrically on both sides, pushing roughly half the label off-screen to the left (invisible,
   // not just "overflowing" as documented below).
-  // `underline`: inline sits inside running text, where `text-rop-primary` on `text-rop-text` only
+  // `underline`: inline sits inside running text, where `text-rop-primary-text` on `text-rop-text` only
   // measures ~2.8:1 (WCAG 1.4.1/technique G183 wants 3:1 to rely on color alone) — permanent, not
   // `rop-hover:`, since the indicator must be visible without interacting. SVG icons ignore
   // text-decoration, so a leading/trailing icon is unaffected.

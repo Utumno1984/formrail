@@ -208,7 +208,7 @@ export const anchorBarLinkClass = /* @__PURE__ */ (() =>
   'px-3 py-3 text-rop-label font-[500] no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET_DEEP)();
 export const anchorBarLinkIdleClass = 'border-transparent text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
-export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary';
+export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary-text';
 
 // The panel with the whole message (#789). Popover from 640px: capped by the room around the control and by the visual
 // viewport (style); the text scrolls inside it. Radix Popover, as the other popovers of the system.

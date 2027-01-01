@@ -74,7 +74,7 @@ export const navLinkEnabledClass =
 // The current page: a tinted background, a heavier weight and a bar on the inline start edge (a shape, not only a
 // colour; a system colour under forced colours).
 export const navLinkActiveClass =
-  'bg-rop-primary-subtle font-semibold text-rop-primary rop-hover:bg-rop-primary-subtle-hover active:bg-rop-primary-subtle-hover ' +
+  'bg-rop-primary-subtle font-semibold text-rop-primary-text rop-hover:bg-rop-primary-subtle-hover active:bg-rop-primary-subtle-hover ' +
   "before:absolute before:inset-y-1.5 before:start-0 before:w-1 before:rounded-e-full before:bg-rop-primary before:content-[''] " +
   'forced-colors:before:bg-[Highlight]';
 // Disabled (#876): the label and the icon in the disabled grey, and a grey focus line.
@@ -92,8 +92,8 @@ export const mainClass = /* @__PURE__ */ (() =>
 // The skip link: always the first stop of the Tab order, transparent and not clickable until it has the focus,
 // then drawn over the start of the header (absolutely placed: nothing moves when it appears).
 export const skipLinkClass = /* @__PURE__ */ (() =>
-  'pointer-events-none absolute start-2 top-2 z-rop-sticky rounded-rop-md border border-solid border-rop-primary ' +
-  'bg-rop-surface px-3 py-2 font-rop-sans text-rop-body font-semibold text-rop-primary underline opacity-0 ' +
+  'pointer-events-none absolute start-2 top-2 z-rop-sticky rounded-rop-md border border-solid border-rop-primary-text ' +
+  'bg-rop-surface px-3 py-2 font-rop-sans text-rop-body font-semibold text-rop-primary-text underline opacity-0 ' +
   'focus:pointer-events-auto focus:opacity-100 ' +
   FOCUS_FILL_LINK)();
 

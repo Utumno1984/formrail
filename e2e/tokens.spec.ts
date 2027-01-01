@@ -39,7 +39,9 @@ test.describe('Foundations/Tokens', () => {
     const after = (name: string) => names[names.indexOf(`swatch-${name}`) + 1];
     expect(after('rop-surface-subtle')).toBe('swatch-rop-surface-pressed');
     expect(after('rop-primary')).toBe('swatch-rop-primary-hover');
-    expect(after('rop-primary-hover')).toBe('swatch-rop-primary-active');
+    expect(after('rop-primary-hover')).toBe('swatch-rop-primary-text-hover');
+    expect(after('rop-primary-text-hover')).toBe('swatch-rop-primary-active');
+    expect(after('rop-primary-active')).toBe('swatch-rop-primary-text-active');
     expect(after('rop-error')).toBe('swatch-rop-error-hover');
     expect(after('rop-error-hover')).toBe('swatch-rop-error-active');
     expect(after('rop-surface-pressed')).toBe('swatch-rop-readonly-surface');
