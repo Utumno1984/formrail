@@ -341,7 +341,9 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
           const forms = new Set<string>();
           for (const word of WORDS) {
             await setArgs(page, { labels: [`${word}!`, 'Edit', 'Duplicate', 'Delete~'] });
-            for (const width of [320, 360, 375, 412]) {
+            // One word at every 6px too: the title between 5rem and 4 is a matter of 16px, which the four widths can miss.
+            const every = text === 100 && word === 'Telecommunications' ? Array.from({ length: 21 }, (_, i) => 290 + 6 * i) : [];
+            for (const width of [320, 360, 375, 412, ...every]) {
               await size(page, width, 667);
               const room = width - 2 * rem;
               // "⋯", the gap, and the longest word with its border, without its padding.

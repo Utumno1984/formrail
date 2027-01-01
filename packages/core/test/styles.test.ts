@@ -364,6 +364,11 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-dl-display' &&
         // The room above the title of an ObjectPageHeader with actions (#1185), set by the header and read by its parts.
         name !== '--rop-object-page-header-lead' &&
+        // With actions given as data (#1185), set by that header and read by its parts: the gap before the actions, the least
+        // width of the title, and the narrowest header with the two side by side.
+        name !== '--rop-object-page-header-gap' &&
+        name !== '--rop-object-page-title-least' &&
+        name !== '--rop-object-page-one-row' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );

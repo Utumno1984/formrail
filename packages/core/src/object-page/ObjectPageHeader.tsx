@@ -124,7 +124,8 @@ export const ObjectPageHeader = /* @__PURE__ */ forwardRef<HTMLDivElement, Objec
   const header = (
     <div {...rest} ref={mergedRef} className={cn(headerClass, level === 1 && headerFirstLevelClass, className)}>
       <div className={headerIdentityClass}>
-        <div className={headerTitleRowClass}>
+        {/* Its height counts the room it leaves to the actions on the line under it. */}
+        <div className={headerTitleRowClass} style={{ boxSizing: 'border-box' }}>
           {back ? (
             <div className={headerLeadClass} style={contentBox}>
               <Back

@@ -109,7 +109,7 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:box-border ' +
+    '' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(var(--rop-object-page-one-row,0px)-100cqi)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
@@ -177,7 +177,7 @@ const expected: Record<string, string> = {
     'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end ' +
     '[&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
     '[&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink ' +
-    '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px))/2+0.875rem,0.875rem)] ' +
+    '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px)-1px)/2+0.875rem,0.875rem)] ' +
     'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
     'pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto ' +
     '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! ' +
