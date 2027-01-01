@@ -110,7 +110,7 @@ export const PickerOption = /* @__PURE__ */ forwardRef<HTMLDivElement, PickerOpt
       data-two-lines={description ? '' : undefined}
       className={cn(ROW, FOCUS_RING_ITEM)}
     >
-      {multiple ? <span className="flex items-center">{icon(selected ? boxChecked : boxEmpty, selected ? BOX_ON : BOX)}</span> : null}
+      {multiple ? <span className="flex items-center">{icon(selected ? boxChecked : boxEmpty, cn(selected ? BOX_ON : BOX, BOX_DISABLED))}</span> : null}
       <span className={ROW_TEXT}>
         <span className="min-w-0 flex-1">
           <span data-label={label} className={LABEL}>
@@ -119,16 +119,19 @@ export const PickerOption = /* @__PURE__ */ forwardRef<HTMLDivElement, PickerOpt
           {description ? <span className="block text-rop-body text-rop-text-muted">{description}</span> : null}
         </span>
         {/* Its room is there before the choice, for the same reason as the bold copy. The glyph ends at the margin. */}
-        {multiple ? null : icon(internalIcons.check, cn('-me-[4px] text-rop-primary', !selected && 'invisible'))}
+        {multiple ? null : icon(internalIcons.check, cn('-me-[4px] text-rop-primary forced-colors:text-inherit', !selected && 'invisible'))}
       </span>
     </div>
   );
 });
 
 // The box of the Checkbox at the size of this list, drawn: the row is the control, an input in it would be a second one.
-const BOX = 'text-rop-text-muted [--rop-picker-box:var(--color-rop-surface)] group-data-[disabled]/option:text-rop-disabled-content group-data-[disabled]/option:[--rop-picker-box:var(--color-rop-disabled-surface)]';
-const BOX_ON =
-  'text-rop-primary [--rop-picker-box:currentColor] forced-colors:text-[Highlight] group-data-[disabled]/option:text-rop-disabled-content group-data-[disabled]/option:[--rop-picker-box:var(--color-rop-disabled-surface)]';
+// With forced colours a drawing keeps its own, so each part names the system one the Checkbox has there.
+const BOX_DISABLED =
+  'group-data-[disabled]/option:text-rop-disabled-content group-data-[disabled]/option:[--rop-picker-box:var(--color-rop-disabled-surface)] ' +
+  'forced-colors:group-data-[disabled]/option:text-[GrayText] forced-colors:group-data-[disabled]/option:[--rop-picker-box:Canvas]';
+const BOX = 'text-rop-text-muted [--rop-picker-box:var(--color-rop-surface)] forced-colors:text-[ButtonText] forced-colors:[--rop-picker-box:Canvas]';
+const BOX_ON = 'text-rop-primary [--rop-picker-box:currentColor] forced-colors:text-[Highlight]';
 const square = /* @__PURE__ */ (() => <rect x="0.5" y="0.5" width="19" height="19" rx="3.5" fill="var(--rop-picker-box)" stroke="currentColor" />)();
 const boxEmpty = /* @__PURE__ */ (() => <svg viewBox="0 0 20 20">{square}</svg>)();
 const boxChecked = /* @__PURE__ */ (() => (
@@ -140,7 +143,7 @@ const boxChecked = /* @__PURE__ */ (() => (
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="stroke-rop-primary-contrast group-data-[disabled]/option:stroke-rop-disabled-content forced-colors:stroke-[HighlightText]"
+      className="stroke-rop-primary-contrast group-data-[disabled]/option:stroke-rop-disabled-content forced-colors:stroke-[HighlightText] forced-colors:group-data-[disabled]/option:stroke-[GrayText]"
     />
   </svg>
 ))();
@@ -152,7 +155,7 @@ export function PickerGroup({ label, children }: { label: string; children: Reac
     <div role="group" aria-labelledby={id} className="group/section [&>[role=option]]:scroll-mt-[calc(1.25rem+18px)]">
       <span
         id={id}
-        className="sticky top-0 block z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0"
+        className="sticky top-0 block z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0 forced-colors:[clip-path:inset(0_1px)]"
       >
         {label}
       </span>

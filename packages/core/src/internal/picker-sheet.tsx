@@ -26,6 +26,8 @@ const PANEL_FULL =
   'h-[calc(var(--rop-vv-h)-max(var(--rop-picker-gap),env(safe-area-inset-top)+8px))] max-h-none ' +
   '[--rop-picker-gap:8px] max-[559.98px]:[--rop-picker-gap:clamp(8px,(100vw_-_22.49rem)_*_999,40px)]';
 const PANEL_CONTENT = 'max-h-[calc(var(--rop-vv-h)*0.85)]';
+// With forced colours the line around the panel is drawn under the parts that stay in place: they leave its pixel free.
+const EDGE = 'forced-colors:[clip-path:inset(1px_1px_0_round_calc(var(--radius-rop-lg)_-_1px)_calc(var(--radius-rop-lg)_-_1px)_0_0)]';
 // Around title, search and close button: no box of its own on a narrow screen, where the title scrolls away and the search
 // does not.
 const TOP =
@@ -116,6 +118,12 @@ export function openInGesture(open: () => void, target: RefObject<HTMLElement | 
   target.current?.focus({ preventScroll: true });
 }
 
+/** What stays in place while the panel scrolls: the search, with the whole line where it shares one. */
+const barOf = (search: HTMLElement | null) => (search?.parentElement?.offsetHeight ? search.parentElement : search);
+
+/** In a list, the title of the group stays over the rows. */
+const marginOf = (el: Element) => parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+
 /** Around an element that had to be moved into view. */
 const REVEAL_GAP = 8;
 
@@ -127,16 +135,15 @@ const REVEAL_GAP = 8;
 function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | null) {
   if (!el || el === panel || !panel.contains(el)) return;
   const inSearch = !!search?.contains(el);
-  // The list and the footer go under the search when the panel scrolls: under the whole line, where there is one.
-  const stays = search?.parentElement?.offsetHeight ? search.parentElement : search;
+  // The list and the footer go under the search when the panel scrolls.
+  const stays = barOf(search);
   const underSearch = !!search && !inSearch && !!(search.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (box === panel || /auto|scroll/.test(getComputedStyle(box).overflowY)) {
       const { top, bottom } = el.getBoundingClientRect();
       const edges = box.getBoundingClientRect();
       const bar = box === panel && underSearch ? stays!.getBoundingClientRect() : null;
-      // In a list, the margin is the title of the group, which stays over the rows.
-      const margin = box === panel ? 0 : parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+      const margin = box === panel ? 0 : marginOf(el);
       const above = top - margin - Math.max(edges.top, bar?.bottom ?? edges.top);
       const below = bottom - edges.bottom;
       // Half a pixel: the edges of a scrolled box are not whole numbers.
@@ -162,18 +169,33 @@ function SearchRow({ open, row, children }: { open: boolean; row: RefObject<HTML
     }
   }, [open, row]);
   return (
-    <div ref={row} className={SEARCH_ROW}>
+    <div ref={row} className={cn(SEARCH_ROW, EDGE, 'min-[560px]:forced-colors:[clip-path:none]')}>
       {children}
     </div>
   );
 }
 
-/** Brings the chosen row to the middle of the list, if it is not in view. */
+/**
+ * Where the panel is too low for the list, the start of the list is above its edge or under the search. The list gives that
+ * part no row, so the first one too can be read without a scroll of the panel, which would take the footer away.
+ */
+function clearCovered(panel: HTMLElement, list: HTMLElement | null, search: HTMLElement | null) {
+  if (!list) return;
+  const edge = Math.max(panel.getBoundingClientRect().top, barOf(search)?.getBoundingClientRect().bottom ?? -Infinity);
+  const covered = edge - list.getBoundingClientRect().top;
+  // Less than 1px is rounding.
+  list.style.paddingTop = list.style.scrollPaddingTop = covered < 1 ? '' : `${covered}px`;
+}
+
+/** Brings the chosen row to the middle of the list, if it is not in view. One taller than its room shows its start. */
 function centreChosen(list: HTMLElement | null) {
-  const row = list?.querySelector('[role="option"][aria-selected="true"]')?.getBoundingClientRect();
-  if (!list || !row) return;
-  const { top, bottom } = list.getBoundingClientRect();
-  if (row.top < top || row.bottom > bottom) list.scrollTop += (row.top + row.bottom - top - bottom) / 2;
+  const option = list?.querySelector('[role="option"][aria-selected="true"]');
+  if (!list || !option) return;
+  const row = option.getBoundingClientRect();
+  const edges = list.getBoundingClientRect();
+  const top = edges.top + (parseFloat(list.style.paddingTop) || 0);
+  const above = row.top - marginOf(option) - top;
+  if (above < 0 || row.bottom > edges.bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - edges.bottom) / 2);
 }
 
 /**
@@ -192,11 +214,13 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
     // Where the list was put: a keyboard that comes leaves less of it, and the chosen row is centred again, until the
     // user scrolls.
     let placed = list.current?.scrollTop;
+    const clear = () => clearCovered(panel, list.current, search.current);
     const observer = new ResizeObserver(() => {
       const max = panel.scrollHeight - panel.clientHeight;
       const active = document.activeElement;
       if (panel.scrollTop >= last - 1 || search.current?.contains(active)) panel.scrollTop = max;
       last = max;
+      clear();
       if (list.current?.scrollTop === placed) {
         centreChosen(list.current);
         placed = list.current?.scrollTop;
@@ -204,7 +228,11 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
       reveal(panel, active, search.current);
     });
     observer.observe(panel);
-    return () => observer.disconnect();
+    panel.addEventListener('scroll', clear);
+    return () => {
+      observer.disconnect();
+      panel.removeEventListener('scroll', clear);
+    };
   }, [search, list]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
@@ -274,7 +302,7 @@ export function PickerSheet({
         >
           {searchable ? (
             // The close button before the search, as they are on a narrow screen.
-            <div className={TOP}>
+            <div className={cn(TOP, EDGE)}>
               <SheetHeader className={cn(HEADER, HEADER_WITH_SEARCH)}>
                 <SheetTitle className={cn(TITLE, TITLE_WITH_SEARCH)}>{title}</SheetTitle>
               </SheetHeader>
