@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoA11yViolations } from './helpers/a11y';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
 import { expectPlayToPass, gotoStory } from './helpers/story';
+import { VIEWPORTS } from './helpers/viewports';
 
 // `actionStatus` on Button: what only a browser can tell. How the slot is drawn decides the first two tests: the Object
 // Page finds an icon-only button by its direct `svg` child, and a press is lost when its target leaves the page.
@@ -146,4 +147,137 @@ test('forms: a pending submit or reset button does nothing; another submit butto
 test('the play function of the Playground passes at rest and while pending', async ({ page }) => {
   await expectPlayToPass(page, 'primitives-button--playground', 'actionStatus:success');
   await expectPlayToPass(page, 'primitives-button--playground', 'actionStatus:pending');
+});
+
+const box = (all: Element[]) =>
+  all.map((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return { name: el.getAttribute('aria-label') ?? el.textContent ?? '', values: [x, y, width, height] };
+  });
+
+for (const [viewport, width, height] of VIEWPORTS) {
+  test(`one box in every state: every variant, size and layout, and the neighbours, at ${viewport}, also with text at 200%`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await gotoStory(page, `${FIXTURES}geometry`);
+    const all = page.locator('#storybook-root :is(button, [data-neighbour])');
+    const textHeights: number[] = [];
+    for (const font of ['100%', '200%']) {
+      await setStatus(page, 'idle');
+      await page.evaluate(async (size) => {
+        document.documentElement.style.fontSize = size;
+        await document.fonts.ready;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }, font);
+      textHeights.push((await page.getByTestId('primary-md').boundingBox())!.height);
+      const rest = await all.evaluateAll(box);
+      expect(rest.length).toBeGreaterThan(40);
+      // The two-line case is one: taller than a button of one line.
+      expect((await page.getByTestId('two-lines').boundingBox())!.height).toBeGreaterThan(textHeights.at(-1)!);
+      for (const status of STATUSES) {
+        await setStatus(page, status);
+        await expect(page.locator('button[aria-busy="true"]')).toHaveCount(status === 'pending' ? await page.locator('#storybook-root button').count() : 0);
+        const moved = (await all.evaluateAll(box)).flatMap(({ name, values }, i) =>
+          values.some((value, j) => Math.abs(value - rest[i]!.values[j]!) > 0.5) ? [`${name}: ${rest[i]!.values} -> ${values}`] : [],
+        );
+        expect(moved, `${status}, text at ${font}`).toEqual([]);
+        // The slot is at the inline start, unmirrored.
+        const rtl = page.getByTestId('rtl');
+        const [button, shape] = [(await rtl.boundingBox())!, (await rtl.locator('svg').boundingBox())!];
+        expect(shape.x + shape.width / 2, status).toBeGreaterThan(button.x + button.width / 2);
+        // The spinner turns; every other shape has no transform of its own.
+        if (status !== 'pending') expect(await rtl.locator('svg').evaluate((el) => getComputedStyle(el).transform), status).toBe('none');
+      }
+    }
+    expect(textHeights[1]).toBeGreaterThan(textHeights[0]! * 1.4);
+  });
+}
+
+const paint = (page: Page, testId: string) =>
+  page.getByTestId(testId).evaluate((el) => {
+    const { color, backgroundColor, borderTopColor, opacity } = getComputedStyle(el);
+    return { color, backgroundColor, borderTopColor, opacity };
+  });
+
+test('pending has the colours of the button at rest, also under the pointer', async ({ page }) => {
+  await gotoStory(page, `${FIXTURES}geometry`);
+  for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
+    const id = `${variant}-md`;
+    await page.mouse.move(0, 0);
+    await setStatus(page, 'idle');
+    await settleMotion(page);
+    const rest = await paint(page, id);
+    await page.getByTestId(id).hover();
+    await settleMotion(page);
+    expect(await paint(page, id), `${variant}: the hover changes something at rest`).not.toEqual(rest);
+    await setStatus(page, 'pending');
+    await settleMotion(page);
+    expect(await paint(page, id), variant).toEqual(rest);
+  }
+});
+
+test('forced colours: the four shapes are drawn in the colour of the button, never GrayText while pending', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await gotoStory(page, `${FIXTURES}geometry`);
+  const grayText = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('span'));
+    probe.style.color = 'GrayText';
+    const { color } = getComputedStyle(probe);
+    probe.remove();
+    return color;
+  });
+  for (const status of STATUSES.slice(1)) {
+    await setStatus(page, status);
+    await settleMotion(page);
+    for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
+      const button = page.getByTestId(`${variant}-md`);
+      const shape = button.locator('svg');
+      await expect(shape, `${status} ${variant}`).toBeVisible();
+      const drawn = await shape.evaluate((el) => {
+        const surface = document.createElement('span');
+        surface.style.color = 'ButtonFace';
+        document.body.appendChild(surface);
+        const face = getComputedStyle(surface).color;
+        surface.remove();
+        return { stroke: getComputedStyle(el).stroke, colour: getComputedStyle(el.parentElement!).color, face };
+      });
+      expect(drawn.stroke, `${status} ${variant}`).toBe(drawn.colour);
+      expect(drawn.stroke, `${status} ${variant}`).not.toBe(drawn.face);
+      if (status === 'pending') expect(drawn.colour, variant).not.toBe(grayText);
+    }
+  }
+});
+
+test('reduced motion: the spinner is there and does not turn', async ({ page }) => {
+  await gotoStory(page, `${FIXTURES}geometry`);
+  await setStatus(page, 'pending');
+  const shape = page.getByTestId('primary-md').locator('svg');
+  const animation = () => shape.evaluate((el) => getComputedStyle(el).animationName);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await animation()).toBe('rop-spinner');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await animation()).toBe('none');
+  await expect(shape).toBeVisible();
+  expect((await shape.boundingBox())!.width).toBe(16);
+});
+
+test('a dialog closed with Escape while its button is pending gives the focus back to its opener, pending too', async ({ page }) => {
+  await gotoStory(page, `${FIXTURES}in-dialog`);
+  await button(page, 'Edit').click();
+  const dialog = page.getByRole('dialog', { name: 'Record 42' });
+  const save = dialog.getByRole('button', { name: 'Save' });
+  await save.focus();
+  await setStatus(page, 'pending');
+  await expect(save).toBeFocused();
+  await expect(save).toHaveAttribute('aria-busy', 'true');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(button(page, 'Edit')).toHaveAttribute('aria-busy', 'true');
+  await expect(button(page, 'Edit')).toBeFocused();
+});
+
+test('the play function of ActionStates and of AsyncAction, with either outcome first, passes', async ({ page }) => {
+  await gotoStory(page, 'primitives-button--action-states');
+  await expectNoA11yViolations(page);
+  await expectPlayToPass(page, 'primitives-button--async-action');
+  await expectPlayToPass(page, 'primitives-button--async-action', 'outcome:error');
 });
