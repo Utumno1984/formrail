@@ -68,5 +68,35 @@
     "value": "#e9edf1",
     "context": "\"key\":\"color.disabled-surface\",\"default\":\"#e9edf1\"",
     "reason": "Generated from tokens.css, where the same default has its own entry."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "named-color",
+    "value": "black",
+    "context": "--color-rop-primary-text-hover: var(--color-rop-primary-hover, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 80%, black))",
+    "reason": "The default of a primary text state (#1134): mixed with black like primary-hover and primary-active, there is no black token."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "named-color",
+    "value": "black",
+    "context": "\"key\":\"color.primary-text-hover\",\"default\":\"var(--color-rop-primary-hover, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 80%, black))\"",
+    "count": 2,
+    "reason": "Generated from tokens.css, where the same default has its own entry (default and derivedFrom)."
+  },
+  {
+    "file": "packages/core/src/styles/tokens.css",
+    "rule": "named-color",
+    "value": "black",
+    "context": "--color-rop-primary-text-active: var(--color-rop-primary-active, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 62%, black))",
+    "reason": "The default of a primary text state (#1134): mixed with black like primary-hover and primary-active, there is no black token."
+  },
+  {
+    "file": "packages/core/src/theme/theme-manifest.generated.ts",
+    "rule": "named-color",
+    "value": "black",
+    "context": "\"key\":\"color.primary-text-active\",\"default\":\"var(--color-rop-primary-active, color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) 62%, black))\"",
+    "count": 2,
+    "reason": "Generated from tokens.css, where the same default has its own entry (default and derivedFrom)."
   }
 ]
