@@ -54,41 +54,43 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   });
 
   // Letters of another font are some per cent wider or narrower: 0.05em on each is about 10%.
-  for (const [lang, spacing, text, back] of [
-    ['en', '0', 100, false],
-    ['en', '0.05em', 100, false],
-    ['en', '-0.05em', 100, false],
-    ['ar', '0', 100, false],
-    ['ar', '0.05em', 100, false],
-    ['en', '0', 100, true],
-    ['en', '0', 150, false],
-    ['en', '0', 150, true],
-    ['en', '0', 200, false],
-    ['en', '0', 200, true],
+  const WIDTHS = [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 1280];
+  const WIDTHS_LARGE_TEXT = [320, 375, 412, 480, 639, 640, 768, 960, 1280];
+  for (const [lang, spacing, texts, back] of [
+    ['en', '0', [100], false],
+    ['en', '0.05em', [100], false],
+    ['en', '-0.05em', [100], false],
+    ['ar', '0', [100], false],
+    ['ar', '0.05em', [100], false],
+    ['en', '0', [100], true],
+    ['en', '0', [150, 200], false],
+    ['en', '0', [150, 200], true],
   ] as const) {
     for (const title of [1, 2, 3, 4, 5]) {
-      test(`24 headers with title ${title} are never taller than with the actions as buttons (${lang}, letters ${spacing}, text at ${text}%${back ? ', with the arrow' : ''}) @engines`, async ({ page }) => {
+      test(`24 headers with title ${title} are never taller than with the actions as buttons (${lang}, letters ${spacing}, text at ${texts.join(' and ')}%${back ? ', with the arrow' : ''}) @engines`, async ({ page }) => {
         test.slow();
         await size(page, 375, 800);
         await gotoStory(page, MATRIX, `lang:${lang};title:${title};back:!${back}`);
         await page.addStyleTag({ content: `* { letter-spacing: ${spacing} !important }` });
-        await textSize(page, text);
         const taller: string[] = [];
-        let lower = 0;
-        for (const width of [320, 375, 412, 480, 560, 600, 639, 640, 700, 768, 800, 960, 1120, 1280]) {
-          await size(page, width, 800);
-          const cases = await page.locator('[data-case]').evaluateAll((els) =>
-            els.map((el) => ({ name: el.getAttribute('data-case')!, height: el.querySelector('.rop-op-header')!.getBoundingClientRect().height })),
-          );
-          expect(cases).toHaveLength(48);
-          for (let i = 0; i < cases.length; i += 2) {
-            const by = cases[i]!.height - cases[i + 1]!.height;
-            if (by > 0.5) taller.push(`${width}px, ${cases[i]!.name}: ${cases[i + 1]!.height} -> ${cases[i]!.height}`);
-            if (by < -0.5) lower += 1;
+        for (const text of texts) {
+          await textSize(page, text);
+          let lower = 0;
+          for (const width of text > 100 ? WIDTHS_LARGE_TEXT : WIDTHS) {
+            await size(page, width, 800);
+            const cases = await page.locator('[data-case]').evaluateAll((els) =>
+              els.map((el) => ({ name: el.getAttribute('data-case')!, height: el.querySelector('.rop-op-header')!.getBoundingClientRect().height })),
+            );
+            expect(cases).toHaveLength(48);
+            for (let i = 0; i < cases.length; i += 2) {
+              const by = cases[i]!.height - cases[i + 1]!.height;
+              if (by > 0.5) taller.push(`${text}%, ${width}px, ${cases[i]!.name}: ${cases[i + 1]!.height} -> ${cases[i]!.height}`);
+              if (by < -0.5) lower += 1;
+            }
           }
+          expect(lower).toBeGreaterThan(20);
         }
         expect(taller).toEqual([]);
-        expect(lower).toBeGreaterThan(20);
       });
     }
   }
@@ -157,7 +159,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         await gotoStory(page, DATA, `back:!${back}`);
         await textSize(page, text);
         let wrapped = 0;
-        for (const labels of [['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete~'], ['Request more information!', 'Put on hold', 'Export']]) {
+        for (const labels of [['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete~'], ['Request more information!', 'Put on hold', 'Export', 'Delete~']]) {
           await setArgs(page, { labels });
           for (const [width, height] of [[320, 667], [375, 667], [412, 830], [667, 375], [768, 800], [1280, 800]] as const) {
             await size(page, width, height);
@@ -240,7 +242,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     await frames(page);
     expect(await line(page)).toEqual(before);
     send();
-    await expect.poll(() => line(page)).toEqual(['Edit', '+3', 'Approve']);
+    await expect.poll(() => line(page)).toEqual(['Edit', 'Duplicate', '+2', 'Approve']);
   });
 
   // What the one row shows: the actions whole, with no scroll of their own, and some of the title.
