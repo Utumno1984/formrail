@@ -1,8 +1,8 @@
-import { forwardRef, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
+import { forwardRef, type ComponentType, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn } from '../utils/cn';
 import { FilterPills } from './FilterPills';
 import { barClass, barInReportClass, groupInPanelClass, searchFieldClass } from './list-report-filter-bar-styles';
-import { SearchField } from './SearchField';
+import { SearchField, type SearchFieldInternalProps, type SearchFieldProps } from './SearchField';
 import type { UseListReportReturn } from './types';
 
 export type ListReportFilterBarProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
@@ -35,6 +35,9 @@ export type ListReportFilterBarProps<Row> = Omit<HTMLAttributes<HTMLDivElement>,
   showSearch?: boolean;
 };
 
+// The field with the prop only this bar gives it.
+const BarSearchField = SearchField as ComponentType<SearchFieldProps & SearchFieldInternalProps>;
+
 /** @internal Only `ListReportFrame` passes it: what replaces the pills in a narrow report. */
 export interface ListReportFilterBarInternalProps {
   panel?: ReactNode;
@@ -64,7 +67,14 @@ function ListReportFilterBarImpl<Row>(props: ListReportFilterBarProps<Row> & Lis
       className={cn(barClass, panel ? barInReportClass : undefined, className)}
     >
       {showSearch ? (
-        <SearchField table={table} label={searchLabel} placeholder={searchPlaceholder} clearLabel={clearSearchLabel} className={searchFieldClass} />
+        <BarSearchField
+          table={table}
+          label={searchLabel}
+          placeholder={searchPlaceholder}
+          clearLabel={clearSearchLabel}
+          className={searchFieldClass}
+          inBar
+        />
       ) : null}
       <FilterPills table={table} label={filtersLabel} className={panel ? groupInPanelClass : undefined} />
       {panel}

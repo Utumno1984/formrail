@@ -47,8 +47,11 @@ export const searchFieldClass =
   'w-full min-w-0 sm:w-72 @max-[40rem]/list-report:w-full @min-[40rem]/list-report:@max-[48rem]/list-report:w-auto';
 
 // A column, so that the input is a stretched flex item (the library has no box-sizing reset: no `w-full` on it).
-export const searchBoxClass =
-  'relative flex min-w-0 flex-col @min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
+export const searchBoxClass = 'relative flex min-w-0 flex-col';
+// Only for the field the filter bar composes: its column in a List Report between 640 and 768px (see
+// `searchFieldClass`). A field placed elsewhere in such a report keeps the width of its container.
+export const searchBoxInBarClass =
+  '@min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
 
 // The native clear button of a search input is hidden: the system has its own, with a name.
 // Under a finger it is as tall as the buttons next to it. The text starts after the icon (38px from the outer edge) and

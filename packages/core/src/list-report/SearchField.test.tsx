@@ -7,6 +7,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SearchField, type SearchFieldProps } from './SearchField';
 import type { ListReportColumn, UseListReportOptions } from './types';
 import { useListReport } from './use-list-report';
+import { OwnSearchSource } from './SearchFieldOwnSource.example';
+
+// The example imports the package by name: the sources, not the built `dist`.
+vi.mock('@formrail/core', async () => ({ SearchField: (await import('./SearchField')).SearchField }));
 
 afterEach(() => {
   cleanup();
@@ -243,6 +247,50 @@ describe('SearchField', () => {
     await userEvent.type(screen.getByRole('searchbox'), 'b{Enter}');
     expect(setSearchDraft).toHaveBeenCalledWith('ab');
     expect(commitSearch).toHaveBeenCalledOnce();
+  });
+
+  it('the copy-paste source of your own applies the empty text on the clear button and on Escape', async () => {
+    render(<OwnSearchSource />);
+    const input = screen.getByRole('searchbox', { name: 'Search names' });
+    await userEvent.type(input, 'delta{Enter}');
+    expect(listed('Names')).toEqual(['Delta Summary']);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(input).toHaveValue('');
+    expect(listed('Names')).toHaveLength(3);
+    await userEvent.type(input, 'amber{Enter}');
+    expect(listed('Names')).toEqual(['Amber Plan']);
+    await userEvent.keyboard('{Escape}');
+    expect(input).toHaveValue('');
+    expect(listed('Names')).toHaveLength(3);
+  });
+
+  it('a paste with line breaks in the middle of the text, and over a selection, replaces only that range', () => {
+    render(<Harness options={{ searchCommitDelay: null }} />);
+    const input = screen.getByRole('searchbox') as HTMLInputElement;
+    input.focus();
+    const paste = (text: string) => fireEvent.paste(input, { clipboardData: { getData: () => text } });
+    fireEvent.change(input, { target: { value: 'abcd' } });
+    input.setSelectionRange(2, 2);
+    paste('x\ny');
+    expect(input).toHaveValue('abx ycd');
+    fireEvent.change(input, { target: { value: 'abcdef' } });
+    input.setSelectionRange(1, 5);
+    paste('x\ny');
+    expect(input).toHaveValue('ax yf');
+  });
+
+  it('an empty placeholder stays empty: only a missing one falls back to the label', () => {
+    render(<Harness field={{ placeholder: '' }} />);
+    expect(screen.getByRole('searchbox')).toHaveAttribute('placeholder', '');
+  });
+
+  it('a consumed Escape is also default-prevented; with an empty draft it is not', () => {
+    render(<Harness options={{ defaultSearchQuery: 'verdi' }} />);
+    const input = screen.getByRole('searchbox');
+    input.focus();
+    // `fireEvent` returns false when the default was prevented.
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
+    expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
   });
 
   it('ref points to the input: an object ref and a callback ref, attached once', async () => {

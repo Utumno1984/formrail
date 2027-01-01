@@ -6,8 +6,10 @@ import {
   type ChangeEvent,
   type ClipboardEvent,
   type CSSProperties,
+  type ForwardRefExoticComponent,
   type KeyboardEvent,
   type Ref,
+  type RefAttributes,
 } from 'react';
 import { Button } from '../button/Button';
 import { Field } from '../field/Field';
@@ -19,6 +21,7 @@ import { composeRefs } from '../utils/compose-refs';
 import {
   clearButtonClass,
   searchBoxClass,
+  searchBoxInBarClass,
   searchFieldRootClass,
   searchIconClass,
   searchInputClass,
@@ -27,8 +30,13 @@ import type { UseListReportReturn } from './types';
 
 export interface SearchFieldProps {
   /**
-   * The search state, in the shape of what `useListReport` returns: the field shows `searchDraft` and
-   * calls the two setters. Any source with these three members works.
+   * The search state, in the shape of what `useListReport` returns: the field shows `searchDraft`, and calls
+   * `setSearchDraft` while the user types and `commitSearch` to apply it.
+   *
+   * A source of your own must keep one rule: `commitSearch` applies the last value passed to `setSearchDraft`,
+   * also before a new render (keep it in a ref). The clear button and Escape call `setSearchDraft('')` and
+   * `commitSearch()` in the same gesture: a `commitSearch` that reads state of the last render applies the old
+   * text again. The "Your own search source" story has the code.
    */
   table: Pick<UseListReportReturn<unknown>, 'searchDraft' | 'setSearchDraft' | 'commitSearch'>;
   /**
@@ -52,13 +60,18 @@ export interface SearchFieldProps {
   style?: CSSProperties;
 }
 
+/** @internal Only `ListReportFilterBar` passes it: the field takes the column of the bar. */
+export interface SearchFieldInternalProps {
+  inBar?: boolean;
+}
+
 const isComposing = (event: KeyboardEvent | globalThis.KeyboardEvent): boolean => {
   const native = 'nativeEvent' in event ? event.nativeEvent : event;
   return native.isComposing || native.keyCode === 229;
 };
 
-function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
-  const { table, label = 'Search', placeholder, clearLabel = 'Clear search', className, style } = props;
+function SearchFieldImpl(props: SearchFieldProps & SearchFieldInternalProps, ref: Ref<HTMLInputElement>) {
+  const { table, label = 'Search', placeholder, clearLabel = 'Clear search', className, style, inBar } = props;
   const { searchDraft, setSearchDraft, commitSearch } = table;
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Stable while the caller's ref is: React would otherwise detach and attach it at every render.
@@ -123,7 +136,7 @@ function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
 
   return (
     <Field label={label} hideLabel reserveMessageSpace={false} className={cn(searchFieldRootClass, className)} style={style}>
-      <div className={searchBoxClass}>
+      <div className={inBar ? cn(searchBoxClass, searchBoxInBarClass) : searchBoxClass}>
         <Input
           ref={setInput}
           type="search"
@@ -151,7 +164,8 @@ function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
 
 /**
  * The search box of a list, on its own: a `Field` + `Input` wired to `useListReport`, with no state of its own.
- * `ref` points to the input. It fills the width of its container.
+ * `ref` points to the input. It fills the width of its container; in a flex row, give it `flex-1` (or a
+ * width), and it shrinks with the row.
  *
  * - Typing edits `searchDraft`; Enter commits at once (it never submits an enclosing form, and is ignored
  *   while an IME is composing), otherwise `searchCommitDelay` of the hook does.
@@ -160,4 +174,6 @@ function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
  * - A line break in pasted text becomes a space.
  * - It keeps itself clear of the on-screen keyboard.
  */
-export const SearchField = /* @__PURE__ */ forwardRef(SearchFieldImpl);
+export const SearchField = /* @__PURE__ */ forwardRef(SearchFieldImpl) as ForwardRefExoticComponent<
+  SearchFieldProps & RefAttributes<HTMLInputElement>
+>;

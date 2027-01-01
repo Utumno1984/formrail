@@ -12,6 +12,7 @@ import { Switch } from '../switch/Switch';
 import type { IsoDate } from '../calendar/date-math';
 import { ListReportTable } from './ListReportTable';
 import { SearchField } from './SearchField';
+import { ListReport } from './ListReport';
 import type { ListReportColumn } from './types';
 import { useListReport } from './use-list-report';
 import { useListReportUrlState } from './use-list-report-url-state';
@@ -125,7 +126,7 @@ export const Playground: Story = {
     await waitFor(() => expect(dataRows(canvas)).toHaveLength(matching('indigo').length));
     // With a delay of 0 each keystroke is committed.
     if ((args.searchCommitDelay as unknown) !== 0) await expect(args.onSearchQueryChange).toHaveBeenCalledTimes(1);
- await expect(args.onSearchQueryChange).toHaveBeenCalledWith('indigo');
+    await expect(args.onSearchQueryChange).toHaveBeenCalledWith('indigo');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(dataRows(canvas)).toHaveLength(RECORDS.length));
     await expect(search).toHaveValue('');
@@ -166,7 +167,8 @@ function CustomControlDemo() {
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
         {cell('14rem', <SearchField table={table} placeholder="Search records" />)}
         {/* The two dates wrap as a pair, so that on a phone they are equally wide. */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 22rem', minWidth: 0, gap: 12 }}>
+        {/* The basis holds the two 11rem dates and the gap between them: with less they would stack mid-row. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 calc(22rem + 12px)', minWidth: 0, gap: 12 }}>
           {cell(
             '11rem',
             <Field label="Created from" reserveMessageSpace={false}>
@@ -206,6 +208,48 @@ export const NextToCustomControl: Story = {
     // No match leaves one row: the message of the empty table.
     await waitFor(() => expect(dataRows(canvas)).toHaveLength(Math.max(left, 1)));
   },
+};
+
+/**
+ * A search source of your own instead of `useListReport`: `commitSearch` reads the text from a ref, so that the
+ * clear button and Escape, which set and commit in one gesture, apply the empty text.
+ */
+export const OwnSource: Story = {
+  name: 'Your own search source',
+  tags: ['!visual'],
+  ...exampleStory('SearchFieldOwnSource.example.tsx'),
+};
+
+function ToolbarDemo() {
+  const table = useListReport<DemoRecord>({ rows: RECORDS, columns: COLUMNS, getRowId: (r) => r.id });
+  return (
+    <div style={PAGE}>
+      <ListReport title="Records" table={table} toolbarStart={<SearchField table={table} className="demo-toolbar-search" style={{ width: 480 }} placeholder="Search records" />} />
+    </div>
+  );
+}
+
+/** Fixture of the e2e suite: the field, 480px wide, in the place of the bar of a `ListReport` (`toolbarStart`). */
+export const InToolbarStart: Story = {
+  parameters: NO_CONTROLS,
+  render: () => <ToolbarDemo />,
+};
+
+function NarrowRowDemo() {
+  const table = useListReport<DemoRecord>({ rows: RECORDS, columns: COLUMNS, getRowId: (r) => r.id });
+  return (
+    <div style={PAGE}>
+      <div data-testid="narrow-row" style={{ display: 'flex', width: 120 }}>
+        <SearchField table={table} />
+      </div>
+    </div>
+  );
+}
+
+/** Fixture of the e2e suite: a flex row narrower than the input's own width. */
+export const InNarrowRow: Story = {
+  parameters: NO_CONTROLS,
+  render: () => <NarrowRowDemo />,
 };
 
 /** Fixture of the e2e suite: the search box inside a form that Enter must not submit. */

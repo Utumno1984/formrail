@@ -158,6 +158,69 @@ test.describe('Data/SearchField', () => {
     await expect(calls).toHaveText('zzzz, ');
   });
 
+  // Between 640 and 768px the filter bar gives its own field a column of 18rem at most: a field the page puts in the
+  // place of the bar keeps the width of its container.
+  for (const width of [620, 700, 760, 900]) {
+    test(`in the toolbarStart of a ${width}px List Report the input is as wide as the field, with the clear button inside`, async ({ page }) => {
+      await page.setViewportSize({ width: width + 32, height: 830 });
+      await gotoStory(page, STORY('in-toolbar-start'));
+      await search(page).fill('indigo');
+      const field = page.locator('.demo-toolbar-search');
+      // Wider than the column of the bar (18rem), then narrower than its 12rem minimum.
+      for (const size of [480, 160]) {
+        await field.evaluate((el: HTMLElement, px) => (el.style.width = `${px}px`), size);
+        const [root, input, button] = [await box(field), await box(search(page)), await box(clear(page))];
+        expect(root.width).toBe(size);
+        expect(Math.abs(input.width - root.width)).toBeLessThanOrEqual(1);
+        expect(button.x).toBeGreaterThan(input.x);
+        expect(button.x + button.width).toBeLessThanOrEqual(input.x + input.width);
+      }
+    });
+  }
+
+  test('in a flex row narrower than its input the field shrinks with the row', async ({ page }) => {
+    await gotoStory(page, STORY('in-narrow-row'));
+    const row = await box(page.getByTestId('narrow-row'));
+    const input = await box(search(page));
+    expect(row.width).toBe(120);
+    expect(input.width).toBeLessThanOrEqual(row.width);
+    expect(input.x + input.width).toBeLessThanOrEqual(row.x + row.width);
+  });
+
+  // The two dates of the story are a pair: side by side wherever the page holds them, on the line of the search.
+  for (const width of [632, 768]) {
+    test(`next to custom controls at ${width}px the two dates are side by side`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 830 });
+      await gotoStory(page, STORY('next-to-custom-control'));
+      const from = await box(page.getByRole('textbox', { name: 'Created from' }));
+      const to = await box(page.getByRole('textbox', { name: 'Created to' }));
+      expect(to.y).toBe(from.y);
+      expect(to.x).toBeGreaterThan(from.x + from.width);
+      if (width === 768) expect((await box(search(page))).y).toBe(from.y);
+    });
+  }
+
+  test('a paste with a line break is one step of the undo history', async ({ page }) => {
+    await gotoStory(page, STORY('inside-form'));
+    // Copied from a text area, as a reader would: no clipboard permission needed.
+    await page.evaluate(() => {
+      const source = document.body.appendChild(document.createElement('textarea'));
+      source.value = 'one\ntwo';
+      source.select();
+    });
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.evaluate(() => document.querySelector('textarea')!.remove());
+    await search(page).click();
+    await page.keyboard.type('ab ');
+    // Moving the caret ends the undo step of the typing.
+    await page.keyboard.press('Home');
+    await page.keyboard.press('End');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(search(page)).toHaveValue('ab one two');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(search(page)).toHaveValue('ab ');
+  });
+
   test.describe('touch', () => {
     test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
 
