@@ -139,10 +139,10 @@ function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | nu
       const margin = box === panel ? 0 : parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
       const above = top - margin - Math.max(edges.top, bar?.bottom ?? edges.top);
       const below = bottom - edges.bottom;
-      // A list that has the focus fills its scroller: there is nothing to bring.
-      if (above < -0.5 && below > 0.5) continue;
       // Half a pixel: the edges of a scrolled box are not whole numbers.
-      if (above < -0.5 || below > 0.5) {
+      // What fills its room, as a list that has the focus, stays where the user, or the chosen row, put it.
+      const fills = above < -0.5 && below > -0.5;
+      if (!fills && (above < -0.5 || below > 0.5)) {
         // The search brings the list and the footer with it, as at the opening. An element taller than its room shows
         // its start.
         if (inSearch && box === panel) box.scrollTop = box.scrollHeight;

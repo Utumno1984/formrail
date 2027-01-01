@@ -479,6 +479,26 @@ describe('PickerSheet', () => {
       expect(around.map((el) => el.scrollTop)).toEqual([0, 0]);
     });
 
+    it('the chosen row, out of view, is in the middle at the opening and after a keyboard, until the user scrolls', () => {
+      const { list, resize } = layout();
+      const row = screen.getByText('Milan');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', 'true');
+      // What has the focus is as tall as all the rows, as a list is: it must not be brought back to its start.
+      const rows = screen.getByText('Rome');
+      rows.getBoundingClientRect = () => new DOMRect(0, 540 - 400 - list.scrollTop, 100, 600);
+      focus(rows);
+      resize();
+      // 1000 to 1044, in a list of 540 to 640.
+      expect(list.scrollTop).toBe(432);
+      row.getBoundingClientRect = () => new DOMRect(0, 1100 - 400 - list.scrollTop, 100, 44);
+      resize(290);
+      expect(list.scrollTop).toBe(500);
+      list.scrollTop = 20;
+      resize(300);
+      expect(list.scrollTop).toBe(20);
+    });
+
     it('is not watched any more once closed', () => {
       const { dialog, resize } = layout();
       resize();
