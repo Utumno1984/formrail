@@ -80,6 +80,24 @@ test.describe('Data/FilterPills', () => {
     });
   }
 
+  test('a label longer than a 320px page wraps inside its pill, never cut', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await gotoStory(page, STORY('long-label'));
+    const radio = page.getByRole('radio');
+    const { right, cut, lines } = await radio.evaluate((el) => {
+      const label = el.firstElementChild as HTMLElement;
+      return {
+        right: el.getBoundingClientRect().right,
+        cut: el.scrollWidth - el.clientWidth,
+        lines: Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight)),
+      };
+    });
+    expect(lines).toBeGreaterThan(1);
+    expect(cut).toBeLessThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(320 - 16);
+    await expectNoHorizontalOverflow(page.locator('#storybook-root'));
+  });
+
   test.describe('touch', () => {
     test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 

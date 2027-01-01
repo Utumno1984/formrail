@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
@@ -102,6 +102,23 @@ describe('FilterPills', () => {
     expect(all).toHaveFocus();
     expect(checked()).toEqual([true, false, false]);
     expect(stops()).toEqual([0, -1, -1]);
+  });
+
+  it('arrows, Home and End with Ctrl, Alt or Meta are left to the browser; alone their default is prevented', () => {
+    const setFilter = vi.fn();
+    render(<FilterPills table={{ filters: FILTERS, filter: 'open', setFilter }} />);
+    const open = radios()[1]!;
+    open.focus();
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End']) {
+      for (const modifier of ['ctrlKey', 'altKey', 'metaKey']) {
+        // `fireEvent` returns false when the default was prevented.
+        expect(fireEvent.keyDown(open, { key, [modifier]: true })).toBe(true);
+      }
+    }
+    expect(setFilter).not.toHaveBeenCalled();
+    expect(open).toHaveFocus();
+    // Alone, each arrow is consumed: the page does not scroll.
+    for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End']) expect(fireEvent.keyDown(open, { key })).toBe(false);
   });
 
   it('in dir="rtl" Right and Left are swapped', async () => {

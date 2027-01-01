@@ -115,3 +115,22 @@ export const Default: Story = {
   parameters: { controls: { disable: true } },
   render: () => <Demo />,
 };
+
+const LONG_FILTER: ListReportFilter<DemoRecord>[] = [
+  { id: 'long', label: 'Records waiting for the second approval of the regional purchasing office before the end of the month' },
+];
+
+function LongLabelDemo() {
+  const table = useListReport<DemoRecord>({ rows: RECORDS, columns: COLUMNS, getRowId: (r) => r.id, filters: LONG_FILTER });
+  return (
+    <div style={PAGE}>
+      <FilterPills table={table} label="Status" />
+    </div>
+  );
+}
+
+/** Fixture of the e2e suite: one pill whose label is longer than a phone is wide. */
+export const LongLabel: Story = {
+  parameters: { controls: { disable: true } },
+  render: () => <LongLabelDemo />,
+};
