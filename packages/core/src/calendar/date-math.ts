@@ -314,6 +314,62 @@ export function getKeyboardTarget(
   }
 }
 
+/** The panel of years: 24 of them, in 4 columns and 6 rows. */
+export const YEARS_PER_PAGE = 24;
+
+/** First year of the page of the years panel that shows `year` (2026 is on 2016-2039). */
+export const yearPageOf = (year: number): number => Math.floor(year / YEARS_PER_PAGE) * YEARS_PER_PAGE;
+
+/** True when at least one month of `year` is navigable (see `isMonthNavigable`). */
+export function isYearNavigable(year: number, limits: DateLimits): boolean {
+  if (year < MIN_YEAR || year > MAX_YEAR) return false;
+  // From January, `clampMonth` stays, or goes to the month of `min` or `max`: in this year when the year has an allowed month.
+  return Number(clampMonth(formatIsoMonth(year, 1), limits).slice(0, 4)) === year;
+}
+
+/**
+ * The month one year before (`-1`) or after (`1`) `month`, moved to the nearest month `min`/`max` allow. `null` when no
+ * month in that direction is allowed.
+ */
+export function stepYear(month: IsoMonth, direction: -1 | 1, limits: DateLimits): IsoMonth | null {
+  const target = clampMonth(addMonthsToMonth(month, 12 * direction) ?? monthOf(direction < 0 ? FIRST_DATE : LAST_DATE), limits);
+  return (direction < 0 ? target < month : target > month) ? target : null;
+}
+
+/**
+ * The page before (`-1`) or after (`1`) `page` in the years panel, or the nearest one with an allowed year; `null` when
+ * there is none in that direction.
+ */
+export function stepYearPage(page: number, direction: -1 | 1, limits: DateLimits): number | null {
+  const year = direction < 0 ? page - 1 : page + YEARS_PER_PAGE;
+  if (year < MIN_YEAR || year > MAX_YEAR) return null;
+  const target = yearPageOf(Number(clampMonth(formatIsoMonth(year, 1), limits).slice(0, 4)));
+  return (target - page) * direction > 0 ? target : null;
+}
+
+/**
+ * How many items a key moves the focus in a panel of `columns` columns, from the item at `index`: arrows by one item or
+ * one row (left/right swapped when `rtl`), Home/End to the start/end of the row. 0 for the page keys.
+ */
+export function getPanelStep(index: number, key: GridNavigationKey, columns: number, rtl: boolean): number {
+  switch (key) {
+    case 'ArrowLeft':
+      return rtl ? 1 : -1;
+    case 'ArrowRight':
+      return rtl ? -1 : 1;
+    case 'ArrowUp':
+      return -columns;
+    case 'ArrowDown':
+      return columns;
+    case 'Home':
+      return -(index % columns);
+    case 'End':
+      return columns - 1 - (index % columns);
+    default:
+      return 0;
+  }
+}
+
 /** Today's calendar date in the runtime's local time zone (what the user's wall clock shows). */
 export function localToday(now: Date = new Date()): IsoDate {
   return formatIsoDate({ year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() });
