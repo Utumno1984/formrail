@@ -209,7 +209,10 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   5rem, the actions the rest, wrapped between words and with no sideways scroll; with a header narrower than 16rem (text at
   200% on a phone) the title is on a line of its own above them. While the menu is open the actions stay where they are and
   shrink when the header does. A press that closes the menu is followed by the new split 400ms after the last click, so that
-  a double click is always on one action.
+  a double click is always on one action; at once when the pressed action is gone, and then no action takes a click for 400ms.
+  The buttons and "⋯" are all as tall as the tallest one, at any text size. The header is a size container, which has no natural
+  width: where the page is as wide as its content it asks for the width of the window (`contain-intrinsic-inline-size`) and gets
+  what there is.
 - **Sticky save-bar**: the height occupied by the footer must be reserved even before it
   appears/disappears (dirty → non-dirty), so as not to make the scrollable content above jump.
 

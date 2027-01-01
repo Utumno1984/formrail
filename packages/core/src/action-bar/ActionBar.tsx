@@ -317,7 +317,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   // Its click can put other actions in the place of these ("Edit": "Save" and "Cancel"). With the button gone there is nothing
   // to wait for: the new ones are split at once, before they are painted, and do not take the second click of a double one.
   useIsomorphicLayoutEffect(() => {
-    if (open || !frozen || pressed.current?.isConnected !== false) return;
+    if (!frozen || pressed.current?.isConnected !== false) return;
     deafUntil.current = performance.now() + CLICK_WAIT;
     setFrozen(null);
   });
