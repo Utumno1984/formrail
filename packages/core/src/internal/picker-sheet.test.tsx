@@ -544,13 +544,20 @@ describe('PickerSheet', () => {
       dialog.scrollTop = 560;
       fireEvent.scroll(dialog);
       expect(list.style.paddingTop).toBe('92px');
+      dialog.scrollTop = 470;
+      fireEvent.scroll(dialog);
+      expect(list.style.paddingTop).toBe('2px');
       dialog.scrollTop = 468.5;
       fireEvent.scroll(dialog);
       expect(list.style.paddingTop).toBe('');
+      // The edge of the panel, where nothing stays below it.
       dialog.scrollTop = 560;
-      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      searchBox().parentElement!.getBoundingClientRect = () => new DOMRect(0, -100, 100, 80);
       fireEvent.scroll(dialog);
-      expect(list.style.paddingTop).toBe('');
+      expect(list.style.paddingTop).toBe('20px');
+      const removed = vi.spyOn(dialog, 'removeEventListener');
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      expect(removed.mock.calls.filter(([type]) => type === 'scroll')).toHaveLength(1);
     });
 
     it('a chosen row is placed in what is left of the list by the search', () => {
