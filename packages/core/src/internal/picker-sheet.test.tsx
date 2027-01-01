@@ -290,12 +290,13 @@ describe('PickerSheet', () => {
           }
         },
       );
-      render(
+      const host = () => (
         <Host title={<button type="button">City</button>} footer={<button type="button">Done</button>}>
           <button type="button">Rome</button>
           <button type="button">Milan</button>
-        </Host>,
+        </Host>
       );
+      const { rerender } = render(host());
       const size = { height: 300, content: CONTENT, list: 100 };
       const scroller = (el: HTMLElement, content: () => number, visible: () => number) => {
         let position = 0;
@@ -348,7 +349,7 @@ describe('PickerSheet', () => {
         size.content = content;
         act(() => observers.get(footer)!());
       };
-      return { dialog, list, close, done, footer, size, resize, resizeList, resizeFooter, watched };
+      return { dialog, list, close, done, footer, size, resize, resizeList, resizeFooter, watched, rerender: () => rerender(host()) };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -597,7 +598,7 @@ describe('PickerSheet', () => {
     it('the parts that get smaller a moment after the panel leave the chosen row in the middle', () => {
       const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
       vi.stubGlobal('visualViewport', view);
-      const { dialog, list, resize } = layout();
+      const { dialog, list, resize, rerender } = layout();
       const keyboard = (height: number) =>
         act(() => {
           view.height = window.innerHeight - height;
@@ -609,8 +610,10 @@ describe('PickerSheet', () => {
       keyboard(300);
       expect(dialog).toHaveAttribute('data-keyboard');
       expect(list.scrollTop).toBe(12);
-      // Only when it comes.
+      // Only when it comes: not with a choice, nor when it goes.
       choose(list, 50, 44);
+      rerender();
+      expect(list.scrollTop).toBe(12);
       keyboard(0);
       expect(dialog).not.toHaveAttribute('data-keyboard');
       expect(list.scrollTop).toBe(12);
