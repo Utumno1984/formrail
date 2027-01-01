@@ -127,11 +127,14 @@ function Picker(args: FixtureArgs) {
       role="listbox"
       aria-label={title}
       aria-multiselectable={multiple || undefined}
+      aria-busy={loading || undefined}
       tabIndex={start === 'list' ? 0 : undefined}
       style={{ outline: 'none' }}
       {...(start === 'list' ? keys : undefined)}
     >
-      {groups
+      {loading ? (
+        <PickerLoading twoLines={data === 'cities'} />
+      ) : groups
         ? [...new Set(shown.map((row) => row[2]!))].map((name) => (
             <PickerGroup key={name} label={name}>
               {shown.filter((row) => row[2] === name).map(option)}
@@ -179,9 +182,7 @@ function Picker(args: FixtureArgs) {
           }
           footerYields={!multiple && !footer}
         >
-          {loading ? (
-            <PickerLoading twoLines={data === 'cities'} />
-          ) : shown.length > 0 ? (
+          {loading || shown.length > 0 ? (
             list
           ) : query ? (
             <PickerEmpty title={`No results for “${query}”`} help="Check the spelling or try fewer letters." onClear={() => setQuery('')} />
@@ -261,15 +262,14 @@ export const InsideDialog: Story = { args: { inside: 'dialog' } };
 export const InsideSheet: Story = { args: { inside: 'sheet' } };
 
 // The look, photographed open. `sheet` at every width: the form itself is the one of a phone.
-const LOOK = { tags: ['visual', 'visual-viewport-only'] };
 const open: Partial<FixtureArgs> = { opened: true, presentation: 'sheet', start: 'list', data: 'cities', chosen: [1] };
 /** A control to choose from: the list has the focus, the chosen city a check. */
-export const Single: Story = { ...LOOK, tags: [...LOOK.tags, 'visual-forced-colors'], args: { ...open } };
+export const Single: Story = { tags: ['visual', 'visual-viewport-only', 'visual-forced-colors'], args: { ...open } };
 /** More than one value, under the titles of the groups. */
-export const Multiple: Story = { ...LOOK, tags: [...LOOK.tags, 'visual-forced-colors'], args: { ...open, title: 'Cities', multiple: true, groups: true, chosen: [0, 1], unavailable: 3 } };
+export const Multiple: Story = { tags: ['visual', 'visual-viewport-only', 'visual-forced-colors'], args: { ...open, title: 'Cities', multiple: true, groups: true, chosen: [0, 1], unavailable: 3 } };
 /** Few options: no search, as tall as its content. */
-export const FewOptions: Story = { ...LOOK, args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
+export const FewOptions: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
 /** Nothing found, with the focus in the search. */
-export const NoResults: Story = { ...LOOK, args: { ...open, start: 'search', query: 'mzk' } };
+export const NoResults: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, start: 'search', query: 'mzk' } };
 /** The first loading. */
-export const Loading: Story = { ...LOOK, args: { ...open, loading: true } };
+export const Loading: Story = { tags: ['visual', 'visual-viewport-only'], args: { ...open, loading: true } };

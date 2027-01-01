@@ -137,6 +137,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, name: 'Select', files: ['select/Select.tsx'], story: 'forms-select--focus-state', target: css('[role="combobox"]') },
   { ...FIELD, name: 'Combobox', files: ['internal/combobox-styles.ts'], story: 'forms-combobox--focus-state', target: canvas('combobox'), pointer: TEXT_FIELD },
   { ...FIELD, name: 'MultiSelect', files: ['internal/multi-select-styles.ts'], story: 'forms-multiselect--focus-state', target: canvas('combobox'), owner: css('[data-rop-multi-select]'), pointer: TEXT_FIELD, sides: true },
+  { ...FIELD, name: 'Picker sheet search', files: ['internal/picker-parts.tsx'], story: 'internal-pickersheetfixture--no-results', open: clearBackdrop, target: (page) => page.getByRole('searchbox'), pointer: TEXT_FIELD },
   // Choice controls.
   ...choice('checkbox', 'Checkbox', { files: ['checkbox/Checkbox.tsx'] }),
   ...choice('radio', 'RadioGroup', { files: ['radio-group/RadioGroup.tsx'] }),

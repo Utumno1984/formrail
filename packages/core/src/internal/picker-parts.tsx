@@ -73,10 +73,10 @@ const ROW =
   'group/option relative flex cursor-pointer select-none items-stretch gap-[12px] ps-[16px] font-rop-sans text-rop-text [overflow-wrap:anywhere] ' +
   'not-data-[disabled]:active:bg-rop-surface-pressed data-[disabled]:cursor-not-allowed data-[disabled]:text-rop-disabled-content forced-colors:data-[disabled]:text-[GrayText]';
 // The line between two rows goes from the start of the text to the edge of the panel. Drawn over the row, as a border that
-// forced colours keep: it adds nothing to the height.
+// forced colours keep: it adds nothing to the height. Not over the first of its type: the title of a group is a `span`.
 const ROW_TEXT =
   'relative flex min-w-0 flex-1 items-center gap-[12px] pe-[16px] py-[12px] group-data-[two-lines]/option:py-[8px] ' +
-  'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 [[data-rop-picker-row]+[data-rop-picker-row]>&]:before:border-t before:border-rop-border-subtle/60';
+  'before:pointer-events-none before:absolute before:inset-x-0 before:top-0 group-not-first-of-type/option:before:border-t before:border-rop-border-subtle/60';
 // A chosen label is bold, and a bold label may need one line more: an unseen bold copy gives every row that room from the
 // start, so a choice moves nothing.
 const LABEL =
@@ -150,12 +150,12 @@ export function PickerGroup({ label, children }: { label: string; children: Reac
   const id = useId();
   return (
     <div role="group" aria-labelledby={id} className="group/section [&>[role=option]]:scroll-mt-[calc(1.25rem+18px)]">
-      <div
+      <span
         id={id}
-        className="sticky top-0 z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0"
+        className="sticky top-0 block z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0"
       >
         {label}
-      </div>
+      </span>
       {children}
     </div>
   );
@@ -201,7 +201,7 @@ export function PickerActions({
         {clearLabel}
       </Button>
       {onDone ? (
-        <Button ref={done} size="lg" onClick={onDone} className={cn(ACTION, 'flex-auto')}>
+        <Button ref={done} variant="primary" size="lg" onClick={onDone} className={cn(ACTION, 'flex-auto')}>
           {doneLabel(count)}
         </Button>
       ) : null}

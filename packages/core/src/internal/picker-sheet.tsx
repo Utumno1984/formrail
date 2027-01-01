@@ -39,9 +39,10 @@ const HEADER_WITH_SEARCH = 'border-b-0 pb-0 min-[560px]:max-w-[45%] min-[560px]:
 const TITLE =
   'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
 const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
-// In a panel that scrolls the title goes up and the search stays, with the 4px above it, which at rest are on the title.
+// In a panel that scrolls the title goes up and the search stays, with 2px above it: at rest they are the room under the
+// title. No more, or it would cover the edge of the close button.
 const SEARCH_ROW =
-  'sticky top-0 z-rop-sticky -mt-[4px] flex shrink-0 flex-col border-b border-rop-border-subtle bg-rop-surface-subtle px-[16px] pt-[4px] pb-[12px] ' +
+  'sticky top-0 z-rop-sticky -mt-[2px] flex shrink-0 flex-col border-b border-rop-border-subtle bg-rop-surface-subtle px-[16px] pt-[2px] pb-[12px] ' +
   'min-[560px]:static min-[560px]:m-0 min-[560px]:flex-1 min-[560px]:border-b-0 min-[560px]:p-0';
 // 44px, and its icon ends at the margin of the panel.
 const CLOSE =
