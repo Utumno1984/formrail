@@ -84,7 +84,7 @@ interface Args {
   actions: string;
   visible: boolean;
   message: string;
-  messageTone: 'error' | 'info';
+  messageTone: 'error' | 'success' | 'info' | 'warning';
 }
 
 const meta = {
@@ -96,7 +96,7 @@ const meta = {
     actions: { control: 'select', options: Object.keys(SETS) },
     visible: { control: 'boolean' },
     message: { control: 'text' },
-    messageTone: { control: 'radio', options: ['error', 'info'] },
+    messageTone: { control: 'radio', options: ['error', 'success', 'info', 'warning'] },
   },
 } satisfies Meta<Args>;
 
