@@ -870,6 +870,7 @@ describe('Button: action status (#844)', () => {
     ['flex', { flex: '0 0 24px', flexBasis: 24 }],
     ['logical sizes', { inlineSize: 24, blockSize: 24 }],
     ['width and height', { width: 30, height: 30 }],
+    ['size token', { '--icon-rop-sm': '40px' }],
     ['box', { padding: 4, border: '2px solid', boxSizing: 'content-box', position: 'absolute', display: 'none', textTransform: 'uppercase' }],
   ] as const)('with a status, the inline %s of the icon is dropped and its look stays', (_, occupies) => {
     const look = { '--card-color': 'red', filter: 'blur(1px)', color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
@@ -1061,6 +1062,15 @@ describe('Button: action status (#844)', () => {
     fireEvent.keyUp(button(), { key: 'Enter' });
     fireEvent.keyUp(button(), { key: ' ' });
     expect(seen).toEqual(['keydown Enter', 'keyup Enter']);
+
+    // The first held back, the second not: its press does not release the first.
+    seen.length = 0;
+    fireEvent.keyDown(button(), { key: 'Enter' });
+    rerender(ui('success'));
+    fireEvent.keyDown(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: 'Enter' });
+    expect(seen).toEqual(['keydown  ', 'keyup  ']);
   });
 
   it('blocks from the render that has pending: an activation before it still runs', () => {

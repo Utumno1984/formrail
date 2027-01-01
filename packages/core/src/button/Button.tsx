@@ -229,14 +229,15 @@ interface ButtonBaseProps
    * (`success`), a circled cross (`error`) or a warning triangle (`partial`) takes the place of `leadingIcon` (of the whole
    * content in the icon-only sizes), at the same size, so the width never changes; `idle` shows the icon. With a status, the
    * icon keeps only its look from its inline `style` (colour, opacity, fill, stroke, filter, transforms, animations, CSS
-   * variables) and its plain size, margin, padding, border, min, max and flex classes are cleared. Classes with a variant
+   * variables except `--icon-rop-*`) and its plain size, margin, padding, border, min, max and flex classes are cleared. Classes with a variant
    * (`sm:`, `md:`), positioning classes (`absolute`, `fixed`) and `!important` still apply and can change the width. An icon
    * hidden by the `hidden` class or `display: none` shows.
    * - `pending`: `aria-busy` and `aria-disabled`, never `disabled`, so the focus stays, in the colours of the button. A
    *   click, a tap, Enter and Space do nothing, a `submit` or `reset` button included, and the `onClick` of its ancestors is
    *   not called; nor does a menu or dialog trigger around it act. Enter and Space (the arrows too on a popup trigger) pressed
    *   while pending do not bubble to its containers, nor does their release, also after the outcome; a key pressed before
-   *   bubbles both (your `onKeyUp` does not run while pending). Your `onPointerDown` and `onMouseDown` are not called either, `onClickCapture` is; a press
+   *   bubbles both (your `onKeyUp` does not run while pending). Of a key already down when the focus arrives, only the release
+   *   bubbles. Your `onPointerDown` and `onMouseDown` are not called either, `onClickCapture` is; a press
    *   started while pending and released after the outcome runs the action. A form sent another way (another submit button,
    *   `requestSubmit()`) is not blocked: guard it in `onSubmit`, which also sees each repeat of an Enter held down in a field.
    * - The block starts with the render that has `pending`: set it at once in `onClick`. If you delay it, ignore further
@@ -382,8 +383,8 @@ function statusKeyHandlers(
   };
 }
 
-// The inline styles of an icon that are only its look, so they cannot change the box of the slot.
-const ICON_LOOK = /^(--|color|opacity|fill|stroke|transform|translate|rotate|scale|animation|transition|filter)/;
+// The inline styles of an icon that are only its look, so they cannot change the box of the slot: the icon size tokens can.
+const ICON_LOOK = /^(--(?!icon-rop-)|color|opacity|fill|stroke|transform|translate|rotate|scale|animation|transition|filter)/;
 
 /**
  * The one owner of the leading slot of a button with an `actionStatus`: the shape of the status, else the icon, else an empty
