@@ -1052,6 +1052,22 @@ test.describe('the look', () => {
     }
   }
 
+  test('a theme with a light primary: the check and the line of a chosen box are dark, the box is filled with the primary', async ({ page }) => {
+    const theme = ':root { --color-rop-primary: rgb(255, 212, 0); --color-rop-primary-text: rgb(92, 74, 0); --color-rop-primary-contrast: rgb(26, 26, 26); }';
+    await goto(page, `${CITIES};chosen[0]:1`);
+    await page.addStyleTag({ content: theme });
+    await openPicker(page);
+    expect(await row(page, 'Modena').locator('svg path').evaluate((el) => getComputedStyle(el).stroke)).toBe('rgb(92, 74, 0)');
+    await goto(page, `${CITIES};multiple:!true;chosen[0]:1`);
+    await page.addStyleTag({ content: theme });
+    await openPicker(page);
+    const box = await row(page, 'Modena').evaluate((el) => {
+      const [square, tick] = [el.querySelector('rect')!, el.querySelector('svg path')!].map((part) => getComputedStyle(part));
+      return { line: square!.stroke, fill: square!.fill, tick: tick!.stroke };
+    });
+    expect(box).toEqual({ line: 'rgb(92, 74, 0)', fill: 'rgb(255, 212, 0)', tick: 'rgb(26, 26, 26)' });
+  });
+
   test.describe('forced colours', () => {
     test.beforeEach(({ page }) => page.emulateMedia({ forcedColors: 'active' }));
 

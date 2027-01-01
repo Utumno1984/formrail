@@ -119,7 +119,7 @@ export const PickerOption = /* @__PURE__ */ forwardRef<HTMLDivElement, PickerOpt
           {description ? <span className="block text-rop-body text-rop-text-muted">{description}</span> : null}
         </span>
         {/* Its room is there before the choice, for the same reason as the bold copy. The glyph ends at the margin. */}
-        {multiple ? null : icon(internalIcons.check, cn('-me-[4px] text-rop-primary forced-colors:text-inherit', !selected && 'invisible'))}
+        {multiple ? null : icon(internalIcons.check, cn('-me-[4px] text-rop-primary-text forced-colors:text-inherit', !selected && 'invisible'))}
       </span>
     </div>
   );
@@ -131,7 +131,8 @@ const BOX_DISABLED =
   'group-data-[disabled]/option:text-rop-disabled-content group-data-[disabled]/option:[--rop-picker-box:var(--color-rop-disabled-surface)] ' +
   'forced-colors:group-data-[disabled]/option:text-[GrayText] forced-colors:group-data-[disabled]/option:[--rop-picker-box:Canvas]';
 const BOX = 'text-rop-text-muted [--rop-picker-box:var(--color-rop-surface)] forced-colors:text-[ButtonText] forced-colors:[--rop-picker-box:Canvas]';
-const BOX_ON = 'text-rop-primary [--rop-picker-box:currentColor] forced-colors:text-[Highlight]';
+// A fill stays on the primary: a theme with a light one has a dark `primary-text`, and the tick would not show on it.
+const BOX_ON = 'text-rop-primary-text [--rop-picker-box:var(--color-rop-primary)] forced-colors:text-[Highlight] forced-colors:[--rop-picker-box:currentColor]';
 const square = /* @__PURE__ */ (() => <rect x="0.5" y="0.5" width="19" height="19" rx="3.5" fill="var(--rop-picker-box)" stroke="currentColor" />)();
 const boxEmpty = /* @__PURE__ */ (() => <svg viewBox="0 0 20 20">{square}</svg>)();
 const boxChecked = /* @__PURE__ */ (() => (

@@ -245,6 +245,7 @@ describe('PickerSheet', () => {
     /** jsdom has no layout: this one follows the two scroll positions, with the search that sticks to the top. */
     function layout() {
       const observers = new Map<Element, () => void>();
+      const watched = new Set<Element>();
       vi.stubGlobal(
         'ResizeObserver',
         class {
@@ -252,6 +253,7 @@ describe('PickerSheet', () => {
           constructor(private readonly run: () => void) {}
           observe(el: Element) {
             this.targets.add(el);
+            watched.add(el);
             observers.set(el, () => {
               if (this.targets.has(el)) this.run();
             });
@@ -260,6 +262,7 @@ describe('PickerSheet', () => {
             this.targets.delete(el);
           }
           disconnect() {
+            this.targets.forEach((el) => watched.delete(el));
             this.targets.clear();
           }
         },
@@ -315,7 +318,7 @@ describe('PickerSheet', () => {
         size.content = content;
         act(() => observers.get(list.parentElement!)!());
       };
-      return { dialog, list, close, done, resize, resizeList };
+      return { dialog, list, close, done, resize, resizeList, watched };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -602,6 +605,7 @@ describe('PickerSheet', () => {
       const { dialog, list, done, resize, resizeList } = layout();
       resize();
       for (const content of [650, CONTENT]) {
+        dialog.scrollTop = 340;
         resizeList(content);
         expect(dialog.scrollTop).toBe(content - 300);
       }
@@ -636,11 +640,13 @@ describe('PickerSheet', () => {
     });
 
     it('is not watched any more once closed', () => {
-      const { dialog, resize, resizeList } = layout();
+      const { dialog, list, resize, resizeList, watched } = layout();
       resize();
+      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([true, true]);
       const search = searchBox();
       fireEvent.keyDown(search, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
+      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([false, false]);
       resize(200);
       vi.spyOn(document, 'activeElement', 'get').mockReturnValue(search);
       resizeList(CONTENT + 50);
