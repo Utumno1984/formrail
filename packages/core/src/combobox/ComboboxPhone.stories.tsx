@@ -27,9 +27,10 @@ interface Args {
   inside: 'page' | 'dialog';
   long: boolean;
   clearable: boolean;
+  few: boolean;
 }
 
-function DeliveryFields({ long, clearable }: Args) {
+function DeliveryFields({ long, clearable, few }: Args) {
   const [carrier, setCarrier] = useState<string | undefined>(long ? LONG[1]!.value : 'meridian-haulage');
   return (
     <div style={{ display: 'grid' }}>
@@ -40,7 +41,7 @@ function DeliveryFields({ long, clearable }: Args) {
         <Input defaultValue="12 Harbour Street, Hamburg" />
       </Field>
       <Field label={long ? 'Carrier for the replacement parts of this order' : 'Carrier'} help="Who takes the goods to the delivery address">
-        <Combobox options={long ? LONG : CARRIERS} value={carrier} onValueChange={setCarrier} clearOnEmpty={clearable} placeholder="Search for a carrier" />
+        <Combobox options={few ? CARRIERS.slice(9, 13) : long ? LONG : CARRIERS} value={carrier} onValueChange={setCarrier} clearOnEmpty={clearable} placeholder="Search for a carrier" />
       </Field>
       <Field label="Tracking number">
         <Input defaultValue="" />
@@ -52,7 +53,7 @@ function DeliveryFields({ long, clearable }: Args) {
 const meta: Meta<Args> = {
   title: 'Internal/ComboboxPhone',
   tags: ['!autodocs', 'internal', '!visual'],
-  args: { inside: 'page', long: false, clearable: false },
+  args: { inside: 'page', long: false, clearable: false, few: false },
   argTypes: { inside: { control: 'radio', options: ['page', 'dialog'] } },
   render: (args) =>
     args.inside === 'page' ? (

@@ -34,9 +34,13 @@ import {
   LISTBOX_ITEM_INDICATOR,
   LISTBOX_VIEWPORT,
 } from '../internal/listbox-styles';
+import { PickerActions, PickerEmpty, PickerOption, PickerSearch } from '../internal/picker-parts';
+import { openInGesture, PickerSheet } from '../internal/picker-sheet';
 import { overlayLayer } from '../overlay/layers';
+import type { OverlayPresentationPreference } from '../overlay/presentation';
 import { cn } from '../utils/cn';
-import { useCombobox } from './use-combobox';
+import { composeRefs } from '../utils/compose-refs';
+import { useComboboxState } from './use-combobox';
 
 export type ComboboxSize = 'sm' | 'md';
 
@@ -83,6 +87,12 @@ export interface ComboboxProps extends Omit<
    */
   clearOnEmpty?: boolean;
   /**
+   * Where the options are: `popover`, next to the field; `sheet`, a panel at the bottom of the screen with its own
+   * search. `auto` is the sheet on a screen narrower than 768px. Decided at each opening, kept until the close.
+   * @default 'auto'
+   */
+  presentation?: OverlayPresentationPreference;
+  /**
    * Height scale.
    * @default 'md'
    */
@@ -102,6 +112,21 @@ export interface ComboboxProps extends Omit<
 const LIST_KEYS = new Set(['ArrowDown', 'ArrowUp']);
 
 const COLLISION_PADDING = 8;
+
+/** The name of the control, as its label shows it: the title of the sheet. Without the mark of a required field. */
+function nameOf(input: HTMLInputElement | null): string {
+  const own = input?.getAttribute('aria-label');
+  if (own) return own;
+  const ids = input?.getAttribute('aria-labelledby')?.split(/\s+/u) ?? [];
+  const labels = ids.flatMap((id) => input!.ownerDocument.getElementById(id) ?? []);
+  return (labels.length > 0 ? labels : [...(input?.labels ?? [])])
+    .map((label) => {
+      const copy = label.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+      return copy.textContent?.trim();
+    })
+    .join(' ');
+}
 
 /**
  * Synchronous combobox (input + filtered list), built on `useCombobox`: the list is a Popover in a
@@ -130,6 +155,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     unknownValueLabel,
     filter,
     clearOnEmpty,
+    presentation: preference = 'auto',
     size = 'md',
     className,
     ...rest
@@ -138,6 +164,10 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   const blocked = control?.interactionBlocked ?? false;
   const controlled = 'value' in props;
   const anchorRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const inputRef = useMemo(() => composeRefs(ref, fieldRef), [ref]);
+  const [title, setTitle] = useState('');
   // State, not a ref: the portal content mounts one render after the list opens, and the scroll
   // effect must run again once the node exists.
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
@@ -154,7 +184,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     return byValue.get(value) ?? { value, label: unknownValueLabel ?? value };
   };
 
-  const combobox = useCombobox<ComboboxOption>({
+  const combobox = useComboboxState<ComboboxOption>({
     items: options,
     itemToString: (option) => option.label,
     itemToKey: (option) => option.value,
@@ -164,7 +194,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     onSelectedItemChange: (item) => onValueChange?.(item?.value),
     filter,
     clearOnEmpty,
-  });
+  }, preference);
 
   // The list never survives a block: hidden now, and closed for good so it does not reappear,
   // with a stale active option, when the Field is unblocked.
@@ -173,7 +203,12 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     if (blocked && isOpen) close();
   }, [blocked, isOpen, close]);
   const shown = isOpen && !blocked;
-  const keyboardOpen = useKeyboardOpen(shown);
+  const inSheet = combobox.presentation === 'sheet';
+  const keyboardOpen = useKeyboardOpen(shown && !inSheet);
+  // "Clear" stays while the sheet goes: taken away with the value, it would move the rows under the eyes.
+  const clearable = !!clearOnEmpty && combobox.selectedItem !== null;
+  const [hasClear, setHasClear] = useState(clearable);
+  if (shown && hasClear !== clearable) setHasClear(clearable);
   // The focus line of the active option: on from a navigation key, off from a move of the pointer over the list. Typing
   // leaves it as it is.
   const [keyActive, setKeyActive] = useState(false);
@@ -187,7 +222,8 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   const activeOption = shown && combobox.activeIndex >= 0 ? combobox.filteredItems[combobox.activeIndex] : undefined;
   const activeValue = activeOption?.value;
   useEffect(() => {
-    const list = listEl;
+    // In the sheet the part that scrolls is around the list.
+    const list = inSheet ? listEl?.parentElement : listEl;
     if (!list || activeValue === undefined) return;
     const el = list.querySelector<HTMLElement>('[data-active="true"]');
     if (!el) return;
@@ -195,22 +231,38 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     const o = el.getBoundingClientRect();
     if (o.top < l.top) list.scrollTop -= l.top - o.top;
     else if (o.bottom > l.bottom) list.scrollTop += o.bottom - l.bottom;
-  }, [activeValue, listEl]);
+  }, [activeValue, listEl, inSheet]);
 
+  const openSheet = () => {
+    setTitle(nameOf(fieldRef.current));
+    combobox.open();
+  };
   const fieldProps = useFieldControlProps(rest);
   const { host, rest: inputClasses } = splitHostClasses(className, ['margin', 'width', 'placement']);
   const inputProps = combobox.getInputProps({
     ...rest,
-    ref,
+    ref: inputRef,
+    // The sheet has the search: a keyboard for this field would only come and go.
+    inputMode: inSheet && !blocked ? 'none' : rest.inputMode,
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
       rest.onKeyDown?.(event);
       // Blocked (forced/locked): the keys that would open or drive the list never reach the hook.
       if (blocked && LIST_KEYS.has(event.key)) event.preventDefault();
+      if (inSheet) {
+        const typed = event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
+        if (blocked || event.defaultPrevented || !(typed || LIST_KEYS.has(event.key))) return;
+        // A character goes to the search, which has the focus by the time it is written.
+        if (!typed) event.preventDefault();
+        openInGesture(openSheet, searchRef, fieldRef);
+        return;
+      }
       if (shown ? isNavigationKey(event.key) : LIST_OPENING_KEYS.has(event.key)) setKeyActive(true);
     },
     onClick: (event: MouseEvent<HTMLInputElement>) => {
       rest.onClick?.(event);
-      if (!event.defaultPrevented && !blocked) combobox.open();
+      if (event.defaultPrevented || blocked) return;
+      if (inSheet) openInGesture(openSheet, searchRef, fieldRef);
+      else combobox.open();
     },
   });
 
@@ -221,9 +273,13 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   // an identical text) and nothing is re-announced; each entry into the state is a new announcement.
   const noResults = shown && combobox.filteredItems.length === 0;
 
+  const search = combobox.getSearchProps();
+  const inPopover = shown && !inSheet;
+
   return (
+    <>
     <Popover.Root
-      open={shown}
+      open={inPopover}
       onOpenChange={(next) => {
         if (!next) combobox.close();
       }}
@@ -239,12 +295,12 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
           {/* Always mounted and outside the portal: a live region inserted already filled is not
               announced. Out of the flex flow (absolute), so the anchor keeps the input's box. */}
           <div role="status" aria-live="polite" aria-atomic="true" className={COMBOBOX_STATUS}>
-            {noResults ? emptyLabel : ''}
+            {noResults && !inSheet ? emptyLabel : ''}
           </div>
         </div>
       </Popover.Anchor>
       {shown ? null : <div {...listbox} ref={undefined} hidden />}
-      {shown ? (
+      {inPopover ? (
         <Popover.Portal>
           <Popover.Content
             role="presentation"
@@ -302,5 +358,56 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
         </Popover.Portal>
       ) : null}
     </Popover.Root>
+    <PickerSheet
+      open={shown && inSheet}
+      onOpenChange={(next) => {
+        if (!next) combobox.close();
+      }}
+      title={title}
+      initialFocusRef={searchRef}
+      returnFocusRef={fieldRef}
+      search={
+        <PickerSearch
+          {...search}
+          ref={searchRef}
+          onValueChange={(text) => {
+            // The rows of another search are read from the first.
+            if (listEl?.parentElement) listEl.parentElement.scrollTop = 0;
+            search.onValueChange(text);
+          }}
+          onKeyDown={(event) => {
+            if (isNavigationKey(event.key)) setKeyActive(true);
+            search.onKeyDown(event);
+          }}
+        />
+      }
+      footer={hasClear ? <PickerActions count={1} onClear={combobox.clear} /> : undefined}
+      footerYields
+    >
+      {/* The page, with its region, is hidden from assistive technology while the sheet is open. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className={COMBOBOX_STATUS}>
+        {noResults ? emptyLabel : ''}
+      </div>
+      {combobox.filteredItems.length === 0 ? (
+        <PickerEmpty
+          title={emptyLabel}
+          {...(search.value === '' ? undefined : { help: 'Check the spelling or try fewer letters.', onClear: () => search.onValueChange('') })}
+        />
+      ) : null}
+      <div {...listbox} aria-label={title} hidden={combobox.filteredItems.length === 0}>
+        {combobox.filteredItems.map((option, index) => (
+          <PickerOption
+            key={option.value}
+            {...combobox.getOptionProps(option, index)}
+            label={option.label}
+            selected={combobox.selectedItem?.value === option.value}
+            disabled={option.disabled}
+            data-active={index === combobox.activeIndex}
+            data-rop-key-active={keyActive && index === combobox.activeIndex ? '' : undefined}
+          />
+        ))}
+      </div>
+    </PickerSheet>
+    </>
   );
 });

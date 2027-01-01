@@ -40,8 +40,9 @@ const HEADER_WITH_SEARCH = 'border-b-0 pb-0 min-[560px]:max-w-[45%] min-[560px]:
 // 20px, and 32px rather than 40 with text at 200%: large text grows less, as in the non-linear scale of Android, and the
 // zoom of the page still doubles it (WCAG 1.4.4). One line is 48px tall, as the close button and its room.
 const TITLE =
-  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
-const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
+  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1 group-data-[keyboard]/picker:break-all';
+// On one line it ends where the room ends, not at the last whole word: at 320px "Account manager" was "Account…".
+const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:break-all min-[560px]:my-0';
 // In a panel that scrolls the title goes up and the search stays, with 2px above it: at rest they are the room under the
 // title. No more, or it would cover the edge of the close button. On one line the search takes what the title leaves, with
 // no least width: the one a browser gives an input grows with the text, and would push the title and the button out.

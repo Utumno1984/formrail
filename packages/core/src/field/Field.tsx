@@ -137,6 +137,8 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
       }
       // Pinch-zoom also resizes the visual viewport: the arithmetic below is for scale 1 only.
       if (vv.scale !== 1) return;
+      // No keyboard comes for this control (it opens a sheet): a scroll here would take the field from under the finger.
+      if ((document.activeElement as HTMLElement).inputMode === 'none') return;
       const covered = `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`;
       if (covered !== published) {
         published = covered;
