@@ -594,6 +594,28 @@ describe('PickerSheet', () => {
       expect(list.scrollTop).toBe(12);
     });
 
+    it('the parts that get smaller a moment after the panel leave the chosen row in the middle', () => {
+      const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
+      vi.stubGlobal('visualViewport', view);
+      const { dialog, list, resize } = layout();
+      const keyboard = (height: number) =>
+        act(() => {
+          view.height = window.innerHeight - height;
+          view.dispatchEvent(new Event('resize'));
+        });
+      resize();
+      choose(list, 40, 44);
+      resize();
+      keyboard(300);
+      expect(dialog).toHaveAttribute('data-keyboard');
+      expect(list.scrollTop).toBe(12);
+      // Only when it comes.
+      choose(list, 50, 44);
+      keyboard(0);
+      expect(dialog).not.toHaveAttribute('data-keyboard');
+      expect(list.scrollTop).toBe(12);
+    });
+
     it('a list taken back because it has less to scroll is not one the user scrolled', () => {
       const { list, size, resize } = layout();
       choose(list, 556, 44);

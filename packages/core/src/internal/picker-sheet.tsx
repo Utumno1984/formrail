@@ -215,8 +215,9 @@ function centreChosen(list: HTMLElement | null, always: boolean) {
  * does ("Done (10)" takes a second line) it comes back also if the last action was in view, whatever has the focus: it
  * stays in view. Where everything fits there is nothing to scroll.
  */
-function PanelEnd({ search, list, footer }: Record<'search' | 'list' | 'footer', RefObject<HTMLElement | null>>) {
+function PanelEnd({ search, list, footer, keyboard }: Record<'search' | 'list' | 'footer', RefObject<HTMLElement | null>> & { keyboard: boolean }) {
   const end = useRef<HTMLDivElement>(null);
+  const measure = useRef<(isLower: boolean) => void>(undefined);
   useLayoutEffect(() => {
     const panel = end.current?.closest<HTMLElement>('[role="dialog"]');
     if (!panel || typeof ResizeObserver === 'undefined') return undefined;
@@ -237,19 +238,20 @@ function PanelEnd({ search, list, footer }: Record<'search' | 'list' | 'footer',
       last = max;
       clear();
     };
-    const observer = new ResizeObserver(() => {
+    measure.current = (isLower) => {
       const box = list.current;
       // A list that gets taller has less to scroll, and the browser takes it back: that is not the user.
       const isPlaced = !!box && Math.abs(box.scrollTop - Math.min(placed, box.scrollHeight - box.clientHeight)) <= 1;
       settle(panel.scrollTop >= last - 1 || isTyping());
       if (isPlaced) {
         // Lower: the keyboard is there, and a row that is still in view may be at the edge of what is left.
-        centreChosen(box, panel.clientHeight < height);
+        centreChosen(box, isLower);
         placed = box.scrollTop;
       }
       height = panel.clientHeight;
       reveal(panel, document.activeElement, search.current);
-    });
+    };
+    const observer = new ResizeObserver(() => measure.current!(panel.clientHeight < height));
     observer.observe(panel);
     // The room of the list, which the panel does not follow when it has a height of its own.
     const room = list.current?.parentElement;
@@ -275,6 +277,10 @@ function PanelEnd({ search, list, footer }: Record<'search' | 'list' | 'footer',
       panel.removeEventListener('input', onInput);
     };
   }, [search, list, footer]);
+  // The parts take less room with a keyboard, maybe a frame after the panel: what was placed before is not in place.
+  useLayoutEffect(() => {
+    if (keyboard) measure.current?.(true);
+  }, [keyboard]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
 
@@ -372,7 +378,7 @@ export function PickerSheet({
           ) : null}
           {/* With no search the opening focus is the first thing that can take it: not this. */}
           {searchable ? null : close}
-          <PanelEnd search={searchRow} list={list} footer={actions} />
+          <PanelEnd search={searchRow} list={list} footer={actions} keyboard={keyboard} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>
