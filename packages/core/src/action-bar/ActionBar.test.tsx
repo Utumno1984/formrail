@@ -1317,6 +1317,19 @@ describe('ActionBar: a press on the line closes the menu', () => {
       expect(save).toHaveBeenCalledTimes(2);
     });
 
+    it('with no menu open before, the new ones take a click at once, as always', () => {
+      const save = vi.fn();
+      const Swapped = () => {
+        const [edits, setEdits] = useState(false);
+        return <Bar actions={edits ? [action('save', { onSelect: save })] : [action('aaaa', { onSelect: () => setEdits(true) })]} />;
+      };
+      render(<Swapped />);
+      fireEvent.pointerDown(button('aaaa'), { button: 0, buttons: 1 });
+      fireEvent.click(button('aaaa'), { detail: 1 });
+      fireEvent.click(button('save'), { detail: 1 });
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
     it('also when they come some time after the click', async () => {
       const { save } = await replace(100);
       expect(onLine()).toEqual(frozen);
