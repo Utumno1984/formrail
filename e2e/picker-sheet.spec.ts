@@ -486,20 +486,21 @@ test.describe('when the parts do not fit', () => {
     expect(await focused(page, 667)).toEqual({ name: 'close', inView: true });
   });
 
-  test('a keyboard that comes and goes a step at a time, and a rotation: what has the focus stays in view @engines', async ({ page }) => {
-    await page.addInitScript(() => {
-      // The message of a ResizeObserver that loops is an error of the window, not of the console.
-      const errors: string[] = ((window as unknown as { __errors: string[] }).__errors = []);
-      window.addEventListener('error', (event) => errors.push(event.message));
-    });
-    const setKeyboard = await stubKeyboard(page);
-    await page.setViewportSize({ width: 375, height: 667 });
-    await goto(page, `footer:!true;title:${LONG_TITLE}`);
-    await largeText(page);
-    const panel = await openFromScript(page);
-    // A row far enough down to be out of the list once it gets shorter.
-    await page.getByRole('option').evaluateAll((rows) => rows.forEach((row) => row.setAttribute('tabindex', '-1')));
-    for (const name of ['search', 'done', 'close', 'row'] as const) {
+  for (const name of ['search', 'done', 'close', 'row'] as const) {
+    /** The panel with the focus on `name`, in view, and the errors of the window since the start. */
+    const focusOn = async (page: Page) => {
+      await page.addInitScript(() => {
+        // The message of a ResizeObserver that loops is an error of the window, not of the console.
+        const errors: string[] = ((window as unknown as { __errors: string[] }).__errors = []);
+        window.addEventListener('error', (event) => errors.push(event.message));
+      });
+      const setKeyboard = await stubKeyboard(page);
+      await page.setViewportSize({ width: 375, height: 667 });
+      await goto(page, `footer:!true;title:${LONG_TITLE}`);
+      await largeText(page);
+      const panel = await openFromScript(page);
+      // A row far enough down to be out of the list once it gets shorter.
+      await page.getByRole('option').evaluateAll((rows) => rows.forEach((row) => row.setAttribute('tabindex', '-1')));
       const target = {
         search: searchOf(page),
         done: page.getByRole('button', { name: 'Done' }),
@@ -509,11 +510,25 @@ test.describe('when the parts do not fit', () => {
       // From code, with no scroll of its own.
       await target.evaluate((el: HTMLElement) => el.focus({ preventScroll: true }));
       expect(await focused(page, 667)).toEqual({ name, inView: true });
+      return { panel, setKeyboard };
+    };
+    const expectStill = async (page: Page) => {
+      expect(await scrollY(page)).toBe(0);
+      expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)).toEqual([]);
+    };
+
+    test(`a keyboard that comes and goes a step at a time, with the focus on ${name}: it stays in view @engines`, async ({ page }) => {
+      const { setKeyboard } = await focusOn(page);
       for (const keyboard of [1, 60, 140, 220, 300, 301, 220, 100, 0]) {
         await setKeyboard(keyboard);
         await frames(page);
-        expect(await focused(page, 667 - keyboard), `${name}, keyboard of ${keyboard}px`).toEqual({ name, inView: true });
+        expect(await focused(page, 667 - keyboard), `keyboard of ${keyboard}px`).toEqual({ name, inView: true });
       }
+      await expectStill(page);
+    });
+
+    test(`a phone turned and turned back, with the focus on ${name}: it stays in view @engines`, async ({ page }) => {
+      const { panel, setKeyboard } = await focusOn(page);
       for (const [width, height] of [
         [667, 375],
         [375, 667],
@@ -523,12 +538,11 @@ test.describe('when the parts do not fit', () => {
         await setKeyboard(0);
         await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(height);
         await frames(page);
-        expect(await focused(page, height), `${name}, ${width}x${height}`).toEqual({ name, inView: true });
+        expect(await focused(page, height), `${width}x${height}`).toEqual({ name, inView: true });
       }
-    }
-    expect(await scrollY(page)).toBe(0);
-    expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)).toEqual([]);
-  });
+      await expectStill(page);
+    });
+  }
 
   test('scrolled up to the title, a press on a row that is partly in view chooses it @engines', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
@@ -550,6 +564,73 @@ test.describe('when the parts do not fit', () => {
     await page.mouse.up();
     await expect(panel).toHaveCount(0);
     await expect(fieldOf(page)).toHaveValue('City 1');
+  });
+
+  test('typing after a scroll up to the title brings the search back, whole @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 240 });
+    await goto(page, `footer:!true;title:${LONG_TITLE}`);
+    await largeText(page);
+    const panel = await openFromScript(page);
+    await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+    expect((await inView(page, 240)).search).toBe(false);
+    await page.keyboard.type('1');
+    await expect.poll(() => inView(page, 240)).toMatchObject({ search: true, done: true });
+  });
+
+  // Lower than one row with its second line: the name is what can be read, and Done is whole.
+  for (const [chosen, extra] of [
+    [0, ''],
+    [8, ''],
+    [8, ';groups:!true'],
+    [0, ';search:!false'],
+    [8, ';search:!false'],
+  ] as const) {
+    test(`667x375, text at 200%, keyboard of 206px, city ${chosen} chosen${extra}: its name and Done are in view @engines`, async ({ page }) => {
+      await page.setViewportSize({ width: 667, height: 375 });
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, `presentation:sheet;data:cities;multiple:!true;start:${extra.includes('search') ? 'list' : 'search'};chosen[0]:${chosen}${extra}`);
+      await largeText(page);
+      const panel = await openFromScript(page);
+      await setKeyboard(206);
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(169);
+      await frames(page);
+      const seen = await panel.evaluate((el) => {
+        const hit = (target: Element, y: number) => {
+          const { left, width } = target.getBoundingClientRect();
+          return target.contains(document.elementFromPoint(left + width / 2, y));
+        };
+        const row = el.querySelector('[aria-selected="true"]')!;
+        const name = row.querySelector('[data-label]')!.getBoundingClientRect();
+        const done = [...el.querySelectorAll('button')].find((button) => button.textContent === 'Done (1)')!;
+        const box = done.getBoundingClientRect();
+        // The letters stand in the middle of a 40px line, and their foot is 28px down.
+        return { name: hit(row, name.top + 2) && hit(row, name.top + 28), done: hit(done, box.top + 1) && hit(done, box.bottom - 1) && box.bottom <= 169 };
+      });
+      expect(seen).toEqual({ name: true, done: true });
+    });
+  }
+
+  test('the first row stays under the search while the panel scrolls up, until the list is whole @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, 'data:cities;multiple:!true');
+    await largeText(page);
+    const panel = await openFromScript(page);
+    await setKeyboard(206);
+    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(169);
+    await frames(page);
+    const row = page.getByRole('option').first();
+    const top = (await rect(row)).top;
+    const hidden = await panel.evaluate((el) => el.scrollTop);
+    expect(hidden).toBeGreaterThan(40);
+    for (let up = 8; up < hidden; up += 8) {
+      await panel.evaluate((el) => el.scrollBy({ top: -8, behavior: 'instant' }));
+      await frames(page);
+      expectNear((await rect(row)).top, top);
+    }
+    await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+    await expect.poll(() => listOf(page).evaluate((el) => el.style.paddingTop)).toBe('');
+    expectNear((await rect(row)).top, (await rect(listOf(page))).top);
   });
 
   test('a drag that starts on the list goes on to the panel, never to the page @touch', async ({ page }) => {
@@ -706,4 +787,233 @@ test.describe('the page behind does not scroll', () => {
       expect(await listOf(page).evaluate((el) => el.scrollTop)).toBe(end);
     });
   }
+});
+
+// What the controls will draw in the panel, on a phone of 375x667.
+test.describe('the look', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+  const CITIES = 'start:list;data:cities';
+  const row = (page: Page, name: string) => page.getByRole('option', { name });
+
+  test('a control to choose from: the list has the focus, and a character typed there goes to the search @engines', async ({ page }) => {
+    await goto(page, CITIES);
+    await openPicker(page);
+    await expect(page.getByRole('listbox')).toBeFocused();
+    await page.keyboard.press('m');
+    await expect(searchOf(page)).toBeFocused();
+    await page.keyboard.type('al');
+    await expect(searchOf(page)).toHaveValue('mal');
+    await expect(page.getByRole('option')).toHaveCount(2);
+  });
+
+  test('"Clear search", in the search and with no results: the text goes, the focus is in the search @engines', async ({ page }) => {
+    await goto(page, CITIES);
+    await openPicker(page);
+    const clear = page.getByRole('button', { name: 'Clear search' });
+    await expect(clear).toHaveCount(0);
+    await page.keyboard.type('mal');
+    const box = await rect(clear);
+    expect([box.right - box.left, box.height]).toEqual([44, 44]);
+    await clear.click();
+    await expect(searchOf(page)).toHaveValue('');
+    await expect(searchOf(page)).toBeFocused();
+    await page.keyboard.type('zzz');
+    await panelOf(page).getByText('Clear search').click();
+    await expect(searchOf(page)).toHaveValue('');
+    await expect(searchOf(page)).toBeFocused();
+    await expect(page.getByRole('option')).toHaveCount(14);
+  });
+
+  test('"Clear" of a single value empties the field and closes; a keyboard takes it away @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, `${CITIES};clearable:!true;chosen[0]:1`);
+    await openPicker(page);
+    const clear = page.getByRole('button', { name: 'Clear', exact: true });
+    await setKeyboard(260);
+    await expect(clear).toBeHidden();
+    await setKeyboard(0);
+    await expect(clear).toBeVisible();
+    await clear.click();
+    await expect(panelOf(page)).toHaveCount(0);
+    await expect(fieldOf(page)).toHaveValue('');
+    await expect(fieldOf(page)).toBeFocused();
+  });
+
+  test('"Clear" of more values empties them and stays, disabled; from the keyboard the focus goes to Done @engines', async ({ page }) => {
+    await goto(page, `${CITIES};multiple:!true;chosen[0]:0;chosen[1]:1`);
+    await openPicker(page);
+    const clear = page.getByRole('button', { name: 'Clear', exact: true });
+    await expect(page.getByRole('button', { name: 'Done (2)' })).toBeVisible();
+    await clear.focus();
+    await page.keyboard.press('Enter');
+    await expect(clear).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeFocused();
+    await expect(page.locator('[aria-selected="true"]')).toHaveCount(0);
+    await expect(fieldOf(page)).toHaveValue('');
+  });
+
+  test('the row the keys are on is never under the title of its group @engines', async ({ page }) => {
+    await goto(page, `${CITIES};groups:!true`);
+    await openPicker(page);
+    for (let i = 0; i < 13; i += 1) await page.keyboard.press('ArrowDown');
+    for (let i = 0; i < 13; i += 1) {
+      await page.keyboard.press('ArrowUp');
+      const free = await page.locator('[data-rop-key-active]').evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return [box.top + 2, box.bottom - 2].every((y) => el.contains(document.elementFromPoint(100, y)));
+      });
+      expect(free, `${i + 1} up`).toBe(true);
+    }
+  });
+
+  test('a chosen row out of view is in the middle at the opening @engines', async ({ page }) => {
+    await goto(page, 'start:list;rows:200;chosen[0]:120');
+    await openPicker(page);
+    const [list, chosen] = [await rect(listOf(page)), await rect(row(page, 'City 121'))];
+    expectNear((chosen.top + chosen.bottom) / 2, (list.top + list.bottom) / 2);
+  });
+
+  test('a choice moves no row, also of a label that is bold on one line more @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await goto(page, 'start:list;data:terms;multiple:!true');
+    await openPicker(page);
+    const tops = () => page.getByRole('option').evaluateAll((rows) => rows.map((el) => el.getBoundingClientRect().top));
+    expect(await tops()).toHaveLength(14);
+    // Every width between two phones, so that one of them breaks the bold line and not the other.
+    for (let width = 320; width <= 360; width += 4) {
+      await page.setViewportSize({ width, height: 568 });
+      const plain = await tops();
+      await row(page, 'Net 7 days from').click();
+      await expect(row(page, 'Net 7 days from')).toHaveAttribute('aria-selected', 'true');
+      expect(await tops(), `${width}px`).toEqual(plain);
+      await row(page, 'Net 7 days from').click();
+    }
+  });
+
+  test('title, search and close button share one line from 560px', async ({ page }) => {
+    for (const [width, lines] of [
+      [559, 2],
+      [560, 1],
+      [767, 1],
+    ] as const) {
+      await page.setViewportSize({ width, height: 667 });
+      await goto(page, `presentation:sheet;${CITIES}`);
+      const panel = await openPicker(page);
+      const middle = async (locator: Locator) => {
+        const { top, bottom } = await rect(locator);
+        return (top + bottom) / 2;
+      };
+      const [title, search, close] = [await middle(panel.getByRole('heading')), await middle(searchOf(page)), await middle(panel.getByRole('button', { name: 'Close: City' }))];
+      expectNear(close, title);
+      if (lines === 1) expectNear(search, title);
+      else expect(search).toBeGreaterThan(title + 30);
+    }
+  });
+
+  test('every part has the same box with a border-box reset in the page @engines', async ({ page }) => {
+    await goto(page, `${CITIES};multiple:!true;groups:!true;chosen[0]:0;query:m`);
+    const panel = await openPicker(page);
+    const boxes = () =>
+      panel.evaluate((el) =>
+        [...el.querySelectorAll('h2, input, button, [role="group"] > span, [role="option"], [role="option"] > span, [role="listbox"]')].map((part) => {
+          const { top, left, width, height } = part.getBoundingClientRect();
+          return [top, left, width, height].map(Math.round).join(' ');
+        }),
+      );
+    const before = await boxes();
+    expect(before.length).toBeGreaterThan(40);
+    await page.addStyleTag({ content: '*, *::before, *::after { box-sizing: border-box; }' });
+    expect(await boxes()).toEqual(before);
+  });
+
+  for (const [size, percent] of [
+    [{ width: 412, height: 915 }, 100],
+    [{ width: 767, height: 900 }, 100],
+    [{ width: 320, height: 568 }, 150],
+    [{ width: 375, height: 667 }, 150],
+    [{ width: 667, height: 375 }, 150],
+  ] as const) {
+    for (const keyboard of [0, 0.45]) {
+      test(`${size.width}x${size.height}, text at ${percent}%, keyboard of ${keyboard * 100}%: search, a row and Done are whole, nothing scrolls sideways`, async ({ page }) => {
+        await page.setViewportSize(size);
+        const setKeyboard = await stubKeyboard(page);
+        await goto(page, `data:cities;footer:!true;title:${LONG_TITLE}`);
+        await page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+        const panel = await openFromScript(page);
+        await setKeyboard(Math.round(size.height * keyboard));
+        const bottom = size.height - Math.round(size.height * keyboard);
+        await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+        await expect.poll(() => inView(page, bottom)).toMatchObject({ search: true, done: true, title: true });
+        expect((await inView(page, bottom)).rows).toBeGreaterThanOrEqual(1);
+        for (const part of [panel, listOf(page)]) expect(await part.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      });
+    }
+  }
+
+  test.describe('forced colours', () => {
+    test.beforeEach(({ page }) => page.emulateMedia({ forcedColors: 'active' }));
+
+    test('the marks take the colours of the system', async ({ page }) => {
+      const system = (names: string[]) =>
+        page.evaluate((all) => {
+          const probe = document.body.appendChild(document.createElement('i'));
+          const colours = all.map((name) => {
+            probe.style.color = name;
+            return getComputedStyle(probe).color;
+          });
+          probe.remove();
+          return colours;
+        }, names);
+      await goto(page, `${CITIES};chosen[0]:1`);
+      await openPicker(page);
+      const [text, highlight, onHighlight, grey, canvas, button] = await system(['CanvasText', 'Highlight', 'HighlightText', 'GrayText', 'Canvas', 'ButtonText']);
+      const check = row(page, 'Modena').locator('svg path');
+      expect(await check.evaluate((el) => getComputedStyle(el).stroke)).toBe(text);
+
+      const box = (name: string) =>
+        row(page, name).evaluate((el) => {
+          const [square, tick] = [el.querySelector('rect')!, el.querySelector('svg path')].map((part) => part && getComputedStyle(part));
+          return { line: square!.stroke, fill: square!.fill, tick: tick?.stroke };
+        });
+      await goto(page, `${CITIES};multiple:!true;chosen[0]:0;unavailable:1`);
+      await openPicker(page);
+      expect(await box('Milan')).toEqual({ line: highlight, fill: highlight, tick: onHighlight });
+      expect(await box('Modena')).toEqual({ line: grey, fill: canvas, tick: undefined });
+      expect(await box('Monaco')).toEqual({ line: button, fill: canvas, tick: undefined });
+      await goto(page, `${CITIES};multiple:!true;chosen[0]:0;unavailable:0`);
+      await openPicker(page);
+      expect(await box('Milan')).toEqual({ line: grey, fill: canvas, tick: grey });
+    });
+
+    for (const width of [375, 667]) {
+      test(`the line around the panel is whole at ${width}px, also beside the parts that stay in place`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 667 });
+        await goto(page, `presentation:sheet;${CITIES};groups:!true;multiple:!true`);
+        const panel = await openPicker(page);
+        await listOf(page).evaluate((el) => el.scrollTo(0, 30));
+        await frames(page);
+        const box = await rect(panel);
+        const shot = (await page.screenshot({ scale: 'css' })).toString('base64');
+        const gaps = await page.evaluate(
+          async ([data, top, side]) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data as string}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            [canvas.width, canvas.height] = [image.width, image.height];
+            const context = canvas.getContext('2d')!;
+            context.drawImage(image, 0, 0);
+            const light = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[0]! > 64;
+            const found: string[] = [];
+            // From below the round corners; the top between them.
+            for (let y = (top as number) + 20; y < image.height; y += 1) for (const x of [0, (side as number) - 1]) if (light(x, y)) found.push(`${x},${y}`);
+            for (let x = 20; x < (side as number) - 20; x += 1) if (light(x, top as number)) found.push(`${x},top`);
+            return found;
+          },
+          [shot, Math.round(box.top), width],
+        );
+        expect(gaps).toEqual([]);
+      });
+    }
+  });
 });
