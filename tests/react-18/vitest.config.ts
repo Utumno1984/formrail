@@ -34,10 +34,10 @@ export default defineConfig({
     // Radix lives in the root node_modules and would be loaded un-transformed with the root's
     // React 19; inlining it makes the aliases above apply to it too. Same for the scroll-lock
     // libraries Radix's Dialog depends on (they render React elements themselves). React Hook Form too (#507):
-    // `useForm` calls React's hooks, which must be this workspace's React 18. TanStack Form too (#508), with its store.
+    // `useForm` calls React's hooks, which must be this workspace's React 18, as do those of Floating UI (a menu, a popover). TanStack Form too (#508), with its store.
     server: {
       deps: {
-        inline: [/@radix-ui/, /react-remove-scroll/, /react-style-singleton/, /use-callback-ref/, /use-sidecar/, /react-hook-form/, /@tanstack\//],
+        inline: [/@radix-ui/, /@floating-ui\/react-dom/, /react-remove-scroll/, /react-style-singleton/, /use-callback-ref/, /use-sidecar/, /react-hook-form/, /@tanstack\//],
       },
     },
     // Core sources import tokens.css as text (`?raw`); Vitest would blank it otherwise.
