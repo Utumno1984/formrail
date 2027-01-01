@@ -203,7 +203,6 @@ export const anchorBarBelowHeaderClass =
   '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static data-object-page-pinned:z-rop-sticky';
 // One line of 2px (#1188), as in `Tabs`: the box around the list draws it, and each link its own part of it, grey or, for
 // the current section, in the primary colour.
-export const anchorBarLineClass = 'before:border-rop-border';
 // The list scrolls horizontally on its own (never the page) and never wraps (see `internal/scroll-edges.tsx`).
 export const anchorBarListClass = 'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-y-hidden p-0 px-4 sm:px-6';
 export const anchorBarItemClass = 'min-w-0 shrink-0';
@@ -212,7 +211,7 @@ export const anchorBarLinkClass = /* @__PURE__ */ (() =>
   'relative block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 border-b-2 border-solid ' +
   'px-3 py-3 text-rop-label font-[500] no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET_DEEP)();
-export const anchorBarLinkIdleClass = 'border-rop-border forced-colors:border-[CanvasText] text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
+export const anchorBarLinkIdleClass = 'border-rop-border-subtle forced-colors:border-[CanvasText] text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
 export const anchorBarLinkActiveClass = 'border-rop-primary forced-colors:border-[Highlight] font-[600] text-rop-primary-text';
 
 // The panel with the whole message (#789). Popover from 640px: capped by the room around the control and by the visual

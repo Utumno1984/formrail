@@ -6,8 +6,7 @@ import { scrollFromStart, towardsEndSign } from './rtl-scroll';
 // Component classes of styles/controls.css, for the bundle of `ObjectPage`. The positioning box around a horizontally scrolling list: the edge indicators are not children of the list (a
 // `role="tablist"` may only own tabs). `isolate`: their sticky-level layer stays local to this box. The box does not
 // scroll, so it draws the line under the list (#1188): 2px, as wide as the list whatever is in it and however far it is
-// scrolled. Each item draws its own part on the same 2px, and is positioned to be painted over it. Its user adds the
-// colour (`before:border-*`).
+// scrolled. Each item draws its own part on the same 2px, and is positioned to be painted over it.
 export const SCROLL_EDGES_BOX = 'rop-scroll-edges';
 // The list in it. The edge indicators replace the native scrollbar, which would be drawn over the line (and is a second,
 // inconsistent affordance). `scroll-padding` keeps an item brought into view by the keyboard clear of the indicator that

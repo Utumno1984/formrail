@@ -136,7 +136,6 @@ const TabsContext = /* @__PURE__ */ createContext<TabsState>({
 const ROOT =
   'flex min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text ' +
   'data-[orientation=horizontal]:flex-col data-[orientation=vertical]:flex-row';
-const BOX_LINE = 'before:border-rop-border-subtle';
 const LIST =
   'flex min-w-0 shrink-0 data-[orientation=horizontal]:flex-row ' +
   'data-[orientation=vertical]:relative data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
@@ -280,7 +279,7 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
   return (
     // Always rendered, so switching orientation never remounts the tablist (which would drop the
     // focus); vertical: `contents`, the list stays the flex item of the root as before.
-    <div className={horizontal ? cn(SCROLL_EDGES_BOX, BOX_LINE, margin) : 'contents'} data-rop-tabs-scroll="">
+    <div className={horizontal ? cn(SCROLL_EDGES_BOX, margin) : 'contents'} data-rop-tabs-scroll="">
       <RadixTabs.List {...rest} ref={mergedRef} data-orientation={orientation} className={cn(LIST, horizontal && SCROLL_EDGES_LIST, horizontal && 'm-0!', listClasses)} />
       {edges}
     </div>

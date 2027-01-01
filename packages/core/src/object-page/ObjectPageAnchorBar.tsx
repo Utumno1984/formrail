@@ -7,7 +7,6 @@ import {
   anchorBarClass,
   anchorBarFirstClass,
   anchorBarItemClass,
-  anchorBarLineClass,
   anchorBarLinkActiveClass,
   anchorBarLinkClass,
   anchorBarLinkIdleClass,
@@ -87,7 +86,7 @@ export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }
 
   return (
     <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={cn(anchorBarClass, belowHeader ? anchorBarBelowHeaderClass : anchorBarFirstClass)}>
-      <div className={cn(SCROLL_EDGES_BOX, anchorBarLineClass)}>
+      <div className={SCROLL_EDGES_BOX}>
         <ul ref={listRef} className={cn(anchorBarListClass, SCROLL_EDGES_LIST)}>
           {sections.map(({ id, title }) => {
             const active = id === activeId;

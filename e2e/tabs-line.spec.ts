@@ -27,7 +27,7 @@ interface Line {
   vertical?: boolean;
 }
 const TABS_LINE: Line = { grey: '--color-rop-border-subtle' };
-const BAR_LINE: Line = { grey: '--color-rop-border' };
+const BAR_LINE: Line = { grey: '--color-rop-border-subtle' };
 
 /**
  * Reads the pixels across the line, all along the list: two rows, the last two of the selected item, each pixel grey or in

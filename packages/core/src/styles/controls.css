@@ -271,9 +271,9 @@
 
 /* A list that scrolls sideways, of `Tabs` and of the Anchor Bar (internal/scroll-edges.tsx, #1188). The box around it, with
    the 2px line under the list: it does not scroll, so the line is whole whatever is in the list and however far it is
-   scrolled. The component adds the colour. */
+   scrolled. */
 @utility rop-scroll-edges {
-  @apply relative isolate flex min-w-0 shrink-0 flex-col before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:border-b-2 forced-colors:before:border-[CanvasText]!;
+  @apply relative isolate flex min-w-0 shrink-0 flex-col before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:border-b-2 before:border-rop-border-subtle forced-colors:before:border-[CanvasText]!;
 }
 
 /* An edge indicator: a fade towards the hidden items ending in a chevron, shown only on the side where items are hidden.
