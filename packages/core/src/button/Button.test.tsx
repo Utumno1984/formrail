@@ -870,14 +870,15 @@ describe('Button: action status (#844)', () => {
     ['flex', { flex: '0 0 24px', flexBasis: 24 }],
     ['logical sizes', { inlineSize: 24, blockSize: 24 }],
     ['width and height', { width: 30, height: 30 }],
-    ['size token', { '--icon-rop-sm': '40px' }],
+    ['size token', { '--icon-rop-sm': '40px', '--icon-rop-lg': '40px' }],
     ['box', { padding: 4, border: '2px solid', boxSizing: 'content-box', position: 'absolute', display: 'none', textTransform: 'uppercase' }],
   ] as const)('with a status, the inline %s of the icon is dropped and its look stays', (_, occupies) => {
-    const look = { '--card-color': 'red', filter: 'blur(1px)', color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
+    const look = { '--card-color': 'red', '--icon-color': 'blue', filter: 'blur(1px)', color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
     const styled = <svg data-testid="own" style={{ ...look, ...occupies }} />;
     const read = () => (slots()[0] as SVGElement).getAttribute('style');
     const host = document.createElement('svg');
     host.style.setProperty('--card-color', 'red');
+    host.style.setProperty('--icon-color', 'blue');
     Object.assign(host.style, { filter: 'blur(1px)', opacity: '0.5', color: 'red', fill: 'red', strokeWidth: '3', transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' });
     const { rerender } = render(<Button leadingIcon={styled}>Save</Button>);
     const untouched = read();
