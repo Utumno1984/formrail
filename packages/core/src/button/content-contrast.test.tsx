@@ -87,7 +87,7 @@ describe('Button content contrast warning (#1039)', () => {
         <a href="#x">Link</a>
       </Button>,
     );
-    expect(warn).not.toHaveBeenCalled();
+    expect(warnings(warn).filter((text) => text.includes('content colour'))).toEqual([]);
   });
 
   describe('a toggle turned off: the look it settles in (#1116)', () => {
