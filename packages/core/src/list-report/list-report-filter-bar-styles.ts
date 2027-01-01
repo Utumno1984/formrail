@@ -48,7 +48,7 @@ export const searchFieldClass =
 
 // A column, so that the input is a stretched flex item (the library has no box-sizing reset: no `w-full` on it).
 export const searchBoxClass = 'relative flex min-w-0 flex-col';
-// Only for the field the filter bar composes: its column in a List Report between 640 and 768px (see
+// Only for the field composed by `ListReportFilterBar`: its column in a List Report between 640 and 768px (see
 // `searchFieldClass`). A field placed elsewhere in such a report keeps the width of its container.
 export const searchBoxInBarClass =
   '@min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
