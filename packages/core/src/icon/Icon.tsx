@@ -6,6 +6,7 @@ import {
   isValidElement,
   version,
   type ReactElement,
+  type ReactNode,
   type Ref,
   type SVGProps,
 } from 'react';
@@ -59,6 +60,16 @@ function warnInvalidChild(): void {
   console.warn('[formrail] <Icon> expects exactly one <svg> element as its child; rendering nothing.');
 }
 
+/** @internal The element `Icon` would draw, `null` when it would draw nothing (see its `children`). */
+export function iconElement(children: ReactNode): ReactElement<SVGProps<SVGSVGElement>> | null {
+  const child = Children.count(children) === 1 ? Children.toArray(children)[0] : null;
+  return isValidElement<SVGProps<SVGSVGElement>>(child) &&
+    child.type !== Fragment &&
+    (typeof child.type !== 'string' || child.type === 'svg')
+    ? child
+    : null;
+}
+
 /**
  * Wraps any SVG in the icon scale. The SVG itself is cloned (not wrapped), so it is the node that
  * measures the token size, carries the ARIA semantics and inherits the text colour. The child's
@@ -68,12 +79,8 @@ export const Icon = /* @__PURE__ */ forwardRef<SVGSVGElement, IconProps>(functio
   { size = 'md', label, className, children, ...rest },
   ref,
 ) {
-  const child = Children.count(children) === 1 ? Children.toArray(children)[0] : null;
-  if (
-    !isValidElement<SVGProps<SVGSVGElement>>(child) ||
-    child.type === Fragment ||
-    (typeof child.type === 'string' && child.type !== 'svg')
-  ) {
+  const child = iconElement(children);
+  if (!child) {
     // Declared behaviour: nothing is rendered (never a half-sized, half-labelled foreign node).
     if (process.env.NODE_ENV !== 'production') warnInvalidChild();
     return null;
