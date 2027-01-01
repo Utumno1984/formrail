@@ -1230,7 +1230,7 @@ describe('Button: pressed (#1116)', () => {
       for (const variant of ['secondary', 'ghost'] as const) {
         rerender(toggle({ variant, size, 'aria-label': 'Follow', pressed: true }));
         expect(button(), `${variant} ${size}`).toHaveClass('rop-btn-toggle', 'text-rop-control-ink');
-        expect(button(), `${variant} ${size}`).not.toHaveClass('text-rop-primary-text', 'rop-btn-plate', 'rop-btn-ghost-inline-pressed');
+        for (const name of ['text-rop-primary-text', 'rop-btn-plate', 'rop-btn-ghost-inline-pressed']) expect(button(), `${variant} ${size}`).not.toHaveClass(name);
         // The line is inside the plate, not on its edge.
         expect(button()).toHaveClass(size === 'icon-xs' || size === 'inline' ? rings.FOCUS_RING_FILLED_XS : rings.FOCUS_RING_FILLED);
       }
@@ -1239,6 +1239,8 @@ describe('Button: pressed (#1116)', () => {
       rerender(toggle({ variant, pressed: true }));
       expect(button()).toHaveClass(`rop-btn-toggle-${variant}`, 'text-rop-primary-contrast');
       expect(button()).not.toHaveClass('text-rop-control-ink');
+      rerender(toggle({ variant, size: 'inline', pressed: true }));
+      expect(button()).not.toHaveClass(rings.FOCUS_RING_FILLED_XS);
     }
     rerender(toggle({ variant: 'ghost', pressed: true, className: 'text-rop-error' }));
     expect(button()).toHaveClass('text-rop-error');
@@ -1320,7 +1322,12 @@ describe('Button: pressed (#1116)', () => {
   });
 
   it('a label that changes together with pressed: one warning per button, text or aria-label', () => {
-    for (const of of [(name: string) => ({ children: name }), (name: string) => ({ size: 'icon-md', children: off, 'aria-label': name })]) {
+    for (const of of [
+      (name: string) => ({ children: name }),
+      (name: string) => ({ size: 'icon-md', children: off, 'aria-label': name }),
+      // The `aria-label` is the name, whatever the text.
+      (name: string) => ({ children: 'Sound', 'aria-label': name }),
+    ]) {
       resetDesignWarnings();
       warn.mockClear();
       const ui = (name: string, pressed: boolean) => <StrictMode>{toggle({ ...of(name), pressed })}</StrictMode>;
