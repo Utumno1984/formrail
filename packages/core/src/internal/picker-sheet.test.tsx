@@ -499,6 +499,80 @@ describe('PickerSheet', () => {
       expect(list.scrollTop).toBe(20);
     });
 
+    /** Makes a chosen row of "Milan": where it starts in the list, how tall it is, the title of the group over it. */
+    function choose(list: HTMLElement, from: number, height: number, title = 0) {
+      const row = screen.getByText('Milan');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', 'true');
+      row.style.scrollMarginTop = `${title}px`;
+      row.getBoundingClientRect = () => new DOMRect(0, list.getBoundingClientRect().top + from - list.scrollTop, 100, height);
+    }
+
+    it.each([
+      // In a list of 100: in the middle, unless its start would be out of view, or under the title.
+      ['in the middle', 44, 0, 260 - 28],
+      ['taller than the list', 130, 0, 260],
+      ['with room, but not in the middle', 86, 10, 250],
+      ['taller than what the title leaves', 130, 10, 250],
+    ])('a chosen row, %s', (_, height, title, expected) => {
+      const { list, resize } = layout();
+      choose(list, 260, height, title);
+      resize();
+      expect(list.scrollTop).toBe(expected);
+    });
+
+    it('a chosen row in view is not moved, one under the title of its group is', () => {
+      const { list, resize } = layout();
+      choose(list, 260, 44);
+      resize();
+      expect(list.scrollTop).toBe(232);
+      choose(list, 232, 90);
+      resize();
+      expect(list.scrollTop).toBe(232);
+      choose(list, 236, 90, 10);
+      resize();
+      expect(list.scrollTop).toBe(226);
+    });
+
+    it('the part of the list that is under the search has no row, as long as it is there', () => {
+      const { dialog, list, resize } = layout();
+      resize();
+      expect(list.style.paddingTop).toBe('');
+      // The list starts at 540 - 600, and the search ends at 72.
+      resize(100);
+      expect([list.style.paddingTop, list.style.scrollPaddingTop]).toEqual(['132px', '132px']);
+      dialog.scrollTop = 560;
+      fireEvent.scroll(dialog);
+      expect(list.style.paddingTop).toBe('92px');
+      dialog.scrollTop = 468.5;
+      fireEvent.scroll(dialog);
+      expect(list.style.paddingTop).toBe('');
+      dialog.scrollTop = 560;
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      fireEvent.scroll(dialog);
+      expect(list.style.paddingTop).toBe('');
+    });
+
+    it('a chosen row is placed in what is left of the list by the search', () => {
+      const { list, resize } = layout();
+      choose(list, 260, 80);
+      // The list is 40 to 140, and the search ends at 72.
+      resize(200);
+      expect(list.style.paddingTop).toBe('32px');
+      // In the middle of 68px it would start above: its start is at 72.
+      expect(list.scrollTop).toBe(228);
+    });
+
+    it('typing brings the panel to its end, where the search is whole; an input elsewhere does not', () => {
+      const { dialog, resize } = layout();
+      resize();
+      dialog.scrollTop = 0;
+      fireEvent.input(screen.getByText('Done'));
+      expect(dialog.scrollTop).toBe(0);
+      fireEvent.input(searchBox(), { target: { value: 'm' } });
+      expect(dialog.scrollTop).toBe(400);
+    });
+
     it('is not watched any more once closed', () => {
       const { dialog, resize } = layout();
       resize();
@@ -507,6 +581,52 @@ describe('PickerSheet', () => {
       resize(200);
       expect(dialog.scrollTop).toBe(400);
     });
+  });
+
+  describe('a key on the list', () => {
+    const press = (from: HTMLElement, key: string, init = {}) => {
+      act(() => from.focus());
+      fireEvent.keyDown(from, { key, ...init });
+      return document.activeElement === searchBox();
+    };
+
+    it('a character goes to the search, with no scroll; a command, a space and a key that is taken do not', () => {
+      render(
+        <Host footer={<button type="button">Done</button>}>
+          <button type="button">Rome</button>
+          <button type="button" onKeyDown={(event) => event.preventDefault()}>
+            Milan
+          </button>
+        </Host>,
+      );
+      open();
+      const row = screen.getByText('Rome');
+      for (const key of ['ArrowDown', 'Enter', ' ']) expect(press(row, key), key).toBe(false);
+      for (const modifier of ['ctrlKey', 'metaKey', 'altKey']) expect(press(row, 'a', { [modifier]: true }), modifier).toBe(false);
+      expect(press(screen.getByText('Milan'), 'a')).toBe(false);
+      expect(press(screen.getByText('Done'), 'a')).toBe(false);
+      act(() => row.focus());
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      fireEvent.keyDown(row, { key: 'a' });
+      expect(searchBox()).toHaveFocus();
+      expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
+    });
+
+    it('with no search it stays', () => {
+      render(<Host search={false} />);
+      fireEvent.click(screen.getByText('Open from code'));
+      const row = screen.getByText('Rome');
+      fireEvent.keyDown(row, { key: 'a' });
+      expect(row).toHaveFocus();
+    });
+  });
+
+  it('a list that takes the focus itself has no scroller to stop at before it', () => {
+    const { rerender } = render(<Host listTakesFocus />);
+    open();
+    expect(screen.getByText('Rome').parentElement).toHaveAttribute('tabindex', '-1');
+    rerender(<Host />);
+    expect(screen.getByText('Rome').parentElement).not.toHaveAttribute('tabindex');
   });
 
   it('the search does not take the id, the name and the state of the Field the sheet is rendered in', () => {
