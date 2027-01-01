@@ -639,6 +639,27 @@ describe('PickerSheet', () => {
       expect(dialog.scrollTop).toBe(360);
     });
 
+    it('at its end with the focus elsewhere, a list that changes height moves nothing', () => {
+      const { dialog, done, resize, resizeList } = layout();
+      resize();
+      focus(done);
+      expect(dialog.scrollTop).toBe(400);
+      resizeList(CONTENT + 50);
+      expect(dialog.scrollTop).toBe(400);
+    });
+
+    it('the end is the one of the last height, also when the panel was away from it', () => {
+      const { dialog, resize } = layout();
+      resize();
+      focus(dialog);
+      dialog.scrollTop = 395;
+      resize(200);
+      // The end is now 500: this is a place the user took it to.
+      dialog.scrollTop = 450;
+      resize(210);
+      expect(dialog.scrollTop).toBe(450);
+    });
+
     it('is not watched any more once closed', () => {
       const { dialog, list, resize, resizeList, watched } = layout();
       resize();
