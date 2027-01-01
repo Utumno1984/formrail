@@ -69,6 +69,15 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
     expect(css).toContain(`background-color: ${formula};`);
   });
 
+  it('the text-in-the-primary-colour utilities carry their fallback (#1134)', () => {
+    const css = squash(compile('input.css'));
+    const mix = (percent: number) =>
+      `color-mix(in srgb, var(--color-rop-primary-text, var(--color-rop-primary)) ${percent}%, black)`;
+    expect(css).toContain('color: var(--color-rop-primary-text, var(--color-rop-primary));');
+    expect(css).toContain(`color: var(--color-rop-primary-text-hover, var(--color-rop-primary-hover, ${mix(80)}));`);
+    expect(css).toContain(`color: var(--color-rop-primary-text-active, var(--color-rop-primary-active, ${mix(62)}));`);
+  });
+
   it('a build-time @theme redefinition of a derived token replaces the slot', () => {
     const css = squash(compile('override-derived.css'));
     expect(css).toMatch(/--color-rop-primary-hover: #123456;/);

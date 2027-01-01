@@ -40,7 +40,7 @@
 
 /* Button: a ghost `inline` button pressed. */
 @utility rop-btn-ghost-inline-pressed {
-  @apply not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-active;
+  @apply not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-text-active;
 }
 
 /* Button unavailable with a reason (`aria-disabled`), unless pending: grey content and, in forced colours, border. */

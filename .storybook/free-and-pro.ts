@@ -123,6 +123,8 @@ export const FREE_AND_PRO: readonly CatalogRow[] = [
     free: [
       item('ListReportTable', 'Data/ListReportTable', 'ListReportTable'),
       item('ListReportFilterBar', 'Data/ListReportFilterBar', 'ListReportFilterBar'),
+      item('SearchField', 'Data/SearchField', 'SearchField'),
+      item('FilterPills', 'Data/FilterPills', 'FilterPills'),
       item('DescriptionList', 'Data/DescriptionList', 'DescriptionList', 'DescriptionListItem', 'DescriptionListStatus'),
       item('TruncatedText', 'Data/TruncatedText', 'TruncatedText'),
       item('Cell presets', 'Data/Cell presets', 'numberCell', 'dateCell', 'dateTimeCell', 'statusCell', 'booleanCell', 'linkCell', 'tagsCell', 'EmptyValue'),

@@ -175,8 +175,9 @@ describe('Anchor Bar scroll-spy', () => {
     scrollTo(scroller, 0);
     expect(current().map((a) => a.textContent)).toEqual(['Sezione A']);
     // The active link is also visually distinct.
-    expect(link('Sezione A')).toHaveClass('text-rop-primary');
+    expect(link('Sezione A')).toHaveClass('text-rop-primary-text');
     expect(link('Sezione B')).not.toHaveClass('text-rop-primary');
+    expect(link('Sezione B')).not.toHaveClass('text-rop-primary-text');
   });
 
   it('activates the last section whose top has passed the bottom edge of the bar', () => {

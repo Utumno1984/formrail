@@ -202,6 +202,10 @@
       "baseline": 38284,
       "limit": 42113
     },
+    "FilterPills": {
+      "baseline": 10542,
+      "limit": 11597
+    },
     "Icon": {
       "baseline": 10111,
       "limit": 11123
@@ -309,6 +313,10 @@
     "RadioGroupItem": {
       "baseline": 11556,
       "limit": 12712
+    },
+    "SearchField": {
+      "baseline": 21188,
+      "limit": 23307
     },
     "Select": {
       "baseline": 44308,

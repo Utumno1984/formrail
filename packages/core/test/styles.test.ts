@@ -89,7 +89,7 @@ describe('derived tokens (optional overrides resolved at the point of use)', () 
 
   it('the `@theme reference` block holds exactly the derived tokens of the public contract', () => {
     expect([...derived.keys()].sort()).toEqual(
-      ['control-ink', 'error-active', 'error-hover', 'focus-link-text', 'primary-active', 'primary-hover', 'primary-muted', 'primary-subtle', 'primary-subtle-hover', 'readonly-indicator', 'readonly-surface', 'surface-pressed'].map(
+      ['control-ink', 'error-active', 'error-hover', 'focus-link-text', 'primary-active', 'primary-hover', 'primary-muted', 'primary-subtle', 'primary-subtle-hover', 'primary-text', 'primary-text-active', 'primary-text-hover', 'readonly-indicator', 'readonly-surface', 'surface-pressed'].map(
         (name) => `--color-rop-${name}`,
       ),
     );
@@ -182,7 +182,10 @@ describe('paletteOrder', () => {
     expect(after('surface-pressed')).toBe('rop-readonly-surface');
     expect(after('text-muted')).toBe('rop-readonly-indicator');
     expect(after('primary')).toBe('rop-primary-hover');
-    expect(after('primary-hover')).toBe('rop-primary-active');
+    // The hover of the primary text names `primary-hover` first, its active `primary-active`: each follows that swatch.
+    expect(after('primary-hover')).toBe('rop-primary-text-hover');
+    expect(after('primary-text-hover')).toBe('rop-primary-active');
+    expect(after('primary-active')).toBe('rop-primary-text-active');
     expect(after('error')).toBe('rop-error-hover');
     expect(after('error-hover')).toBe('rop-error-active');
     expect([...order].sort()).toEqual([...parseTokenScale(tokensCss).color].sort());

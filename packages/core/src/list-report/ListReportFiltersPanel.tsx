@@ -3,7 +3,7 @@ import { Button } from '../button/Button';
 import { isLaidOut } from '../internal/focus';
 import { funnelIcon } from '../internal/icons';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
-import { FilterPills } from './ListReportFilterBar';
+import { FilterPills } from './FilterPills';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { filtersButtonClass, panelBodyClass, panelClass, panelHeaderClass } from './list-report-filter-bar-styles';
 import { isFilterActive } from './active-filter';

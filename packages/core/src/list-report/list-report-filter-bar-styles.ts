@@ -28,7 +28,7 @@ export const pillClass = /* @__PURE__ */ (() =>
   'inline-flex min-w-0 max-w-full cursor-pointer select-none items-center rounded-full border border-rop-border bg-rop-surface ' +
   'px-3.5 py-[7px] font-rop-sans text-rop-label text-rop-text pointer-coarse:min-h-11 not-aria-checked:rop-hover:bg-rop-surface-subtle ' +
   'not-aria-checked:active:bg-rop-surface-pressed ' +
-  'aria-checked:border-rop-primary aria-checked:bg-rop-primary-subtle-hover aria-checked:text-rop-primary-active aria-checked:active:bg-rop-surface-pressed ' +
+  'aria-checked:border-rop-primary-text aria-checked:bg-rop-primary-subtle-hover aria-checked:text-rop-primary-text-active aria-checked:active:bg-rop-surface-pressed ' +
   'supports-[forced-color-adjust:none]:forced-colors:aria-checked:forced-color-adjust-none forced-colors:aria-checked:border-[Highlight] ' +
   'forced-colors:aria-checked:bg-[Highlight] forced-colors:aria-checked:text-[HighlightText] ' +
   FOCUS_RING_INSET + ' forced-colors:aria-checked:focus-visible:[outline-color:HighlightText]!')();
@@ -38,14 +38,20 @@ export const pillClass = /* @__PURE__ */ (() =>
 // several lines and 14px lines would be cramped.
 export const pillLabelClass = 'text-start [overflow-wrap:anywhere]';
 
+// A field on its own fills its container; in a flex row it may shrink.
+export const searchFieldRootClass = 'min-w-0';
+
 // With its box below, for a List Report between a phone and a wide one: as wide as from 640px, and it yields to the
 // actions next to it, down to 12rem.
 export const searchFieldClass =
   'w-full min-w-0 sm:w-72 @max-[40rem]/list-report:w-full @min-[40rem]/list-report:@max-[48rem]/list-report:w-auto';
 
 // A column, so that the input is a stretched flex item (the library has no box-sizing reset: no `w-full` on it).
-export const searchBoxClass =
-  'relative flex min-w-0 flex-col @min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
+export const searchBoxClass = 'relative flex min-w-0 flex-col';
+// Only for the field composed by `ListReportFilterBar`: its column in a List Report between 640 and 768px (see
+// `searchFieldClass`). A field placed elsewhere in such a report keeps the width of its container.
+export const searchBoxInBarClass =
+  '@min-[40rem]/list-report:@max-[48rem]/list-report:grid @min-[40rem]/list-report:@max-[48rem]/list-report:grid-cols-[minmax(12rem,18rem)]';
 
 // The native clear button of a search input is hidden: the system has its own, with a name.
 // Under a finger it is as tall as the buttons next to it. The text starts after the icon (38px from the outer edge) and

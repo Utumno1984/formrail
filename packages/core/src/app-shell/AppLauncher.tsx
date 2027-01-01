@@ -169,7 +169,7 @@ const TILE_CURRENT =
   "before:absolute before:inset-y-2 before:start-0 before:w-1 before:rounded-e-full before:bg-rop-primary before:content-[''] " +
   'forced-colors:before:bg-[Highlight]';
 
-const ICON = 'flex size-10 shrink-0 items-center justify-center text-rop-primary';
+const ICON = 'flex size-10 shrink-0 items-center justify-center text-rop-primary-text';
 
 // The description and the reason, drawn over the tile under the name line: the tile's border (1px) and padding
 // (0.75rem) on each side, after the icon (2.5rem plus the 0.75rem gap) when there is one. Logical insets only.

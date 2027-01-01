@@ -10,6 +10,7 @@ import { Input } from './input/Input';
 import { makeDemoInvoices, type DemoInvoice } from './internal/demo-invoices';
 import { ListReport } from './list-report/ListReport';
 import { ListReportFilterBar } from './list-report/ListReportFilterBar';
+import { SearchField } from './list-report/SearchField';
 import { ListReportTable } from './list-report/ListReportTable';
 import type { ListReportColumn } from './list-report/types';
 import { useListReport } from './list-report/use-list-report';
@@ -260,6 +261,16 @@ const PROBES: Record<string, Probe> = {
       expect(container.innerHTML).not.toBe(omitted);
     },
   },
+  'SearchField.placeholder': {
+    file: 'list-report/SearchField.tsx',
+    prop: 'placeholder',
+    check: (tag) => {
+      // "`label`": the placeholder is the value of the prop named in the tag.
+      expect(code(tag)).toBe('label');
+      render(<SearchField table={{ searchDraft: '', setSearchDraft: () => {}, commitSearch: () => {} }} label="Find invoices" />);
+      expect(screen.getByRole('searchbox', { name: 'Find invoices' })).toHaveAttribute('placeholder', 'Find invoices');
+    },
+  },
   'ListReportFilterBar.searchPlaceholder': {
     file: 'list-report/ListReportFilterBar.tsx',
     prop: 'searchPlaceholder',
@@ -453,7 +464,7 @@ describe('@default of the props the guard cannot compare with the source: the ta
   const keys = allowlistKeys(ALLOWLIST_SOURCE);
 
   it('has a probe for every entry of the UNCOMPARABLE_ALLOWLIST, and nothing else', () => {
-    expect(keys).toHaveLength(30);
+    expect(keys).toHaveLength(31);
     expect([...keys].sort()).toEqual([...Object.keys(PROBES), ...NO_TAG, ...Object.keys(VIRTUAL)].sort());
   });
 
