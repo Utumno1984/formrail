@@ -181,36 +181,37 @@ for (const [viewport, width, height] of VIEWPORTS) {
   });
 }
 
-test('the plate of a toggle does not follow the primary: fill, content and the difference from off', async ({ page }) => {
-  await gotoStory(page, `${FIXTURES}geometry`);
-  const surfaces = [await colourOf(page, '--color-rop-surface'), await colourOf(page, '--color-rop-surface-subtle')];
-  const ink = await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink');
-  for (const primary of [undefined, '#ffe08a', '#1b1464']) {
-    if (primary) await page.evaluate((value) => document.documentElement.style.setProperty('--color-rop-primary', value), primary);
+for (const primary of ['default', '#ffe08a', '#1b1464']) {
+  test(`the plate of a toggle does not follow the primary (${primary}): fill, content and the difference from off`, async ({ page }) => {
+    await gotoStory(page, `${FIXTURES}geometry`);
+    if (primary !== 'default') await page.evaluate((value) => document.documentElement.style.setProperty('--color-rop-primary', value), primary);
+    const surfaces = [await colourOf(page, '--color-rop-surface'), await colourOf(page, '--color-rop-surface-subtle')];
+    const ink = await inkOf(page.locator('#storybook-root button').first(), 'text-rop-control-ink');
+    const off = new Map<string, number[]>();
+    for (const id of LIGHT) {
+      const [red, green, blue, alpha] = await colourOf(byId(page, id), 'backgroundColor', { alpha: true });
+      off.set(id, alpha === 0 ? surfaces[0]! : [red!, green!, blue!]);
+    }
+    await setPressed(page, true);
     for (const id of LIGHT) {
       const button = byId(page, id);
-      await page.mouse.move(0, 0);
-      await setPressed(page, false);
-      const [red, green, blue, alpha] = await colourOf(button, 'backgroundColor', { alpha: true });
-      const off = alpha === 0 ? surfaces[0]! : [red!, green!, blue!];
-      await setPressed(page, true);
       expect(await colourOf(button, 'backgroundColor'), id).toEqual(ink);
       for (const state of ['at rest', 'under the pointer']) {
         if (state === 'under the pointer') {
           await button.hover();
           await settleMotion(page);
         }
-        const what = `${id}, primary ${primary ?? 'default'}, ${state}`;
         const fill = await colourOf(button, 'backgroundColor');
-        for (const surface of surfaces) expect(contrastRatio(fill, surface), what).toBeGreaterThanOrEqual(3);
-        for (const content of await contentColours(button)) expect(contrastRatio(content, fill), what).toBeGreaterThanOrEqual(4.5);
+        for (const surface of surfaces) expect(contrastRatio(fill, surface), `${id} ${state}`).toBeGreaterThanOrEqual(3);
+        for (const content of await contentColours(button)) expect(contrastRatio(content, fill), `${id} ${state}`).toBeGreaterThanOrEqual(4.5);
         // In greyscale: the ratio is of the luminances alone.
-        expect(contrastRatio(fill, off), what).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(fill, off.get(id)!), `${id} ${state}`).toBeGreaterThanOrEqual(3);
+        // The hover never lowers the contrast, and is a colour of its own.
+        if (state === 'under the pointer') expect(contrastRatio(fill, surfaces[0]!), id).toBeGreaterThan(contrastRatio(ink, surfaces[0]!));
       }
-      expect(await colourOf(button, 'backgroundColor'), `${id}: the hover is a colour of its own`).not.toEqual(ink);
     }
-  }
-});
+  });
+}
 
 test('held down while on: the same plate; a filled toggle has the fill it has while held down', async ({ page }) => {
   await gotoStory(page, `${FIXTURES}geometry`);
