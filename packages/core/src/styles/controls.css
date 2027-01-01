@@ -105,7 +105,7 @@
  * With actions given as data it is a size container, which has no natural width: in a page that is as wide as its content (a
  * flex item, `fit-content`, a centred grid item) it asks for the width of the window, less its padding, and gets what there is.
  * Such a header in the condensed row: one row, or the title on a line of its own over the actions. `one-row` is the narrowest header
- * for the first form: 16rem, or what "⋯" and the longest word of the main action ask for (told by the header's actions), the gap and 1rem less
+ * for the first form: 16rem, or what the actions in view ask for (told by them: "⋯" and the longest word of the main one, or the whole line when there are more), the gap and 1rem less
  * than the title would keep. So the title gives up 1rem of its 5 (the arrow has its own 2) before it leaves the row. Below that width the first
  * column takes the whole row, and the actions go back to its start by a margin: each of these lengths is a difference times 9999, cut at its two values. */
 @utility rop-op-header {
@@ -208,7 +208,8 @@
  * The room of that line is a padding of the bar, not of the group: the group is given the height of the row, and a taller one would not stick.
  * An action wider than the row it is in wraps between words. One with a word longer than the whole row, beside "⋯", gives up some of its padding (and a pixel, or a word exactly as wide as its room would break by rounding), then
  * breaks the word: "⋯" is always whole. None is cut at the end:
- * while the menu is open the bar keeps its actions in a page that gets narrower.
+ * while the menu is open the bar keeps its actions in a page that gets narrower. With two actions or more beside "⋯" the title leaves
+ * them the row before a label wraps, and the ones that do not fit in it, less some of their padding, go on another row. Closed, such a line always fits.
  * On a phone, in a row of their own, the actions fill it, "⋯" stays square. The bar has the width of the row and does not grow
  * to it: it is measured at the width of its content. They are as tall as any button of the header
  * (36px) under a finger too, with an area of 44px that does not take height.
@@ -216,7 +217,7 @@
  * stretches them. "⋯" has no height of its own, only a least one: with no other button, or beside one line of text, it is a square.
  */
 @utility rop-op-actions {
-  @apply pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink [&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px)-1px)/2+0.875rem,0.875rem)] max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto [&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! [&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] [&>[data-rop-overflow-more]>svg]:size-6 print:[&>[data-rop-overflow-more]]:hidden not-print:[&:is([data-object-page-condensed]_*)]:pt-[clamp(0px,(var(--rop-object-page-one-row)-100cqi)*9999,2rem)] not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none;
+  @apply pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end [&:has(>:nth-child(3))]:flex-wrap! [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink [&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px)-1px)/2+0.875rem,0.875rem)] max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto [&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! [&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] [&>[data-rop-overflow-more]>svg]:size-6 print:[&>[data-rop-overflow-more]]:hidden not-print:[&:is([data-object-page-condensed]_*)]:pt-[clamp(0px,(var(--rop-object-page-one-row)-100cqi)*9999,2rem)] not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none;
 }
 
 /* The room of those actions: a share of the width inside the padding of the header. Never seen, only measured. */

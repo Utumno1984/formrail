@@ -52,7 +52,7 @@ const presentation = () => (window.matchMedia?.('(width < 40rem)').matches ? 'sh
  */
 export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', labels }: ObjectPageActionsProps) {
   const probe = useRef<HTMLElement | null>(null);
-  /** What the header is told: how wide all the actions are on one line, and the least room "⋯" and the main action can do with. */
+  /** What the header is told: how wide all the actions are on one line, and the least room the ones in view can do with. */
   const told = useRef<Record<string, string>>({});
   // Kept for a header that is hidden and shown again (Activity), which measures nothing when its width is the same.
   const tell = () => Object.entries(told.current).forEach(([name, value]) => probe.current?.parentElement?.style.setProperty(name, value));

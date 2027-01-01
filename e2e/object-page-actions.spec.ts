@@ -367,7 +367,14 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
                 if (Math.abs(over) > 1) expect(seen.broken, where).toBe(over > 0);
                 if (!top) continue;
                 await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
-                const own = (await page.locator('.rop-op-header h1').boundingBox())!.y + rem < (await more(page).boundingBox())!.y;
+                const title = (await page.locator('.rop-op-header h1').boundingBox())!;
+                const actions = (await more(page).boundingBox())!;
+                const own = title.y + rem < actions.y;
+                // Whole over the actions (but the 4px of its focus line), never above the screen.
+                if (own) {
+                  expect(title.y, where).toBeGreaterThanOrEqual(0);
+                  expect(title.y + title.height, where).toBeLessThanOrEqual(actions.y + 4.5);
+                }
                 // The title at 4rem, the gap, and the arrow.
                 const beside = room - (least + 1.75 * rem + 4.75 * rem + (back ? 2 * rem : 0));
                 if (Math.abs(beside) > 1) expect(own, where).toBe(room < 16 * rem || beside < 0);
@@ -444,13 +451,19 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     });
   }
 
-  for (const [from, to] of [
-    [[375, 667], [667, 375]],
-    [[667, 375], [375, 667]],
-  ] as [[number, number], [number, number]][]) {
-    test(`the phone turned from ${from.join('x')} with the menu open: same form, same item, the primary in view, the focus back on "⋯" @engines`, async ({ page }) => {
+  for (const [from, to, condensed, back, main] of [
+    [[375, 667], [667, 375], false, false, 'Approve'],
+    [[667, 375], [375, 667], false, false, 'Approve'],
+    // The one row, with more actions than a phone held upright would have there: each of these had a broken word.
+    [[844, 390], [390, 844], true, false, 'Approve'],
+    [[896, 414], [414, 896], true, true, 'Approve'],
+    [[740, 360], [360, 740], true, true, 'Save changes'],
+  ] as [[number, number], [number, number], boolean, boolean, string][]) {
+    test(`the phone turned from ${from.join('x')}${condensed ? ', scrolled,' : ''} with the menu open: no word broken, same form, same item, the primary in view, the focus back on "⋯" @engines`, async ({ page }) => {
       await size(page, ...from);
-      await gotoStory(page, DATA);
+      await gotoStory(page, DATA, `back:!${back}`);
+      await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', `${main}!`, 'Delete~'] });
+      if (condensed) await condense(page);
       const before = await line(page);
       await more(page).focus();
       await page.keyboard.press('Enter');
@@ -465,14 +478,65 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       expect(await page.getByRole('menu').getAttribute('data-presentation')).toBe(form);
       await expect(page.locator(':focus')).toHaveText(item!);
       expect(await line(page)).toEqual(before);
+      expect(await row(page)).toMatchObject({ broken: false, cut: 0, out: 0, over: 0, sideways: 0, page: 0 });
       const primary = (await page.locator('[role="toolbar"] > button').last().boundingBox())!;
       expect(primary.x).toBeGreaterThanOrEqual(0);
       expect(primary.x + primary.width).toBeLessThanOrEqual(to[0]);
       await page.keyboard.press('Escape');
       await expect(more(page)).toBeFocused();
-      await expect(button(page, 'Approve')).toBeInViewport({ ratio: 1 });
+      await expect(button(page, main)).toBeInViewport({ ratio: 1 });
     });
   }
+
+  test('the phone turned with the menu open: labels of one word or more are whole in both forms, at every text size @engines', async ({ page }) => {
+    test.slow();
+    await size(page, 844, 390);
+    await gotoStory(page, DATA);
+    for (const text of [100, 150]) {
+      await textSize(page, text);
+      for (const labels of [['Edit', 'Share', 'Approve!', 'Delete~'], ['Edit', 'Put on hold', 'Request more information!', 'Delete~'], ['Edit', 'Copy', 'Telecommunications!', 'Delete~']]) {
+        await setArgs(page, { labels });
+        for (const [long, short] of [[740, 360], [844, 390]] as const) {
+          for (const top of [0, 1_000_000]) {
+            await size(page, long, short);
+            await scrollTo(page, top);
+            await more(page).focus();
+            await page.keyboard.press('Enter');
+            await expect(page.getByRole('menuitem').first()).toBeFocused();
+            await size(page, short, long);
+            expect(await row(page), `${labels.join()}, ${long} to ${short}, text at ${text}%, scrolled to ${top}`).toMatchObject({ broken: false, cut: 0, out: 0, over: 0, sideways: 0, page: 0 });
+            await page.keyboard.press('Escape');
+            await expect(more(page)).toBeFocused();
+          }
+        }
+      }
+    }
+  });
+
+  test('a window made as narrow as a phone with the menu open: the actions go on two rows, whole, and back on one when it closes @engines', async ({ page }) => {
+    await size(page, 1280, 800);
+    await gotoStory(page, DATA);
+    await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', 'Print', 'Approve!', 'Delete~'] });
+    const before = await line(page);
+    expect(before.length, 'precondition').toBeGreaterThan(5);
+    await more(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('menuitem').first()).toBeFocused();
+    const rows = () => page.locator('[role="toolbar"] > button').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
+    expect(await rows()).toBe(1);
+    await size(page, 320, 800);
+    const whole = { broken: false, cut: 0, out: 0, over: 0, sideways: 0, page: 0 };
+    for (const top of [0, 1_000_000]) {
+      await scrollTo(page, top);
+      expect(await line(page)).toEqual(before);
+      expect(await row(page), `scrolled to ${top}`).toMatchObject(whole);
+      expect(await rows()).toBe(2);
+    }
+    await page.keyboard.press('Escape');
+    await expect.poll(() => line(page)).toEqual(['+5', 'Approve']);
+    expect(await rows()).toBe(1);
+    expect(await row(page)).toMatchObject(whole);
+  });
 
   test('a focused action that goes behind "⋯" gives it the focus; "⋯" that goes away gives it to an action, never the primary @engines', async ({ page }) => {
     await size(page, 1280, 800);

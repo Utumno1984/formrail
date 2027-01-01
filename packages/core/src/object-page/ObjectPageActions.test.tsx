@@ -73,12 +73,12 @@ describe('ObjectPageActions', () => {
     const real = read.getMockImplementation()!;
     read.mockImplementation(function (this: Element) {
       const style = bar().style;
-      if (this.parentElement === bar()) seen.push([style.width, style.flexShrink, style.getPropertyPriority('flex-shrink'), style.getPropertyValue('--rop-overflow-least'), style.getPropertyValue('--rop-overflow-wrap')].join(' '));
+      if (this.parentElement === bar()) seen.push([style.width, style.flexShrink, style.getPropertyPriority('flex-shrink'), style.flexWrap, style.getPropertyPriority('flex-wrap'), style.getPropertyValue('--rop-overflow-least'), style.getPropertyValue('--rop-overflow-wrap')].join(' '));
       return real.call(this);
     });
     page.resizeTo(1);
     // On one line, then at their longest word, with no word broken and none of the padding given up for the least room of before.
-    expect(new Set(seen)).toEqual(new Set(['max-content 0 important 0px break-word', 'min-content 0 important 0px break-word']));
+    expect(new Set(seen)).toEqual(new Set(['max-content 0 important nowrap important 0px break-word', 'min-content 0 important nowrap important 0px break-word']));
     expect(bar()).not.toHaveAttribute('style');
   });
 
@@ -101,8 +101,8 @@ describe('ObjectPageActions', () => {
     expect(all()).toBe('');
   });
 
-  // What the styles place the title by: "⋯" and the longest word of the main action, whatever else is on the line.
-  it('the header is told the least room of "⋯" and the main action, its label wrapped between words; not after they are gone', () => {
+  // What the styles place the title by: "⋯" and the longest word of the main action; with more actions in view, their natural width.
+  it('the header is told the least room of the actions in view, the main one alone wrapped between words; also with the menu open; not after they are gone', async () => {
     const read = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     const real = read.getMockImplementation()!;
     read.mockImplementation(function (this: Element) {
@@ -111,12 +111,31 @@ describe('ObjectPageActions', () => {
       return { width: Math.max(...this.textContent!.split(' ').map((word) => word.length)) * 10 } as DOMRect;
     });
     const items = [action('Put on hold'), action('Duplicate the record'), action('Request more information', { emphasis: 'primary' })];
+    const hold = 110;
+    const request = 240;
     const { rerender } = render(<Page items={items} />);
     const header = screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!;
     const least = () => header.style.getPropertyValue('--rop-overflow-least');
     expect(onLine()).toHaveLength(3);
-    expect(least()).toBe(`${36 + 110}px`);
+    expect(least()).toBe(`${hold + 200 + request}px`);
+    page.resizeTo(hold + 36 + request + 8);
+    expect(onLine()).toEqual(['Put on hold', 'More actions, 1', 'Request more information']);
+    expect(least()).toBe(`${hold + 36 + request}px`);
+    // Kept on the line by the open menu, in any room; with another text, its own width.
+    await userEvent.click(screen.getByRole('button', { name: 'More actions, 1' }));
     page.resizeTo(1);
+    expect(least()).toBe(`${hold + 36 + request}px`);
+    rerender(<Page items={[{ ...items[0]!, label: 'Hold' }, items[1]!, items[2]!]} />);
+    expect(onLine()).toEqual(['Hold', 'More actions, 1', 'Request more information']);
+    expect(least()).toBe(`${40 + 36 + request}px`);
+    // The same text, in larger letters.
+    page.layout.letter = 20;
+    page.notify();
+    expect(least()).toBe(`${80 + 36 + 2 * request}px`);
+    page.layout.letter = 10;
+    page.notify();
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(onLine()).toEqual(['More actions, 2', 'Request more information']));
     expect(least()).toBe(`${36 + 110}px`);
     // A single action has no "⋯".
     rerender(<Page items={[action('Countersignature', { emphasis: 'primary' })]} />);
@@ -125,15 +144,20 @@ describe('ObjectPageActions', () => {
     expect(least()).toBe('');
   });
 
-  it('the width of all the actions has a gap between each two, and none after the last', () => {
+  it('the width of all the actions, and of the ones in view, has a gap between each two, and none after the last', () => {
     const real = window.getComputedStyle;
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
       const style = real(el, pseudo);
       if (el.getAttribute('role') === 'toolbar') Object.defineProperty(style, 'columnGap', { value: '8px', configurable: true });
       return style;
     });
-    render(<Page />);
-    expect(screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!.style.getPropertyValue('--rop-object-page-actions-all')).toBe('184px');
+    const { rerender } = render(<Page />);
+    const { style } = screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!;
+    expect(style.getPropertyValue('--rop-object-page-actions-all')).toBe('184px');
+    // The three in view; "⋯" is 0px wide here, and no gap is counted for it.
+    expect(style.getPropertyValue('--rop-overflow-least')).toBe('136px');
+    rerender(<Page items={[action('pppp')]} />);
+    expect(style.getPropertyValue('--rop-overflow-least')).toBe('40px');
   });
 
   it('actions given as elements: nothing is added to the header', () => {
