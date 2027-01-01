@@ -245,7 +245,7 @@ describe('SearchField', () => {
     expect(commitSearch).toHaveBeenCalledOnce();
   });
 
-  it('ref points to the input: an object ref and a callback ref, attached once', () => {
+  it('ref points to the input: an object ref and a callback ref, attached once', async () => {
     const ref = createRef<HTMLInputElement>();
     const { unmount } = render(<Harness field={{ ref } as FieldProps} />);
     expect(ref.current).toBe(screen.getByRole('searchbox'));
@@ -254,7 +254,11 @@ describe('SearchField', () => {
     const callback = vi.fn();
     const { rerender } = render(<Harness field={{ ref: callback } as FieldProps} />);
     rerender(<Harness field={{ ref: callback } as FieldProps} />);
+    await userEvent.type(screen.getByRole('searchbox'), 'ab');
     expect(callback).toHaveBeenCalledExactlyOnceWith(screen.getByRole('searchbox'));
+    const next = createRef<HTMLInputElement>();
+    rerender(<Harness field={{ ref: next } as FieldProps} />);
+    expect(next.current).toBe(screen.getByRole('searchbox'));
   });
 
   it('className is merged on the root; its own props do not reach the DOM', () => {

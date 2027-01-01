@@ -66,6 +66,14 @@ describe('FilterPills', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('a move that lands on the same pill does not call setFilter', async () => {
+    const setFilter = vi.fn();
+    render(<FilterPills table={{ filters: [FILTERS[0]!], filter: 'all', setFilter }} />);
+    screen.getByRole('radio').focus();
+    await userEvent.keyboard('{ArrowRight}{ArrowLeft}{Home}{End}');
+    expect(setFilter).not.toHaveBeenCalled();
+  });
+
   it('a click selects the pill and the rows follow', async () => {
     const onFilterChange = vi.fn();
     render(<Harness options={{ onFilterChange }} />);
