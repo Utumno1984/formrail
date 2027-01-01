@@ -241,6 +241,14 @@ describe('<ListReport> selection bar', () => {
     expect(headerBox()).toHaveFocus();
   });
 
+  it('the tooltip of "Clear selection" repeats its name, so it does not describe the button', async () => {
+    const user = userEvent.setup();
+    render(<Host selectable defaultSelectedIds={new Set(['a'])} />);
+    await user.hover(clearSelection());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Clear selection');
+    expect(clearSelection()).not.toHaveAttribute('aria-describedby');
+  });
+
   it('with no results (disabled header checkbox) the focus goes to the table container, never the body', async () => {
     const user = userEvent.setup();
     render(<Host selectable defaultSelectedIds={new Set(['a'])} />);

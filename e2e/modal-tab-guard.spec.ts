@@ -81,6 +81,30 @@ for (const panel of PANELS)
       }
     });
 
+// Closed by a key or by a click, Menu and DatePicker give the focus back before the next key is handled.
+for (const panel of PANELS)
+  for (const control of ['menu', 'date'] as const)
+    for (const position of ['last', 'first'] as const)
+      test(`${panel}, ${control} as the ${position} stop: Escape, Enter or a click and Tab with no pause @engines`, async ({ page }) => {
+        await open(page, panel, control, position);
+        const { opener, key, layer } = CONTROLS[control];
+        const fromField = control === 'date' && position === 'first';
+        for (const close of ['Escape', 'Enter', 'click', 'Escape', 'Enter', 'click']) {
+          await (fromField ? page.getByRole('textbox', { name: 'Due date' }) : opener(page)).focus();
+          await page.keyboard.press(fromField ? 'Alt+ArrowDown' : key);
+          await expect(page.locator(layer)).toHaveCount(1);
+          const tab = POSITIONS[position][0]!;
+          if (close === 'click') {
+            const box = (await page.locator(layer).boundingBox())!;
+            await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+            await page.mouse.down();
+            await Promise.all([page.mouse.up(), page.keyboard.press(tab)]);
+          } else await Promise.all([page.keyboard.press(close), page.keyboard.press(tab)]);
+          await expect(page.locator('[role="menu"], [role="grid"]')).toHaveCount(0);
+          expect(await place(page), close).toBe('panel');
+        }
+      });
+
 test('with a popover open from the panel, Tab from the last stop goes into it @engines', async ({ page }) => {
   await open(page, 'Dialog', 'popover', 'last');
   const details = page.getByRole('button', { name: 'Details' });
