@@ -28,6 +28,11 @@ export interface ListReportTableLabels {
   noResults: string;
   /** Message of the error strip when `errorMessage` is not given; also its announcement. Default `Unable to load data`. */
   error: string;
+  /**
+   * Name of the tone of the error strip, hidden on screen and read before its message ("Error: …"). Default `Error`.
+   * Optional, as it has a default.
+   */
+  errorTone?: string;
   /** Button of the error strip (when `onRetry` is given). Default `Retry`. */
   retry: string;
   /** Button of the "no results" state (when `onClearFilters` is given). Default `Clear filters`. */
@@ -87,6 +92,7 @@ export const DEFAULT_LABELS: ListReportTableLabels = {
   empty: 'No data',
   noResults: 'No results for the current filters',
   error: 'Unable to load data',
+  errorTone: 'Error',
   retry: 'Retry',
   clearFilters: 'Clear filters',
   resultCount: (count) => defaultResultCount(String)(count),
@@ -181,17 +187,19 @@ export function StateRow({
 
 export function ErrorContent({
   message,
+  toneLabel,
   retryLabel,
   onRetry,
 }: {
   message: ReactNode;
+  toneLabel: string | undefined;
   retryLabel: string;
   onRetry: (() => void) | undefined;
 }) {
   // `live={false}`: the announcement is the job of the always-mounted region of the table (a strip
   // mounted already filled is not reliably read).
   return (
-    <MessageStrip tone="error" live={false} className={stateStripClass}>
+    <MessageStrip tone="error" toneLabel={toneLabel} live={false} className={stateStripClass}>
       {message}
       {onRetry ? (
         <div className="mt-2">

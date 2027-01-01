@@ -25,6 +25,8 @@ function ListReportImpl<Row>(props: ListReportProps<Row>, ref: Ref<HTMLDivElemen
  * - Give it a parent with a height (`height`, or a flex/grid cell with `min-height: 0`) and only the
  *   table scrolls. In the normal flow of the document (no height) it does not collapse: the table grows
  *   with its rows and the page scrolls. Either way there is one scroller.
+ * - `scrollbarGutter="stable"` keeps the room of the table's vertical scrollbar: for a report with a height, where
+ *   narrowing the list or searching it can leave too few rows to scroll.
  * - The table is named by the title text (`aria-labelledby`, no duplicated text; a title with an icon
  *   still names it by its text). The count ("12 of 40") is there while a pill or the search narrows the list, below
  *   the table, in the place of the selection bar; it is **not** a live region. The only live region is the table's: it announces its changes of state (loading, empty, no

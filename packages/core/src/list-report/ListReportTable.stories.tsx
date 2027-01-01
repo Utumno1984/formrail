@@ -19,6 +19,7 @@ interface TableDemoProps {
   rows: Row[];
   columns: ListReportColumn<Row>[];
   maxHeight?: number;
+  scrollbarGutter?: 'auto' | 'stable';
   onSortChange?: (sort: ListReportSort) => void;
   defaultSort?: ListReportSort;
   dir?: 'ltr' | 'rtl';
@@ -37,6 +38,7 @@ function TableDemo({
   rows,
   columns: cols,
   maxHeight,
+  scrollbarGutter,
   onSortChange,
   defaultSort,
   dir,
@@ -72,6 +74,7 @@ function TableDemo({
       table={table}
       aria-label={label}
       maxHeight={maxHeight}
+      scrollbarGutter={scrollbarGutter}
       dir={dir}
       data-testid="scroller"
       status={status}
@@ -94,6 +97,7 @@ type Dataset = 'empty' | '3 rows' | '40 rows' | '200 rows' | 'filter that exclud
 
 interface PlaygroundArgs {
   maxHeight: number;
+  scrollbarGutter: 'auto' | 'stable';
   containerWidth: number;
   dir: 'ltr' | 'rtl';
   dateFirstSort: ListReportSortDirection;
@@ -113,6 +117,7 @@ const meta: Meta<PlaygroundArgs> = {
   parameters: { layout: 'fullscreen' },
   argTypes: {
     maxHeight: { control: { type: 'range', min: 160, max: 700, step: 10 } },
+    scrollbarGutter: { control: 'radio', options: ['auto', 'stable'] },
     dir: { control: 'radio', options: ['ltr', 'rtl'], description: 'Native `dir` of the scroll container: `rtl` mirrors the columns and the scroll.' },
     status: { control: 'radio', options: ['ready', 'loading', 'error'] },
     loadingRowCount: { control: { type: 'number', min: 0, max: 20, step: 1 } },
@@ -135,6 +140,7 @@ const meta: Meta<PlaygroundArgs> = {
   },
   args: {
     maxHeight: 360,
+    scrollbarGutter: 'auto',
     containerWidth: 900,
     dir: 'ltr',
     dateFirstSort: 'desc',
@@ -174,7 +180,7 @@ export const Example: Story = {
  * Demo code: "Show code" prints this story's demo wrapper with the live Controls, not code to paste (see
  * the example at the top of the page).
  *
- * Controls: `maxHeight` of the scroll container, `containerWidth` of the demo box (narrow it to see the
+ * Controls: `maxHeight` of the scroll container, `scrollbarGutter` (`stable` keeps the room of its scrollbar), `containerWidth` of the demo box (narrow it to see the
  * horizontal scroll stay inside the box), `dir`, `firstSortDirection` of the "Date" column, `status`
  * (`ready` / `loading` / `error`), `loadingRowCount` and the `dataset` (empty, 3, 40 or 200 rows, or a
  * filter that excludes everything); switch them and the header and the minimum body do not move.
@@ -186,7 +192,7 @@ export const Example: Story = {
  */
 export const Playground: Story = {
   tags: ['playground'],
-  render: ({ maxHeight, containerWidth, dir, dateFirstSort, status, loadingRowCount, dataset, onSortChange, onRetry, onClearFilters }) => {
+  render: ({ maxHeight, scrollbarGutter, containerWidth, dir, dateFirstSort, status, loadingRowCount, dataset, onSortChange, onRetry, onClearFilters }) => {
     const cols = columns(dateFirstSort);
     const excludeAll = dataset === 'filter that excludes everything';
     return (
@@ -197,6 +203,7 @@ export const Playground: Story = {
             defaultFilter={excludeAll ? 'none' : 'all'}
             columns={cols}
             maxHeight={maxHeight}
+            scrollbarGutter={scrollbarGutter}
             onSortChange={onSortChange}
             dir={dir}
             status={status}
