@@ -132,7 +132,7 @@ describe('a Tailwind v4 consumer (theme.css + @source), requires a prior build',
       'rop-focus-disabled',
       'rop-focus-fill-link',
     ]);
-    expect(controls).toHaveLength(34);
+    expect(controls).toHaveLength(37);
     const css = squash(compile('input.css'));
     for (const name of [...cells, ...controls]) expect(css, name).toMatch(new RegExp(String.raw`\.${name}[\s:.{\[]`));
     // The guarded hover of a variant, the tripled class of the pressed plate, the line of a focused cell.

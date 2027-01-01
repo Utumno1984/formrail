@@ -127,7 +127,7 @@ export async function expectOneInkAndStroke(control: Locator, { label = 'control
  * utility (`text-rop-control-ink`, `text-rop-disabled-content`), so a derived token is read with its formula, as the
  * library compiles it, and a wrapper that redefines its bases (a scoped theme) is followed; or a system colour.
  */
-export async function inkOf(control: Locator, ink: `text-rop-${string}` | 'ButtonText' | 'GrayText'): Promise<number[]> {
+export async function inkOf(control: Locator, ink: `text-rop-${string}` | 'ButtonText' | 'GrayText' | 'Canvas'): Promise<number[]> {
   const probe = await control.evaluateHandle((el, ink) => {
     const span = document.createElement('span');
     span.setAttribute('data-ink-probe', '');
