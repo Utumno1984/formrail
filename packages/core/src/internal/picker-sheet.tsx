@@ -261,9 +261,7 @@ function PanelEnd({ search, list, footer }: Record<'search' | 'list' | 'footer',
     const footerObserver = new ResizeObserver(() => {
       // Below the last action there are the room of the footer and the safe area, the same on one line and on two.
       const below = (parseFloat(getComputedStyle(actions!).paddingBottom) || 0) + end.current!.offsetHeight + 1;
-      // The least of the two ends: a panel with less to scroll has been taken back by the browser, and is at its end.
-      const wasAt = Math.min(last, panel.scrollHeight - panel.clientHeight);
-      settle(isTyping() || panel.scrollTop >= wasAt - below);
+      settle(isTyping() || panel.scrollTop >= last - below);
     });
     // With its padding, which a keyboard makes smaller: the end is then another.
     if (actions) footerObserver.observe(actions, { box: 'border-box' });

@@ -194,6 +194,17 @@ describe('PickerSheet', () => {
     await waitFor(() => expect(screen.getByTestId('field')).toHaveFocus());
   });
 
+  it('with no footer there is none to watch', async () => {
+    const observe = vi.fn((el: unknown) => {
+      if (!(el instanceof Element)) throw new TypeError('not an element');
+    });
+    vi.stubGlobal('ResizeObserver', class { observe = observe; disconnect() {} });
+    render(<Host />);
+    open();
+    expect(await screen.findByRole('button', { name: 'Close: City' })).toBeInTheDocument();
+    expect(observe).toHaveBeenCalled();
+  });
+
   it('openInGesture opens also when there is nothing to focus', () => {
     const show = vi.fn();
     expect(() => openInGesture(show, createRef<HTMLElement>(), createRef<HTMLElement>())).not.toThrow();
@@ -257,15 +268,15 @@ describe('PickerSheet', () => {
     /** jsdom has no layout: this one follows the two scroll positions, with the search that sticks to the top. */
     function layout() {
       const observers = new Map<Element, () => void>();
-      const watched = new Set<Element>();
+      const watched = new Map<Element, ResizeObserverOptions | undefined>();
       vi.stubGlobal(
         'ResizeObserver',
         class {
           private readonly targets = new Set<Element>();
           constructor(private readonly run: () => void) {}
-          observe(el: Element) {
+          observe(el: Element, options?: ResizeObserverOptions) {
             this.targets.add(el);
-            watched.add(el);
+            watched.set(el, options);
             observers.set(el, () => {
               if (this.targets.has(el)) this.run();
             });
@@ -292,7 +303,8 @@ describe('PickerSheet', () => {
         Object.defineProperties(el, {
           scrollHeight: { get: () => Math.max(content(), visible()) },
           clientHeight: { get: visible },
-          scrollTop: { get: () => Math.min(position, max()), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
+          // With less to scroll the browser takes it back, for good.
+          scrollTop: { get: () => (position = Math.min(position, max())), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
         });
       };
       open();
@@ -572,6 +584,11 @@ describe('PickerSheet', () => {
       choose(list, 62, 44);
       resize(300);
       expect(list.scrollTop).toBe(12);
+      list.scrollTop = 14;
+      resize(290);
+      expect(list.scrollTop).toBe(14);
+      // Where it was put.
+      list.scrollTop = 12;
       fireEvent.input(searchBox(), { target: { value: 'm' } });
       resize(280);
       expect(list.scrollTop).toBe(12);
@@ -750,6 +767,8 @@ describe('PickerSheet', () => {
       resize();
       const parts = [dialog, list.parentElement!, footer];
       expect(parts.map((el) => watched.has(el))).toEqual([true, true, true]);
+      // The keyboard changes the padding of the footer and not what is in it.
+      expect(watched.get(footer)).toEqual({ box: 'border-box' });
       const search = searchBox();
       const removed = vi.spyOn(dialog, 'removeEventListener');
       fireEvent.keyDown(search, { key: 'Escape' });
