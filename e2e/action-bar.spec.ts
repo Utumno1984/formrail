@@ -172,7 +172,8 @@ test.describe('Primitives/ActionBar', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     await page.keyboard.press('Escape');
     await expect(button(page, 'More actions')).toBeFocused();
-    expect(await names(page)).toEqual(['More actions']);
+    // The focus is back before the next frame, in which the bar takes the new width.
+    await expect.poll(() => names(page)).toEqual(['More actions']);
   });
 });
 
