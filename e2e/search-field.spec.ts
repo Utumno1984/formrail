@@ -12,7 +12,8 @@ const found = (query: string): number => RECORDS.filter((r) => r.name.toLowerCas
 
 const search = (page: Page): Locator => page.getByRole('searchbox', { name: 'Search' });
 const clear = (page: Page): Locator => page.getByRole('button', { name: 'Clear search' });
-const rows = (page: Page): Locator => page.getByRole('table', { name: 'Records' }).locator('tbody tr');
+// The header row and one row per record.
+const rows = (page: Page): Locator => page.getByRole('table', { name: 'Records' }).getByRole('row');
 const box = async (locator: Locator) => (await locator.boundingBox())!;
 
 test.describe('Data/SearchField', () => {
@@ -35,21 +36,21 @@ test.describe('Data/SearchField', () => {
     await page.keyboard.type('indigo');
     await expect(search(page)).toHaveValue('indigo');
     // "Enter only" in this story: the draft is kept and the rows are untouched until Enter.
-    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(rows(page)).toHaveCount(RECORDS.length + 1);
     await page.keyboard.press('Enter');
-    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(rows(page)).toHaveCount(found('indigo') + 1);
     await expect(page.getByTestId('submits')).toHaveText('0');
     await page.keyboard.press('Escape');
     await expect(search(page)).toHaveValue('');
     await expect(search(page)).toBeFocused();
-    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(rows(page)).toHaveCount(RECORDS.length + 1);
 
     await page.keyboard.type('indigo');
     await page.keyboard.press('Enter');
     await clear(page).click();
     await expect(search(page)).toHaveValue('');
     await expect(search(page)).toBeFocused();
-    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(rows(page)).toHaveCount(RECORDS.length + 1);
     await expect(clear(page)).toHaveCount(0);
   });
 
@@ -57,7 +58,7 @@ test.describe('Data/SearchField', () => {
     await gotoStory(page, STORY('inside-dialog'));
     await page.getByRole('button', { name: 'Open search' }).click();
     await search(page).fill('indigo');
-    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(rows(page)).toHaveCount(found('indigo') + 1);
   });
 
   test('from the keyboard: the box and its clear button show a focus ring, Enter on the button clears', async ({ page }) => {
@@ -70,7 +71,7 @@ test.describe('Data/SearchField', () => {
     await expectFocusRingVisible(clear(page));
     await page.keyboard.press('Enter');
     await expect(search(page)).toBeFocused();
-    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(rows(page)).toHaveCount(RECORDS.length + 1);
   });
 
   test('the clear button appearing changes neither the width nor the height of the field', async ({ page }) => {
@@ -110,16 +111,16 @@ test.describe('Data/SearchField', () => {
     await search(page).fill('indigo');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('url-search')).toContainText('q=indigo');
-    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(rows(page)).toHaveCount(found('indigo') + 1);
     await search(page).fill('zzzz');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('url-search')).toContainText('q=zzzz');
     await page.goBack();
     await expect(search(page)).toHaveValue('indigo');
-    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(rows(page)).toHaveCount(found('indigo') + 1);
     await page.goBack();
     await expect(search(page)).toHaveValue('');
-    await expect(rows(page)).toHaveCount(RECORDS.length);
+    await expect(rows(page)).toHaveCount(RECORDS.length + 1);
   });
 
   test('with a server search: one call per commit, the caller picks the rows, a value from outside is not echoed', async ({ page }) => {
@@ -132,7 +133,7 @@ test.describe('Data/SearchField', () => {
     await expect(calls).toHaveText('zzzz, ');
     await page.getByRole('button', { name: 'Set the query from outside' }).click();
     await expect(search(page)).toHaveValue('indigo');
-    await expect(rows(page)).toHaveCount(found('indigo'));
+    await expect(rows(page)).toHaveCount(found('indigo') + 1);
     await expect(calls).toHaveText('zzzz, ');
   });
 

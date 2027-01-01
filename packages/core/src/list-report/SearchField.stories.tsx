@@ -19,9 +19,9 @@ import { useListReportUrlState } from './use-list-report-url-state';
 const RECORDS: DemoRecord[] = [...makeRecords(12)];
 
 const COLUMNS: ListReportColumn<DemoRecord>[] = [
-  { id: 'code', header: 'Code', accessor: (r) => r.code, width: 130 },
-  { id: 'name', header: 'Name', accessor: (r) => r.name, minWidth: 180 },
-  { id: 'status', header: 'Status', accessor: (r) => RECORD_STATUS_LABEL[r.status], width: 120 },
+  { id: 'code', header: 'Code', accessor: (r) => r.code, width: 110 },
+  { id: 'name', header: 'Name', accessor: (r) => r.name, minWidth: 120 },
+  { id: 'status', header: 'Status', accessor: (r) => RECORD_STATUS_LABEL[r.status], width: 100 },
 ];
 
 const PAGE: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 12, padding: 16, fontFamily: 'var(--font-rop-sans)' };
@@ -164,22 +164,25 @@ function CustomControlDemo() {
   return (
     <div style={PAGE}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 12 }}>
-        {cell('16rem', <SearchField table={table} placeholder="Search records" />)}
+        {cell('14rem', <SearchField table={table} placeholder="Search records" />)}
         {cell(
-          '10rem',
+          '11rem',
           <Field label="Created from" reserveMessageSpace={false}>
             <DatePicker value={from} onValueChange={setFrom} locale="en-US" />
           </Field>,
         )}
         {cell(
-          '10rem',
+          '11rem',
           <Field label="Created to" reserveMessageSpace={false}>
             <DatePicker value={to} onValueChange={setTo} locale="en-US" />
           </Field>,
         )}
-        <Switch checked={activeOnly} onCheckedChange={setActiveOnly}>
-          Active only
-        </Switch>
+        {/* As tall as an input, so that its middle is on the line of the others. */}
+        <div style={{ display: 'flex', alignItems: 'center', minHeight: 36 }}>
+          <Switch checked={activeOnly} onCheckedChange={setActiveOnly}>
+            Active only
+          </Switch>
+        </div>
       </div>
       <ListReportTable table={table} aria-label="Records" />
     </div>

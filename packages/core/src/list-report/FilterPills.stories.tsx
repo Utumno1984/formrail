@@ -12,9 +12,9 @@ import { useListReport } from './use-list-report';
 const RECORDS: DemoRecord[] = [...makeRecords(12)];
 
 const COLUMNS: ListReportColumn<DemoRecord>[] = [
-  { id: 'code', header: 'Code', accessor: (r) => r.code, width: 130 },
-  { id: 'name', header: 'Name', accessor: (r) => r.name, minWidth: 180 },
-  { id: 'status', header: 'Status', accessor: (r) => RECORD_STATUS_LABEL[r.status], width: 120 },
+  { id: 'code', header: 'Code', accessor: (r) => r.code, width: 110 },
+  { id: 'name', header: 'Name', accessor: (r) => r.name, minWidth: 120 },
+  { id: 'status', header: 'Status', accessor: (r) => RECORD_STATUS_LABEL[r.status], width: 100 },
 ];
 
 const status = (id: DemoRecordStatus): ListReportFilter<DemoRecord> => ({

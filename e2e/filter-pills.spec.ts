@@ -10,7 +10,8 @@ const RECORDS = makeRecords(12);
 const count = (status?: DemoRecordStatus): number => RECORDS.filter((r) => status === undefined || r.status === status).length;
 
 const pill = (page: Page, name: string): Locator => page.getByRole('radio', { name });
-const rows = (page: Page): Locator => page.getByRole('table', { name: 'Records' }).locator('tbody tr');
+// The header row and one row per record.
+const rows = (page: Page): Locator => page.getByRole('table', { name: 'Records' }).getByRole('row');
 
 test.describe('Data/FilterPills', () => {
   for (const name of ['playground', 'default']) {
@@ -43,7 +44,7 @@ test.describe('Data/FilterPills', () => {
       await page.keyboard.press(key);
       await expect(pill(page, name)).toBeFocused();
       await expect(pill(page, name)).toHaveAttribute('aria-checked', 'true');
-      await expect(rows(page)).toHaveCount(count(status));
+      await expect(rows(page)).toHaveCount(count(status) + 1);
       await expectFocusRingVisible(pill(page, name));
     }
     await page.keyboard.press('Shift+Tab');
@@ -64,7 +65,7 @@ test.describe('Data/FilterPills', () => {
     await gotoStory(page, STORY('default'));
     await pill(page, 'Active').click();
     await expect(pill(page, 'Active')).toHaveAttribute('aria-checked', 'true');
-    await expect(rows(page)).toHaveCount(count('active'));
+    await expect(rows(page)).toHaveCount(count('active') + 1);
     await gotoStory(page, STORY('playground'), 'filterCount:0');
     await expect(page.getByRole('table', { name: 'Records' })).toBeVisible();
     await expect(page.getByRole('radiogroup')).toHaveCount(0);
@@ -87,7 +88,7 @@ test.describe('Data/FilterPills', () => {
       for (const radio of await page.getByRole('radio').all()) expect((await radio.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await pill(page, 'Pending').tap();
       await expect(pill(page, 'Pending')).toHaveAttribute('aria-checked', 'true');
-      await expect(rows(page)).toHaveCount(count('pending'));
+      await expect(rows(page)).toHaveCount(count('pending') + 1);
     });
   });
 });
