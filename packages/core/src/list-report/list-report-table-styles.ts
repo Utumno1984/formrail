@@ -29,7 +29,8 @@ export const containerClass = /* @__PURE__ */ (() =>
 // `scrollbarGutter="stable"`: a classic vertical scrollbar is there with and without rows to scroll. The longhand is
 // emitted after the shorthand of `containerClass`, so it wins on the vertical axis. Not the CSS gutter property: in
 // Chromium (left-to-right) it puts the end of a table wider than its container out of reach while there are no rows to scroll.
-export const stableGutterClass = 'overflow-y-scroll';
+// On paper nothing scrolls: the track would only take its room from the columns.
+export const stableGutterClass = 'overflow-y-scroll print:overflow-y-auto';
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
 // cells included, under the focus line of the scroller.

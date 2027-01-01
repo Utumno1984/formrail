@@ -108,9 +108,9 @@ describe('ListReport: scrollbarGutter (#1120)', () => {
   const CLASS = 'overflow-y-scroll';
   const scroller = () => screen.getByRole('table').parentElement!;
 
-  function Bare({ gutter }: { gutter?: 'auto' | 'stable' }) {
+  function Bare({ gutter, className }: { gutter?: 'auto' | 'stable'; className?: string }) {
     const table = useListReport<Row>({ rows: ROWS, columns: COLUMNS, getRowId: (r) => r.id });
-    return <ListReportTable table={table} aria-label="Invoices" scrollbarGutter={gutter} />;
+    return <ListReportTable table={table} aria-label="Invoices" scrollbarGutter={gutter} className={className} />;
   }
 
   it.each([
@@ -125,5 +125,15 @@ describe('ListReport: scrollbarGutter (#1120)', () => {
       expect(view.container.querySelector('[scrollbargutter], [scrollbarGutter]')).toBeNull();
       view.unmount();
     }
+  });
+
+  it('stable: an overflow class of the consumer wins, on screen and on paper', () => {
+    const { rerender } = render(<Bare gutter="stable" />);
+    expect(scroller().classList.contains('print:overflow-y-auto')).toBe(true);
+    rerender(<Bare gutter="stable" className="overflow-visible" />);
+    expect(scroller().classList.contains(CLASS)).toBe(false);
+    rerender(<Bare gutter="stable" className="print:overflow-visible" />);
+    expect(scroller().classList.contains(CLASS)).toBe(true);
+    expect(scroller().classList.contains('print:overflow-y-auto')).toBe(false);
   });
 });

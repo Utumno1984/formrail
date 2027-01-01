@@ -118,6 +118,16 @@ test.describe('scrollbarGutter, with classic scrollbars (#1120)', () => {
     await expect(page.locator('#storybook-root [data-rop-state]')).toBeVisible();
   }
 
+  test('on paper stable takes no room for a scrollbar', async ({ playwright, baseURL }) => {
+    await classic(playwright, baseURL!, async (page) => {
+      await open(page, FREE, `dataset:3;${STABLE}`);
+      expect((await measure(page)).room, 'on screen').toBeGreaterThan(0);
+      await page.emulateMedia({ media: 'print' });
+      expect((await measure(page)).room).toBe(0);
+      await expect(scroller(page)).toHaveCSS('overflow-y', 'auto');
+    });
+  });
+
   for (const dir of ['ltr', 'rtl']) {
     test(`${dir}, height from the parent: stable keeps the header cells where they are between 200 rows and 3`, async ({ playwright, baseURL }) => {
       await classic(playwright, baseURL!, async (page) => {

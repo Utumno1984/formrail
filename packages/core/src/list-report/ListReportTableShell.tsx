@@ -96,7 +96,7 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * to scroll. Use it when the height of the table is bounded (`maxHeight`, a height from its parent, or the
    * `max-height` of any ancestor the height comes through) and its rows come and go (a pill, a search, another page),
    * so that the columns do not move when the scrollbar does. The cost, where scrollbars are classic: with few rows an
-   * empty scrollbar track is shown. Where scrollbars are drawn over the content it reserves nothing. Do not use it for
+   * empty scrollbar track is shown (not on paper). Where scrollbars are drawn over the content it reserves nothing. Do not use it for
    * a table in the flow of the page, which never scrolls vertically: the empty track would always be there.
    * @default 'auto'
    */
