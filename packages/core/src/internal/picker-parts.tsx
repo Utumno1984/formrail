@@ -152,10 +152,10 @@ const boxChecked = /* @__PURE__ */ (() => (
 export function PickerGroup({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className="group/section [&>[role=option]]:scroll-mt-[calc(1.25rem+18px)]">
+    <div role="group" aria-labelledby={id} className="group/section [&>[role=option]]:scroll-mt-[calc(1.25rem+18px)] in-data-rop-picker-low:[&>[role=option]]:scroll-mt-0">
       <span
         id={id}
-        className="sticky top-0 block z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0 forced-colors:[clip-path:inset(0_1px)]"
+        className="sticky top-0 in-data-rop-picker-low:static block z-rop-sticky border-y border-rop-border-subtle bg-rop-surface-subtle px-[16px] py-[8px] text-rop-body font-[600] text-rop-text-muted [overflow-wrap:anywhere] group-first/section:border-t-0 forced-colors:[clip-path:inset(0_1px)]"
       >
         {label}
       </span>

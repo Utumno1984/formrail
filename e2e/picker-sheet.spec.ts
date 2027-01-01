@@ -568,13 +568,17 @@ test.describe('when the parts do not fit', () => {
 
   test('typing after a scroll up to the title brings the search back, whole @engines', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 240 });
+    const setKeyboard = await stubKeyboard(page);
     await goto(page, `footer:!true;title:${LONG_TITLE}`);
     await largeText(page);
     const panel = await openFromScript(page);
+    await setKeyboard(120);
+    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(120);
+    await expect.poll(() => inView(page, 120)).toMatchObject({ search: true });
     await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
-    expect((await inView(page, 240)).search).toBe(false);
+    expect((await inView(page, 120)).search).toBe(false);
     await page.keyboard.type('1');
-    await expect.poll(() => inView(page, 240)).toMatchObject({ search: true, done: true });
+    await expect.poll(() => inView(page, 120)).toMatchObject({ search: true });
   });
 
   // Lower than one row with its second line: the name is what can be read, and Done is whole.
@@ -1005,8 +1009,8 @@ test.describe('the look', () => {
             context.drawImage(image, 0, 0);
             const light = (x: number, y: number) => context.getImageData(x, y, 1, 1).data[0]! > 64;
             const found: string[] = [];
-            // From below the round corners; the top between them.
-            for (let y = (top as number) + 20; y < image.height; y += 1) for (const x of [0, (side as number) - 1]) if (light(x, y)) found.push(`${x},${y}`);
+            // From below the round corners to the last pixel but one, which the bottom corner blends; the top between them.
+            for (let y = (top as number) + 20; y < image.height - 1; y += 1) for (const x of [0, (side as number) - 1]) if (light(x, y)) found.push(`${x},${y}`);
             for (let x = 20; x < (side as number) - 20; x += 1) if (light(x, top as number)) found.push(`${x},top`);
             return found;
           },

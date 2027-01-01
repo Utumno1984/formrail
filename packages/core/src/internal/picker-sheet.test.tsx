@@ -541,6 +541,7 @@ describe('PickerSheet', () => {
       // The list starts at 540 - 600, and the search ends at 72.
       resize(100);
       expect([list.style.paddingTop, list.style.scrollPaddingTop]).toEqual(['132px', '132px']);
+      expect(list).toHaveAttribute('data-rop-picker-low');
       dialog.scrollTop = 560;
       fireEvent.scroll(dialog);
       expect(list.style.paddingTop).toBe('92px');
@@ -550,6 +551,7 @@ describe('PickerSheet', () => {
       dialog.scrollTop = 468.5;
       fireEvent.scroll(dialog);
       expect(list.style.paddingTop).toBe('');
+      expect(list).not.toHaveAttribute('data-rop-picker-low');
       // The edge of the panel, where nothing stays below it.
       dialog.scrollTop = 560;
       searchBox().parentElement!.getBoundingClientRect = () => new DOMRect(0, -100, 100, 80);
@@ -568,6 +570,17 @@ describe('PickerSheet', () => {
       expect(list.style.paddingTop).toBe('32px');
       // In the middle of 68px it would start above: its start is at 72.
       expect(list.scrollTop).toBe(228);
+    });
+
+    it('a list that has the focus, below the part of it that is covered, stays where it is', () => {
+      const { list, resize } = layout();
+      const rows = screen.getByText('Rome');
+      // As tall as all the rows, and after the padding.
+      rows.getBoundingClientRect = () => new DOMRect(0, list.getBoundingClientRect().top + (parseFloat(list.style.paddingTop) || 0) - list.scrollTop, 100, 600);
+      focus(rows);
+      resize(200);
+      expect(list.style.paddingTop).toBe('32px');
+      expect(list.scrollTop).toBe(0);
     });
 
     it('typing brings the panel to its end, where the search is whole; an input elsewhere does not', () => {

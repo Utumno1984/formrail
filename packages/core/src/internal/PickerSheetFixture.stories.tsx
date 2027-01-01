@@ -262,18 +262,17 @@ export const InsideDialog: Story = { args: { inside: 'dialog' } };
 export const InsideSheet: Story = { args: { inside: 'sheet' } };
 
 // The look, open from the start. `sheet` at every width: the form itself is the one of a phone.
+// The pictures are of the screen: the page below it is there only for the scroll tests.
 const open: Partial<FixtureArgs> = { opened: true, presentation: 'sheet', start: 'list', data: 'cities', chosen: [1] };
-// The picture is the screen: the page below it is there only for the scroll tests.
-const visual = ['visual', 'visual-viewport-only'];
 /** A control to choose from: the list has the focus, the chosen city a check. */
-export const Single: Story = { args: { ...open }, tags: visual };
+export const Single: Story = { args: { ...open }, tags: ['visual', 'visual-viewport-only'] };
 /** More than one value: a box for each, and the actions. */
-export const Multiple: Story = { args: { ...open, title: 'Cities', multiple: true, chosen: [0, 1] }, tags: visual };
+export const Multiple: Story = { args: { ...open, title: 'Cities', multiple: true, chosen: [0, 1] }, tags: ['visual', 'visual-viewport-only'] };
 /** Under the titles of the groups, with a city that cannot be chosen. */
-export const Groups: Story = { args: { ...Multiple.args, groups: true, unavailable: 3 }, tags: [...visual, 'visual-forced-colors'] };
+export const Groups: Story = { args: { ...Multiple.args, groups: true, unavailable: 3 }, tags: ['visual', 'visual-viewport-only', 'visual-forced-colors'] };
 /** Few options: no search, as tall as its content. */
 export const FewOptions: Story = { args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
 /** Nothing found, with the focus in the search. */
-export const NoResults: Story = { args: { ...open, start: 'search', query: 'mzk' }, tags: visual };
+export const NoResults: Story = { args: { ...open, start: 'search', query: 'mzk' }, tags: ['visual', 'visual-viewport-only'] };
 /** The first loading. */
-export const Loading: Story = { args: { ...open, loading: true }, tags: visual };
+export const Loading: Story = { args: { ...open, loading: true }, tags: ['visual', 'visual-viewport-only'] };

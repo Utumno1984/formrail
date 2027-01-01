@@ -124,6 +124,9 @@ const barOf = (search: HTMLElement | null) => (search?.parentElement?.offsetHeig
 /** In a list, the title of the group stays over the rows. */
 const marginOf = (el: Element) => parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
 
+/** Where the room of a scroller starts: below the part of the list that is covered (`clearCovered`). */
+const startOf = (box: HTMLElement) => box.getBoundingClientRect().top + (parseFloat(box.style.paddingTop) || 0);
+
 /** Around an element that had to be moved into view. */
 const REVEAL_GAP = 8;
 
@@ -141,11 +144,11 @@ function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | nu
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (box === panel || /auto|scroll/.test(getComputedStyle(box).overflowY)) {
       const { top, bottom } = el.getBoundingClientRect();
-      const edges = box.getBoundingClientRect();
+      const start = startOf(box);
       const bar = box === panel && underSearch ? stays!.getBoundingClientRect() : null;
       const margin = box === panel ? 0 : marginOf(el);
-      const above = top - margin - Math.max(edges.top, bar?.bottom ?? edges.top);
-      const below = bottom - edges.bottom;
+      const above = top - margin - Math.max(start, bar?.bottom ?? start);
+      const below = bottom - box.getBoundingClientRect().bottom;
       // Half a pixel: the edges of a scrolled box are not whole numbers.
       // What fills its room, as a list that has the focus, stays where the user, or the chosen row, put it.
       const fills = above < -0.5 && below > -0.5;
@@ -153,7 +156,7 @@ function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | nu
         // The search brings the list and the footer with it, as at the opening. An element taller than its room shows
         // its start.
         if (inSearch && box === panel) box.scrollTop = box.scrollHeight;
-        else box.scrollTop += above < 0 ? above - REVEAL_GAP : Math.min(below + REVEAL_GAP, top - edges.top - (bar?.height ?? 0));
+        else box.scrollTop += above < 0 ? above - REVEAL_GAP : Math.min(below + REVEAL_GAP, top - start - (bar?.height ?? 0));
       }
     }
     if (box === panel) return;
@@ -184,7 +187,10 @@ function clearCovered(panel: HTMLElement, list: HTMLElement | null, search: HTML
   const edge = Math.max(panel.getBoundingClientRect().top, barOf(search)?.getBoundingClientRect().bottom ?? -Infinity);
   const covered = edge - list.getBoundingClientRect().top;
   // Less than 1px is rounding.
-  list.style.paddingTop = list.style.scrollPaddingTop = covered < 1 ? '' : `${covered}px`;
+  const isLow = covered >= 1;
+  list.style.paddingTop = list.style.scrollPaddingTop = isLow ? `${covered}px` : '';
+  // What is left is no taller than the title of a group: there the titles scroll away.
+  list.toggleAttribute('data-rop-picker-low', isLow);
 }
 
 /** Brings the chosen row to the middle of the list, if it is not in view. One taller than its room shows its start. */
@@ -192,10 +198,10 @@ function centreChosen(list: HTMLElement | null) {
   const option = list?.querySelector('[role="option"][aria-selected="true"]');
   if (!list || !option) return;
   const row = option.getBoundingClientRect();
-  const edges = list.getBoundingClientRect();
-  const top = edges.top + (parseFloat(list.style.paddingTop) || 0);
+  const top = startOf(list);
+  const { bottom } = list.getBoundingClientRect();
   const above = row.top - marginOf(option) - top;
-  if (above < 0 || row.bottom > edges.bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - edges.bottom) / 2);
+  if (above < 0 || row.bottom > bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - bottom) / 2);
 }
 
 /**
