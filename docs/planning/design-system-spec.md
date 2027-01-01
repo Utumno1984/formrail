@@ -197,6 +197,25 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   keyboard, a lower window), it lands below what is pinned; if the whole Field does not fit, its control does. A top scroll margin given
   to a `Field` by the application is kept. In print nothing is pinned and nothing is drawn over the
   page.
+  **Header actions as data** (`ObjectPageActions`, #1185): the `ActionBar` with a room that is a fixed share of the width inside
+  the padding of the header (40%), so neither the title, the height nor the form of the header can change which actions are in
+  view: the split cannot feed back into itself. The room is read from an empty element, the last of the header: the header
+  itself cannot be observed (its height follows the actions), nor can a sibling of the bar (a "ResizeObserver loop"). An action
+  comes back with 8px to spare, more than a scrollbar takes from the share. The primary action, else the one with the highest
+  priority that is not destructive, is always in view. "⋯" opens a panel below 640px, a menu from there up.
+  From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
+  these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
+  knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps
+  5rem, the actions the rest, wrapped between words and with no sideways scroll. "⋯" is always whole: when the longest word of the
+  main action asks for more (`--rop-overflow-least`, written after every split), the title gives up 1rem, then it goes on a line of its
+  own above the actions, as with a header narrower than 16rem (text at 200% on a phone); a word longer than that whole row takes
+  some of the padding of its button, and only then is broken. While the menu is open the actions stay where they are when the
+  header gets narrower: with more than the main one beside "⋯", the title leaves them the row before a label wraps, and the ones that do not
+  fit in it go on a second row, whole. A press that closes the menu is followed by the new split 400ms after the last click, so that
+  a double click is always on one action; at once when the pressed action is gone, and then no action takes a click for 400ms.
+  The buttons and "⋯" are all as tall as the tallest one, at any text size. The header is a size container, which has no natural
+  width: where the page is as wide as its content it asks for the width of the window (`contain-intrinsic-inline-size`) and gets
+  what there is.
 - **Sticky save-bar**: the height occupied by the footer must be reserved even before it
   appears/disappears (dirty → non-dirty), so as not to make the scrollable content above jump.
 
@@ -901,6 +920,7 @@ adoption/community, low difficulty or widely available in other open source libr
 | Simple client-side List Report (no virtualization) | ✅ | | Good as a showcase, but without the hard part |
 | Basic Object Page (sections + simple save-bar) | ✅ | | Same: shows the pattern, without the advanced dirty-tracking |
 | ActionBar: a line of actions with a measured "More actions" menu | ✅ | | Composes Free primitives (Button, Menu) and is needed by the Free floorplans (maintainer decision of 2026-11-28) |
+| ObjectPageActions: the header actions of an Object Page behind a measured "⋯" menu | ✅ | | The ActionBar in the header of a Free floorplan (#1185) |
 | Completion primitives (§1.12): single Toast, Tabs, Accordion, Avatar, Breadcrumb, standalone Pagination, Progress bar, Skeleton, Spinner, Checkbox, RadioGroup, Switch, Card, Divider, Menu/Dropdown, Calendar, DatePicker | ✅ | | Expected in any DS, widely available elsewhere: needed for adoption (maintainer decision of 2026-11-03) |
 | AppShell (shell, launcher, app switcher) | ✅ | | Standard pattern, free in many general-purpose open source libraries, low difficulty compared with the Pro engines and composed of already existing Free primitives (Menu, Sheet, Skeleton, Avatar); it does not strengthen the Pro positioning (§8, integrity of record editing). Search among apps, favourites and recents remain a possible future extension (#636, #639) |
 | Advanced Toast (multi-toast queue, pause on hover/focus, persistence, analytics) | | ✅ (future note, not planned) | Same Free base / Pro advanced scheme as List Report and Object Page; see §1.12 |

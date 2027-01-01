@@ -105,6 +105,13 @@ const clearBackdrop = (page: Page) => page.getByRole('dialog').evaluate((el) => 
   (el.previousElementSibling as HTMLElement).style.background = 'none';
 });
 
+/** The icon over the search is drawn again with the line, and Chromium rounds a few of its pixels by 1 to 4 levels of 255: it gets a layer of its own. */
+const openPickerSheet = async (page: Page) => {
+  await settle(page.getByRole('dialog'));
+  await clearBackdrop(page);
+  await page.addStyleTag({ content: '[role="dialog"] span:has(+ input) { will-change: transform; }' });
+};
+
 /** A Checkbox, Radio or Switch, with and without its label. */
 function choice(role: 'checkbox' | 'radio' | 'switch', name: string, { files }: Pick<FocusRow, 'files'>): FocusRow[] {
   const at = { files, story: `forms-${name.toLowerCase()}--focus-state`, target: canvas(role) };
@@ -137,6 +144,7 @@ export const FOCUS_ROWS: FocusRow[] = [
   { ...FIELD, name: 'Select', files: ['select/Select.tsx'], story: 'forms-select--focus-state', target: css('[role="combobox"]') },
   { ...FIELD, name: 'Combobox', files: ['internal/combobox-styles.ts'], story: 'forms-combobox--focus-state', target: canvas('combobox'), pointer: TEXT_FIELD },
   { ...FIELD, name: 'MultiSelect', files: ['internal/multi-select-styles.ts'], story: 'forms-multiselect--focus-state', target: canvas('combobox'), owner: css('[data-rop-multi-select]'), pointer: TEXT_FIELD, sides: true },
+  { ...FIELD, name: 'Picker sheet search', files: ['internal/picker-parts.tsx'], story: 'internal-pickersheetfixture--single', viewport: NARROW, open: openPickerSheet, target: (page) => page.getByRole('searchbox'), pointer: TEXT_FIELD },
   // Choice controls.
   ...choice('checkbox', 'Checkbox', { files: ['checkbox/Checkbox.tsx'] }),
   ...choice('radio', 'RadioGroup', { files: ['radio-group/RadioGroup.tsx'] }),

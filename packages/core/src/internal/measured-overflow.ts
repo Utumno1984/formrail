@@ -12,8 +12,10 @@ export const OVERFLOW_MORE = 'data-rop-overflow-more';
 /** On an item of the menu: its index. */
 export const OVERFLOW_INDEX = 'data-rop-overflow-index';
 
-/** The least room the line can do with, on the element of `leastRef`: a length. */
+/** The least room the line can do with: a length, on the element of `leastRef`, or where `onMeasure` writes it. Zero on the line while it is measured, so that styles that follow it cannot change the measure. */
 export const LEAST_ROOM = '--rop-overflow-least';
+/** How the items break their words, for styles that let them: on the line while its least width is measured, when none is to be broken. */
+const WRAP = '--rop-overflow-wrap';
 
 export interface OverflowRules {
   /** The items that may go, in groups that go together; the first group goes first. */
@@ -74,6 +76,32 @@ export function leastRoom(measure: Omit<OverflowMeasure, 'room'>, rules: Overflo
   return Math.min(...splitsOf(measure, rules).map(({ width }) => width));
 }
 
+/** How wide each item and the trigger are while the line is as wide as its content: on one line, or (`min-content`) as its longest word. */
+function itemsOf(container: HTMLElement, width: 'max-content' | 'min-content', given: boolean): Pick<OverflowMeasure, 'widths' | 'more'> {
+  // For the time of a read, so that no item is shrunk.
+  const { style } = container;
+  const own = style.width;
+  style.width = width;
+  // One that is always as wide as its content can be made to shrink to the row it is in: not now.
+  if (given) {
+    style.setProperty('flex-shrink', '0', 'important');
+    style.setProperty('flex-wrap', 'nowrap', 'important');
+    style.setProperty(LEAST_ROOM, '0px');
+    style.setProperty(WRAP, 'break-word');
+  }
+  let more = 0;
+  const widths: number[] = [];
+  for (const child of container.children) {
+    const box = child.getBoundingClientRect();
+    if (child.hasAttribute(OVERFLOW_MORE)) more = box.width;
+    else widths.push(box.width);
+  }
+  style.width = own;
+  if (given) for (const name of ['flex-shrink', 'flex-wrap', LEAST_ROOM, WRAP]) style.removeProperty(name);
+  if (!container.getAttribute('style')) container.removeAttribute('style');
+  return { widths, more };
+}
+
 function measure(container: HTMLElement, given?: Element | null): OverflowMeasure {
   const style = getComputedStyle(container);
   const px = (value: string) => parseFloat(value) || 0;
@@ -82,19 +110,16 @@ function measure(container: HTMLElement, given?: Element | null): OverflowMeasur
     given?.getBoundingClientRect().width ??
     container.getBoundingClientRect().width -
       [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].reduce((sum, value) => sum + px(value), 0);
-  // As wide as its content for the time of a read, so that no item is shrunk.
-  const own = container.style.width;
-  container.style.width = 'max-content';
-  let more = 0;
-  const widths: number[] = [];
-  for (const child of container.children) {
-    const { width } = child.getBoundingClientRect();
-    if (child.hasAttribute(OVERFLOW_MORE)) more = width;
-    else widths.push(width);
-  }
-  container.style.width = own;
-  if (!container.getAttribute('style')) container.removeAttribute('style');
-  return { widths, more, gap, room };
+  return { ...itemsOf(container, 'max-content', !!given), gap, room };
+}
+
+/**
+ * The least room of the line as it is, whatever could still leave it: with one item, its longest word and the trigger;
+ * with more, their natural width, as they go on more rows before a label wraps.
+ */
+function leastOf(container: HTMLElement, line: OverflowMeasure, given: boolean): number {
+  const { widths, more } = line.widths.length > 1 ? line : itemsOf(container, 'min-content', given);
+  return (more ? [...widths, more] : widths).reduce((sum, width) => sum + width + line.gap, -line.gap);
 }
 
 const sameList = (a: readonly number[], b: readonly number[]) =>
@@ -177,6 +202,11 @@ export interface MeasuredOverflowOptions extends OverflowRules {
    * reported by the browser as a "ResizeObserver loop" error. With `null`, the container's.
    */
   roomOf?: (container: HTMLElement) => Element | null;
+  /**
+   * Told after every split, and while it is `frozen` when an item changes: the last measure with all the items on the page,
+   * the same for the same items, whatever the room, and `least`, the least room of the line as it is now (see `leastOf`).
+   */
+  onMeasure?: (measure: OverflowMeasure, least: number) => void;
   /** Room to spare, in px, for an item to come back to the line (see `splitWithSlack`). */
   slack?: number;
   /** What goes into the menu before the first measure (on a server). */
@@ -195,13 +225,13 @@ export interface MeasuredOverflow {
 
 const NONE: readonly number[] = [];
 
-export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, roomOf, slack = 0, frozen = false, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
+export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, signature, initial = NONE, enabled = true, primary = -1, roomOf, onMeasure, slack = 0, frozen = false, ...rules }: MeasuredOverflowOptions): MeasuredOverflow {
   const key = JSON.stringify([signature, count, rules]);
   // `null`: not mounted yet. `key: null`: to be measured again.
   const [split, setSplit] = useState<{ key: string | null; inMenu: readonly number[] } | null>(null);
   const measuring = enabled && !frozen && split !== null && split.key !== key;
-  const input = useRef({ count, initial, primary, roomOf, slack, frozen, rules });
-  input.current = { count, initial, primary, roomOf, slack, frozen, rules };
+  const input = useRef({ count, initial, primary, roomOf, onMeasure, slack, frozen, rules });
+  input.current = { count, initial, primary, roomOf, onMeasure, slack, frozen, rules };
   const given = useRef<Element | null | undefined>(null);
   /** Measured with every item on the page, and the split that came out of it. */
   const full = useRef<{ key: string; measure: OverflowMeasure; inMenu: readonly number[] } | null>(null);
@@ -214,9 +244,13 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     const container = containerRef.current;
     // Not measured for a while: what comes next is measured like the first time.
     if (!enabled) setSplit(null);
-    if (!enabled || !container || input.current.frozen) return;
+    if (!enabled || !container) return;
     const { count: items, initial: first, primary: main, slack: spare, rules: current } = input.current;
-    if (split === null) {
+    const tell = (line: OverflowMeasure) => full.current && input.current.onMeasure?.(full.current.measure, leastOf(container, line, !!given.current));
+    if (input.current.frozen) {
+      // The items on the line can change all the same. Not what a resize is compared with: one that came meanwhile counts later.
+      tell(measure(container, given.current));
+    } else if (split === null) {
       setSplit({ key: null, inMenu: first });
     } else if (measuring) {
       let all = measure(container, given.current);
@@ -237,6 +271,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
       if (document.activeElement === document.body) refocus.current?.();
       refocus.current = undefined;
       settled.current = measure(container, given.current);
+      tell(settled.current);
     }
   }, [containerRef, menuRef, leastRef, enabled, split, measuring, key]);
 
