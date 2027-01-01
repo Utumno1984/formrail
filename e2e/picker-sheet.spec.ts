@@ -83,7 +83,7 @@ async function inView(page: Page, visibleBottom: number) {
       return box.top >= from - 1 && box.bottom <= to + 1 && el.contains(hit);
     };
     const search = panel.querySelector('input[type="search"]')!;
-    const done = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Done')!;
+    const done = [...panel.querySelectorAll('button')].find((button) => button.textContent!.startsWith('Done'))!;
     const [from, to] = [search.getBoundingClientRect().bottom, Math.min(end, done.getBoundingClientRect().top)];
     return {
       search: whole(search),
@@ -326,6 +326,54 @@ test.describe('focus', () => {
       });
     }
   }
+});
+
+test.describe('a field that opens no keyboard, near the bottom of the screen', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  /** The middle of the field at `fromBottom` from the bottom of the screen; its help is out of it. */
+  const place = async (page: Page, fromBottom: number) => {
+    await page.addStyleTag({ content: '#storybook-root { padding-top: 600px !important; }' });
+    const { top, height } = await rect(fieldOf(page));
+    await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), top + height / 2 - (667 - fromBottom));
+    return scrollY(page);
+  };
+
+  for (const fromBottom of [40, 50, 60]) {
+    test(`${fromBottom}px from the bottom, the first press opens the sheet and the page stays, also with a keyboard that is still up at the close @engines`, async ({ page }) => {
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page);
+      const before = await place(page, fromBottom);
+      await page.mouse.move(187, 667 - fromBottom);
+      await page.mouse.down();
+      await frames(page);
+      expect(await scrollY(page)).toBe(before);
+      await page.mouse.up();
+      await expect(panelOf(page)).toBeVisible();
+      await settleMotion(page);
+      await setKeyboard(300);
+      await page.keyboard.press('Escape');
+      await expect(panelOf(page)).toHaveCount(0);
+      await expect(fieldOf(page)).toBeFocused();
+      for (const keyboard of [300, 150, 0]) {
+        await setKeyboard(keyboard);
+        await frames(page);
+        expectNear(await scrollY(page), before);
+        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${keyboard}px`);
+      }
+    });
+  }
+
+  test('one that brings a keyboard is still taken into view @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page);
+    await fieldOf(page).evaluate((field) => field.removeAttribute('inputmode'));
+    const before = await place(page, 50);
+    await fieldOf(page).evaluate((field: HTMLElement) => field.focus({ preventScroll: true }));
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(before);
+    await setKeyboard(300);
+    await expect.poll(async () => (await rect(page.getByText('Opens the list of the cities'))).bottom).toBeLessThanOrEqual(367);
+  });
 });
 
 test.describe('on-screen keyboard', () => {
@@ -631,6 +679,51 @@ test.describe('when the parts do not fit', () => {
     });
   }
 
+  // The tenth choice: "Done (10)" has no room beside "Clear", and the footer takes a second line.
+  for (const [width, start, keyboard, clearLabel] of [
+    [320, 'search', 256, 'Clear'],
+    [320, 'search', 300, 'Clear'],
+    [320, 'list', 256, 'Clear'],
+    [320, 'list', 300, 'Clear'],
+    [412, 'search', 300, 'Clear the list'],
+    [412, 'list', 300, 'Clear the list'],
+  ] as const) {
+    test(`${width}x568, text at 200%, keyboard of ${keyboard}px, focus on the ${start}, “${clearLabel}”: the tenth choice leaves Done whole @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 568 });
+      const setKeyboard = await stubKeyboard(page);
+      const chosen = Array.from({ length: 9 }, (_, i) => `chosen[${i}]:${i}`).join(';');
+      await goto(page, `presentation:sheet;data:cities;multiple:!true;start:${start};clearLabel:${clearLabel};${chosen}`);
+      await largeText(page);
+      const panel = await openFromScript(page);
+      await searchOf(page).focus();
+      await setKeyboard(keyboard);
+      const bottom = 568 - keyboard;
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+      const row = page.getByRole('option').nth(9);
+      await listOf(page).evaluate((list) => {
+        list.scrollTop += list.querySelectorAll('[role="option"]')[9]!.getBoundingClientRect().top - list.getBoundingClientRect().top - (parseFloat(list.style.paddingTop) || 0);
+      });
+      await frames(page);
+      expect(await inView(page, bottom)).toMatchObject({ search: true, done: true });
+      const footer = panel.getByRole('button', { name: 'Done (9)' }).locator('..');
+      const [before, line] = [(await rect(row)).top, (await rect(footer)).height];
+      if (start === 'list') {
+        await page.mouse.move(width / 2, (await rect(searchOf(page))).bottom + 30);
+        await page.mouse.down();
+        await frames(page);
+        expect((await rect(row)).top).toBe(before);
+        await page.mouse.up();
+        // The rows of a control to type in leave the focus where it is, and these do not: from a script.
+      } else await row.evaluate((el: HTMLElement) => el.click());
+      await expect(row).toHaveAttribute('aria-selected', 'true');
+      await expect(panel.getByRole('button', { name: 'Done (10)' })).toBeVisible();
+      await frames(page);
+      expect((await rect(panel.getByRole('button', { name: 'Done (10)' }).locator('..'))).height).toBeGreaterThan(line + 40);
+      await expect(start === 'list' ? page.getByRole('listbox') : searchOf(page)).toBeFocused();
+      expect(await inView(page, bottom)).toMatchObject({ search: true, done: true });
+    });
+  }
+
   // Lower than one row with its second line: the name is what can be read, and Done is whole.
   for (const [chosen, extra] of [
     [0, ''],
@@ -925,6 +1018,72 @@ test.describe('the look', () => {
     await openPicker(page);
     const [list, chosen] = [await rect(listOf(page)), await rect(row(page, 'City 121'))];
     expectNear((chosen.top + chosen.bottom) / 2, (list.top + list.bottom) / 2);
+  });
+
+  test('a keyboard takes the chosen row back to the middle, step by step, until the user scrolls or types @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    for (const how of ['nothing', 'scroll', 'type'] as const) {
+      await goto(page, 'data:cities;chosen[0]:5');
+      await openPicker(page);
+      const chosen = row(page, 'Madrid');
+      const middle = async () => {
+        await frames(page);
+        const [list, box] = [await rect(listOf(page)), await rect(chosen)];
+        return (box.top + box.bottom - list.top - list.bottom) / 2;
+      };
+      const top = async () => (await rect(chosen)).top;
+      // In view at the opening: where it is.
+      expect(await listOf(page).evaluate((el) => el.scrollTop)).toBe(0);
+      if (how === 'scroll') await listOf(page).evaluate((el) => (el.scrollTop = 20));
+      if (how === 'type') {
+        await page.keyboard.type('m');
+        await expect(searchOf(page)).toHaveValue('m');
+      }
+      await frames(page);
+      const before = await top();
+      for (const keyboard of [90, 200, 300]) {
+        await setKeyboard(keyboard);
+        if (how === 'nothing') expectNear(await middle(), 0);
+        else await frames(page);
+      }
+      if (how !== 'nothing') expect(await top()).toBe(before);
+    }
+  });
+
+  test('a title on one line fills it, also in the middle of a word @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    for (const [width, keyboard] of [
+      [320, 250],
+      [600, 0],
+    ] as const) {
+      await page.setViewportSize({ width, height: 568 });
+      await goto(page, 'title:Representative Organizationaldepartment');
+      if (width === 320) await largeText(page);
+      const panel = await openFromScript(page);
+      await setKeyboard(keyboard);
+      await frames(page);
+      const left = await panel.getByRole('heading').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const box = el.getBoundingClientRect();
+        const lines = [...range.getClientRects()].filter((line) => line.top < box.top + 5);
+        return { room: box.right - Math.max(...lines.map((line) => line.right)), letter: parseFloat(getComputedStyle(el).fontSize), lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)) };
+      });
+      expect(left.lines).toBe(1);
+      expect(left.room, `${width}px`).toBeLessThanOrEqual(left.letter);
+    }
+  });
+
+  test('Escape while an IME composes stays in the search: the sheet does not close @engines', async ({ page }) => {
+    await goto(page, CITIES.replace('list', 'search'));
+    await openPicker(page);
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      await searchOf(page).evaluate((el, more) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more })), init);
+      await frames(page);
+      await expect(panelOf(page)).toHaveAttribute('data-state', 'open');
+    }
+    await page.keyboard.press('Escape');
+    await expect(panelOf(page)).toHaveCount(0);
   });
 
   test('a choice moves no row, also of a label that is bold on one line more @engines', async ({ page }) => {

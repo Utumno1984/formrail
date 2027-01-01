@@ -417,6 +417,32 @@ describe('keyboard-safe focus', () => {
     expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('');
   });
 
+  it.each([
+    ['none', ['300px', '0px']],
+    ['numeric', ['event', 'scroll', '300px', 'event', 'scroll', '0px']],
+  ] as const)('a control with inputmode="%s" that is not in view, with a keyboard still up that then goes: %j', (inputMode, expected) => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const { vv, fire } = installVisualViewport({ height: 500 });
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = () => void seen.push('scroll');
+    render(
+      <Field label="City">
+        <Input inputMode={inputMode} />
+      </Field>,
+    );
+    const input = screen.getByRole('textbox');
+    const field = input.closest('[data-state]') as HTMLElement;
+    field.getBoundingClientRect = () => ({ top: 780, bottom: 830 }) as DOMRect;
+    field.addEventListener(KEYBOARD_INSET_EVENT, () => seen.push('event'));
+    const inset = () => document.documentElement.style.getPropertyValue('--rop-keyboard-inset');
+    act(() => input.focus());
+    seen.push(inset());
+    vv.height = 800;
+    act(() => fire());
+    seen.push(inset());
+    expect(seen).toEqual(expected);
+  });
+
   it('the part of the screen above a visual viewport that has moved down is not counted as covered', () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     installVisualViewport({ height: 500, offsetTop: 100 });

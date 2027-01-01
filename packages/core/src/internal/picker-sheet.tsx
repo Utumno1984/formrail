@@ -40,8 +40,9 @@ const HEADER_WITH_SEARCH = 'border-b-0 pb-0 min-[560px]:max-w-[45%] min-[560px]:
 // 20px, and 32px rather than 40 with text at 200%: large text grows less, as in the non-linear scale of Android, and the
 // zoom of the page still doubles it (WCAG 1.4.4). One line is 48px tall, as the close button and its room.
 const TITLE =
-  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
-const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
+  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1 group-data-[keyboard]/picker:break-all';
+// On one line it ends where the room ends, not at the last whole word: at 320px "Account manager" was "Account…".
+const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:break-all min-[560px]:my-0';
 // In a panel that scrolls the title goes up and the search stays, with 2px above it: at rest they are the room under the
 // title. No more, or it would cover the edge of the close button. On one line the search takes what the title leaves, with
 // no least width: the one a browser gives an input grows with the text, and would push the title and the button out.
@@ -195,34 +196,39 @@ function clearCovered(panel: HTMLElement, list: HTMLElement | null, search: HTML
   list.toggleAttribute('data-rop-picker-low', isLow);
 }
 
-/** Brings the chosen row to the middle of the list, if it is not in view. One taller than its room shows its start. */
-function centreChosen(list: HTMLElement | null) {
+/** Brings the chosen row to the middle of the list, if it is not in view or `always`. One taller than its room shows its start. */
+function centreChosen(list: HTMLElement | null, always: boolean) {
   const option = list?.querySelector('[role="option"][aria-selected="true"]');
   if (!list || !option) return;
   const row = option.getBoundingClientRect();
   const top = startOf(list);
   const { bottom } = list.getBoundingClientRect();
   const above = row.top - marginOf(option) - top;
-  if (above < 0 || row.bottom > bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - bottom) / 2);
+  if (always || above < 0 || row.bottom > bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - bottom) / 2);
 }
 
 /**
  * The last part: the room of the safe area. A panel that has to scroll starts from here: the search, the list and the
  * footer are in view, and what is above is the title. When its height changes (the keyboard, a rotation) it comes back
  * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. When only
- * the list changes height (the rows are back after "no results") it comes back here if the user is typing. Where
- * everything fits there is nothing to scroll.
+ * the list changes height (the rows are back after "no results") it comes back here if the user is typing. When the footer
+ * does ("Done (10)" takes a second line) it comes back also if the last action was in view, whatever has the focus: it
+ * stays in view. Where everything fits there is nothing to scroll.
  */
-function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; list: RefObject<HTMLElement | null> }) {
+function PanelEnd({ search, list, footer }: Record<'search' | 'list' | 'footer', RefObject<HTMLElement | null>>) {
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = end.current?.closest<HTMLElement>('[role="dialog"]');
     if (!panel || typeof ResizeObserver === 'undefined') return undefined;
     // The farthest scroll position at the last height; 0 before the first, so the panel starts from its end.
     let last = 0;
+    let height = 0;
     // Where the list was put: a keyboard that comes leaves less of it, and the chosen row is centred again, until the
-    // user scrolls.
-    let placed = list.current?.scrollTop;
+    // user scrolls or types.
+    let placed = list.current?.scrollTop ?? 0;
+    const onInput = () => {
+      placed = NaN;
+    };
     const clear = () => clearCovered(panel, list.current, search.current);
     const isTyping = () => !!search.current?.contains(document.activeElement);
     const settle = (atEnd: boolean) => {
@@ -232,11 +238,16 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
       clear();
     };
     const observer = new ResizeObserver(() => {
+      const box = list.current;
+      // A list that gets taller has less to scroll, and the browser takes it back: that is not the user.
+      const isPlaced = !!box && Math.abs(box.scrollTop - Math.min(placed, box.scrollHeight - box.clientHeight)) <= 1;
       settle(panel.scrollTop >= last - 1 || isTyping());
-      if (list.current?.scrollTop === placed) {
-        centreChosen(list.current);
-        placed = list.current?.scrollTop;
+      if (isPlaced) {
+        // Lower: the keyboard is there, and a row that is still in view may be at the edge of what is left.
+        centreChosen(box, panel.clientHeight < height);
+        placed = box.scrollTop;
       }
+      height = panel.clientHeight;
       reveal(panel, document.activeElement, search.current);
     });
     observer.observe(panel);
@@ -246,13 +257,26 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
       if (isTyping()) settle(true);
     });
     if (room) listObserver.observe(room);
+    const actions = footer.current;
+    const footerObserver = new ResizeObserver(() => {
+      // Below the last action there are the room of the footer and the safe area, the same on one line and on two.
+      const below = (parseFloat(getComputedStyle(actions!).paddingBottom) || 0) + end.current!.offsetHeight + 1;
+      // The least of the two ends: a panel with less to scroll has been taken back by the browser, and is at its end.
+      const wasAt = Math.min(last, panel.scrollHeight - panel.clientHeight);
+      settle(isTyping() || panel.scrollTop >= wasAt - below);
+    });
+    // With its padding, which a keyboard makes smaller: the end is then another.
+    if (actions) footerObserver.observe(actions, { box: 'border-box' });
     panel.addEventListener('scroll', clear);
+    panel.addEventListener('input', onInput);
     return () => {
       observer.disconnect();
       listObserver.disconnect();
+      footerObserver.disconnect();
       panel.removeEventListener('scroll', clear);
+      panel.removeEventListener('input', onInput);
     };
-  }, [search, list]);
+  }, [search, list, footer]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
 
@@ -272,6 +296,7 @@ export function PickerSheet({
   const searchable = isShown(search);
   const searchRow = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const searchInput = () => searchRow.current?.querySelector('input');
   // Without a search nothing in the panel brings a keyboard up: one that is there is the page's, and going.
   const keyboard = useKeyboardOpen(open) && searchable;
@@ -295,6 +320,10 @@ export function PickerSheet({
             if (!pressed.current) reveal(event.currentTarget, event.target, searchRow.current);
           }}
           onBlur={keepFromField}
+          onEscapeKeyDown={(event) => {
+            // It cancels the composition of an IME, not the sheet. 229: the key that some engines send right after its end.
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
+          }}
           onMouseDownCapture={() => {
             pressed.current = true;
             // The browser moves the focus in the task of the press.
@@ -341,11 +370,11 @@ export function PickerSheet({
             </SheetBody>
           </div>
           {isShown(footer) ? (
-            <SheetFooter className={cn(FOOTER, footerYields && 'group-data-[keyboard]/picker:hidden')}>{footer}</SheetFooter>
+            <SheetFooter ref={actions} className={cn(FOOTER, footerYields && 'group-data-[keyboard]/picker:hidden')}>{footer}</SheetFooter>
           ) : null}
           {/* With no search the opening focus is the first thing that can take it: not this. */}
           {searchable ? null : close}
-          <PanelEnd search={searchRow} list={list} />
+          <PanelEnd search={searchRow} list={list} footer={actions} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>

@@ -162,6 +162,18 @@ describe('PickerSheet', () => {
     expect(next).toEqual([dialog]);
   });
 
+  it.each([
+    ['during a composition', { isComposing: true }],
+    ['right after it, as some engines send it', { keyCode: 229 }],
+  ])('Escape %s is for the IME: the sheet stays; the next one closes it', (_, init) => {
+    render(<Host />);
+    open();
+    fireEvent.keyDown(searchBox(), { key: 'Escape', ...init });
+    expect(panel()).toBeInTheDocument();
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('closed with the focus elsewhere in the panel, the focus is not moved to the panel', () => {
     render(<Host />);
     open();
@@ -273,7 +285,7 @@ describe('PickerSheet', () => {
           <button type="button">Milan</button>
         </Host>,
       );
-      const size = { height: 300, content: CONTENT };
+      const size = { height: 300, content: CONTENT, list: 100 };
       const scroller = (el: HTMLElement, content: () => number, visible: () => number) => {
         let position = 0;
         const max = () => Math.max(0, content() - visible());
@@ -288,7 +300,7 @@ describe('PickerSheet', () => {
       const list = screen.getByText('Rome').parentElement!;
       const row = searchBox().parentElement!;
       scroller(dialog, () => size.content, () => size.height);
-      scroller(list, () => LIST_CONTENT, () => 100);
+      scroller(list, () => LIST_CONTENT, () => size.list);
       list.style.overflowY = 'auto';
       const place = (el: Element, part: keyof typeof PARTS, inList = false) => {
         el.getBoundingClientRect = () => {
@@ -318,7 +330,13 @@ describe('PickerSheet', () => {
         size.content = content;
         act(() => observers.get(list.parentElement!)!());
       };
-      return { dialog, list, close, done, resize, resizeList, watched };
+      const footer = done.parentElement!;
+      /** The footer gets another height, and with it what the panel has to scroll. */
+      const resizeFooter = (content: number) => {
+        size.content = content;
+        act(() => observers.get(footer)!());
+      };
+      return { dialog, list, close, done, footer, size, resize, resizeList, resizeFooter, watched };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -529,7 +547,7 @@ describe('PickerSheet', () => {
       expect(list.scrollTop).toBe(expected);
     });
 
-    it('a chosen row in view is not moved, one under the title of its group is', () => {
+    it('a chosen row in view is not moved as long as the height is the same, one under the title of its group is', () => {
       const { list, resize } = layout();
       choose(list, 260, 44);
       resize();
@@ -540,6 +558,73 @@ describe('PickerSheet', () => {
       choose(list, 236, 90, 10);
       resize();
       expect(list.scrollTop).toBe(226);
+    });
+
+    it('a keyboard that comes takes a chosen row in view back to the middle, until the user types; one that goes does not', () => {
+      const { list, resize } = layout();
+      resize();
+      // 40 to 84, in a list of 100: in view, at the edge.
+      choose(list, 40, 44);
+      resize();
+      expect(list.scrollTop).toBe(0);
+      resize(290);
+      expect(list.scrollTop).toBe(12);
+      choose(list, 62, 44);
+      resize(300);
+      expect(list.scrollTop).toBe(12);
+      fireEvent.input(searchBox(), { target: { value: 'm' } });
+      resize(280);
+      expect(list.scrollTop).toBe(12);
+    });
+
+    it('a list taken back because it has less to scroll is not one the user scrolled', () => {
+      const { list, size, resize } = layout();
+      choose(list, 556, 44);
+      resize();
+      expect(list.scrollTop).toBe(500);
+      size.list = 300;
+      resize(500);
+      expect(list.scrollTop).toBe(300);
+      size.list = 100;
+      resize();
+      resize(300);
+      expect(list.scrollTop).toBe(500);
+    });
+
+    it('a footer that takes another line leaves the last action in view, if it was there or if the user is typing', () => {
+      const { dialog, done, footer, resize, resizeFooter } = layout();
+      // 16px below the last action, and 34 of safe area.
+      footer.style.paddingBottom = '16px';
+      Object.defineProperty(dialog.lastElementChild!, 'offsetHeight', { value: 34 });
+      resize();
+      dialog.scrollTop = 100;
+      resizeFooter(CONTENT + 50);
+      expect(dialog.scrollTop).toBe(450);
+      focus(done);
+      // The last one is out of view by more than half a pixel, and stays so.
+      for (const [away, expected] of [
+        [50, 500],
+        [52, 398],
+      ] as const) {
+        resizeFooter(CONTENT + 50);
+        dialog.scrollTop = 450 - away;
+        resizeFooter(CONTENT + 100);
+        expect(dialog.scrollTop, `${away}px from the end`).toBe(expected);
+      }
+      // That was an end of 500: 440 is a place the user took it to.
+      dialog.scrollTop = 440;
+      resizeFooter(CONTENT + 150);
+      expect(dialog.scrollTop).toBe(440);
+    });
+
+    it('a footer that got smaller has taken the panel to its new end: from there another line is followed', () => {
+      const { dialog, done, resize, resizeFooter } = layout();
+      resize();
+      focus(done);
+      resizeFooter(CONTENT - 12);
+      expect(dialog.scrollTop).toBe(388);
+      resizeFooter(CONTENT + 50);
+      expect(dialog.scrollTop).toBe(450);
     });
 
     it('the part of the list that is under the search has no row, as long as it is there', () => {
@@ -661,13 +746,16 @@ describe('PickerSheet', () => {
     });
 
     it('is not watched any more once closed', () => {
-      const { dialog, list, resize, resizeList, watched } = layout();
+      const { dialog, list, footer, resize, resizeList, watched } = layout();
       resize();
-      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([true, true]);
+      const parts = [dialog, list.parentElement!, footer];
+      expect(parts.map((el) => watched.has(el))).toEqual([true, true, true]);
       const search = searchBox();
+      const removed = vi.spyOn(dialog, 'removeEventListener');
       fireEvent.keyDown(search, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([false, false]);
+      expect(parts.map((el) => watched.has(el))).toEqual([false, false, false]);
+      expect(removed.mock.calls.filter(([type]) => type === 'input')).toHaveLength(1);
       resize(200);
       vi.spyOn(document, 'activeElement', 'get').mockReturnValue(search);
       resizeList(CONTENT + 50);

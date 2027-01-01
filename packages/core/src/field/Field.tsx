@@ -137,18 +137,21 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
       }
       // Pinch-zoom also resizes the visual viewport: the arithmetic below is for scale 1 only.
       if (vv.scale !== 1) return;
+      // No keyboard comes for this control (it opens a sheet), and the one that is still up is going: a scroll, here or in
+      // the Object Page, would take the field from under the finger, and its click with it.
+      const still = document.activeElement!.getAttribute('inputmode') === 'none';
       const covered = `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`;
       if (covered !== published) {
         published = covered;
         root.style.setProperty(KEYBOARD_INSET, covered);
         // The Object Page re-measures the room under its scroller now, before the scroll below reads the margins.
-        el.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true }));
+        if (!still) el.dispatchEvent(new Event(KEYBOARD_INSET_EVENT, { bubbles: true }));
       }
       // Another width: the first measure, or the screen turned. Taller is then not a keyboard that closes.
       const taller = vv.height - height;
       const change = vv.width === width ? taller : Math.min(0, taller);
       ({ height, width } = vv);
-      keepFieldInView(el, vv, change);
+      if (!still) keepFieldInView(el, vv, change);
     };
     ensureVisible();
     vv.addEventListener('resize', ensureVisible);

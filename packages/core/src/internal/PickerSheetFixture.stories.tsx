@@ -26,6 +26,8 @@ interface FixtureArgs {
   data: keyof typeof DATA;
   multiple: boolean;
   clearable: boolean;
+  /** The text of "Clear" with more than one value. */
+  clearLabel: string;
   groups: boolean;
   loading: boolean;
   /** Chosen at the start, by position. */
@@ -173,7 +175,7 @@ function Picker(args: FixtureArgs) {
           search={search ? <PickerSearch ref={searchRef} value={query} onValueChange={setQuery} {...keys} /> : undefined}
           footer={
             multiple ? (
-              <PickerActions count={value.length} onClear={clear} onDone={() => setOpen(false)} />
+              <PickerActions count={value.length} onClear={clear} clearLabel={args.clearLabel} onDone={() => setOpen(false)} />
             ) : footer ? (
               <PickerActions count={1} onClear={() => setOpen(false)} clearLabel="Done" />
             ) : (
@@ -238,7 +240,7 @@ const meta: Meta<FixtureArgs> = {
   tags: ['!autodocs', 'internal', '!visual'],
   args: {
     presentation: 'auto', search: true, footer: false, rows: 200, inside: 'page', strict: false, title: 'City',
-    start: 'search', data: 'numbered', multiple: false, clearable: false, groups: false, loading: false, chosen: [], unavailable: -1, query: '', opened: false,
+    start: 'search', data: 'numbered', multiple: false, clearable: false, clearLabel: 'Clear', groups: false, loading: false, chosen: [], unavailable: -1, query: '', opened: false,
   },
   argTypes: {
     presentation: { control: 'radio', options: ['auto', 'popover', 'sheet'] },
