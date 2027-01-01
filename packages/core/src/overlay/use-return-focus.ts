@@ -14,8 +14,10 @@ export interface UseReturnFocusOptions {
    * Checked when the focus is about to be returned: when it answers `true` the focus is left where
    * it is. For a caller whose return is delayed (an exit animation) and that knows another overlay
    * can have taken the focus in the meantime. Default: always return, as before.
+   *
+   * It receives the last key, press or click on the page since the opening, `null` when there was none.
    */
-  skipWhen?: () => boolean;
+  skipWhen?: (lastInput: Event | null) => boolean;
   /**
    * Read at the moment `open` turns true: an element returned here is remembered as the
    * opener instead of the focused one. For a trigger that does not take the focus when pressed (a
@@ -74,8 +76,16 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   before the children of the newly opened overlay can focus anything, so an `autoFocus` field
  *   inside the content (children's effects run before the parent's) never overwrites it.
  *   When `opener` returns an element at that moment, that element is the opener instead.
- * - On `open: true -> false` the focus returns in the next animation frame, i.e. after the content
- *   has unmounted. Closing and reopening within that frame cancels the return.
+ * - On `open: true -> false` inside the handling of a key (Escape, or Enter on an item) or of the click of a mouse, the
+ *   focus returns in the same task, in a microtask: after the content has unmounted, and before another key can be
+ *   handled, which would be lost on `body`. The key must have nothing left to do on the element that takes the focus:
+ *   Escape, or a key whose default was prevented (the default of an Enter would press the button the focus returns to).
+ * - Any other close returns it in the next animation frame, also after the content has unmounted. A press outside
+ *   closes on `pointerdown`: its `mousedown`, still to come, would take the focus away again. A tap waits for the frame
+ *   too: a focus given inside the gesture can open the virtual keyboard. A click is a mouse's only when the click and
+ *   the last press since the opening both say so (WebKit gives the click of a tap the type of a mouse); a click with no
+ *   such press waits for the frame.
+ * - Closing and reopening before the return cancels it.
  *
  * Declared limits:
  * - If the remembered element was unmounted, is `disabled` or is in an `inert` part of the page (or `inert` itself: a bar
@@ -88,13 +98,13 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
- * - An element focused while a return is pending (from the close to the frame that returns the focus) is not
+ * - An element focused while a return is pending (from the close to the return of the focus) is not
  *   recorded as the opener: it was focused by someone else (the deferred return of another overlay, such as a menu
  *   whose item opened this one), so the return still goes to the opener captured at opening, or to `fallbackRef`
  *   when that one cannot take it. With no opener captured, the fallback (else nothing) as above. Unless the
- *   user pressed a pointer or a key since the close: then the element the user focused is the opener, and the frame
+ *   user pressed a pointer or a key since the close: then the element the user focused is the opener, and the return
  *   leaves the focus there (a click into a field right after the close is not undone).
- * - The content must be unmounted by the next frame after `open` becomes false; an exit animation
+ * - The content must be unmounted in the commit in which `open` becomes false; an exit animation
  *   that keeps it mounted longer must delay `open` accordingly (`ModalRoot` passes
  *   "open or still mounted", so the focus returns after the exit animation) and say so with `exiting`: the page
  *   already takes the pointer then, and an element the user focuses with it becomes the opener, as during a pending
@@ -103,13 +113,13 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  *   panel has just lost the focus to `body`, so Tab starts from there, not from the opener.
  *   An element chosen this way and then disabled or unmounted does not give the return back to the original opener, and
  *   a click on a field that already has the focus chooses nothing (no `focusin`).
- * - Closing and reopening before that frame fires does not forget the real opener: while a return
+ * - Closing and reopening before the return does not forget the real opener: while a return
  *   is still pending, the listener's cleanup (which runs on the same reopen) does not overwrite
  *   `openerRef` with `document.activeElement` (transiently `body` right after the content
  *   unmounts, not a genuine new focus target) — see `pendingReturnRef` below.
  * - Only the main document is observed: an opener inside an iframe or in an encapsulated DOM tree
  *   (web component) is not supported (the document never sees the inner element as the `focusin`
- *   target).
+ *   target). A key or a click handled in an iframe is not seen either: the focus returns in the next frame.
  *
  * Wrappers use this instead of Radix's own `onCloseAutoFocus` (call `preventDefault()` there).
  */
@@ -119,10 +129,10 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
   const skipWhenRef = useRef(skipWhen);
   const explicitOpenerRef = useRef(opener);
   const wasOpenRef = useRef(open);
-  // True from the commit that closes the overlay (its return-to-opener frame is scheduled right after) until that
-  // frame fires or is cancelled.
-  // Guards the race where closing and reopening before that frame makes the layout effect's
-  // cleanup (which also runs on reopen, and runs before the rAF's own cancellation) see
+  // True from the commit that closes the overlay (its return to the opener is scheduled right after) until that
+  // return runs or is cancelled.
+  // Guards the race where closing and reopening before it makes the layout effect's
+  // cleanup (which also runs on reopen, and runs before the return's own cancellation) see
   // `document.activeElement === body` — the content just unmounted, nothing has claimed focus yet
   // — and mistake that transient state for "the user focused something else", wiping `openerRef`.
   const pendingReturnRef = useRef(false);
@@ -139,7 +149,7 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
 
   useLayoutEffect(() => {
     if (open) return undefined;
-    // The return is pending from the commit that closes, not only from the passive effect that schedules its frame:
+    // The return is pending from the commit that closes, not only from the passive effect that schedules it:
     // a component can move the focus in between (a layout effect, a frame of its own).
     if (wasOpenRef.current) {
       pendingReturnRef.current = true;
@@ -208,18 +218,66 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
     };
   }, [exiting]);
 
+  // The key or the click of a mouse being handled, until its task ends. On `window`, before Radix's listener on
+  // `document`: React can render the close in the microtask between the two. Not `window.event`: Firefox has none in a
+  // microtask. A press right after a key is a press.
+  const gestureRef = useRef<KeyboardEvent | MouseEvent | null>(null);
+  const lastInputRef = useRef<Event | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return undefined;
+    lastInputRef.current = null;
+    // What made the last press since the opening. WebKit gives the click of a tap the type of a mouse.
+    let pressedWith = '';
+    const onGesture = (event: KeyboardEvent | MouseEvent) => {
+      lastInputRef.current = event;
+      if (event.type === 'click' && (pressedWith !== 'mouse' || (event as PointerEvent).pointerType !== 'mouse')) return;
+      gestureRef.current = event;
+      setTimeout(() => {
+        gestureRef.current = null;
+      });
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      lastInputRef.current = event;
+      pressedWith = event.pointerType;
+      gestureRef.current = null;
+    };
+    window.addEventListener('keydown', onGesture, true);
+    window.addEventListener('click', onGesture, true);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onGesture, true);
+      window.removeEventListener('click', onGesture, true);
+      window.removeEventListener('pointerdown', onPointerDown, true);
+    };
+  }, [open]);
+
   useEffect(() => {
     const wasOpen = wasOpenRef.current;
     wasOpenRef.current = open;
     if (open || !wasOpen) return undefined;
-    const frame = requestAnimationFrame(() => {
+    let frame = 0;
+    let cancelled = false;
+    const giveBack = () => {
       pendingReturnRef.current = false;
-      if (skipWhenRef.current?.()) return;
+      if (skipWhenRef.current?.(lastInputRef.current)) return;
       const [heir, options] = heirOf(openerRef.current);
       const target = [openerRef.current, fallbackRefRef.current?.current, heir].find(canTakeFocus);
       target?.focus(target === heir ? options : undefined);
-    });
+    };
+    const inNextFrame = () => {
+      frame = requestAnimationFrame(giveBack);
+    };
+    const gesture = gestureRef.current;
+    if (gesture) {
+      // Read in the microtask, once every listener of the key has run.
+      queueMicrotask(() => {
+        if (cancelled) return;
+        if (gesture.type === 'click' || gesture.defaultPrevented || (gesture as KeyboardEvent).key === 'Escape') giveBack();
+        else inNextFrame();
+      });
+    } else inNextFrame();
     return () => {
+      cancelled = true;
       pendingReturnRef.current = false;
       cancelAnimationFrame(frame);
     };
