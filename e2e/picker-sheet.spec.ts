@@ -572,13 +572,19 @@ test.describe('when the parts do not fit', () => {
     await goto(page, `footer:!true;title:${LONG_TITLE}`);
     await largeText(page);
     const panel = await openFromScript(page);
-    await setKeyboard(120);
-    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(120);
-    await expect.poll(() => inView(page, 120)).toMatchObject({ search: true });
-    await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
-    expect((await inView(page, 120)).search).toBe(false);
-    await page.keyboard.type('1');
-    await expect.poll(() => inView(page, 120)).toMatchObject({ search: true });
+    await setKeyboard(130);
+    await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(110);
+    await expect.poll(() => inView(page, 110)).toMatchObject({ search: true });
+    // The second character leaves fewer rows: what the browser keeps in place must not take the panel back up.
+    for (const text of ['1', '11', '111']) {
+      await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
+      await frames(page);
+      expect((await inView(page, 110)).search).toBe(false);
+      await page.keyboard.type('1');
+      await expect(searchOf(page)).toHaveValue(text);
+      await frames(page);
+      expect((await inView(page, 110)).search, text).toBe(true);
+    }
   });
 
   // Lower than one row with its second line: the name is what can be read, and Done is whole.
@@ -997,9 +1003,10 @@ test.describe('the look', () => {
         await listOf(page).evaluate((el) => el.scrollTo(0, 30));
         await frames(page);
         const box = await rect(panel);
+        const search = await rect(searchOf(page));
         const shot = (await page.screenshot({ scale: 'css' })).toString('base64');
         const gaps = await page.evaluate(
-          async ([data, top, side]) => {
+          async ([data, top, side, field]) => {
             const image = new Image();
             image.src = `data:image/png;base64,${data as string}`;
             await image.decode();
@@ -1012,9 +1019,14 @@ test.describe('the look', () => {
             // From below the round corners to the last pixel but one, which the bottom corner blends; the top between them.
             for (let y = (top as number) + 20; y < image.height - 1; y += 1) for (const x of [0, (side as number) - 1]) if (light(x, y)) found.push(`${x},${y}`);
             for (let x = 20; x < (side as number) - 20; x += 1) if (light(x, top as number)) found.push(`${x},top`);
+            // The search keeps its own line.
+            const { left, right, top: fieldTop, bottom } = field as { left: number; right: number; top: number; bottom: number };
+            for (const [x, y] of [[(left + right) / 2, fieldTop], [(left + right) / 2, bottom - 1], [left, (fieldTop + bottom) / 2], [right - 1, (fieldTop + bottom) / 2]]) {
+              if (light(Math.round(x!), Math.round(y!))) found.push(`search ${x},${y}`);
+            }
             return found;
           },
-          [shot, Math.round(box.top), width],
+          [shot, Math.round(box.top), width, search] as const,
         );
         expect(gaps).toEqual([]);
       });
