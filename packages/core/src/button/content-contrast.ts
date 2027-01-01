@@ -42,9 +42,9 @@ function nameOf(node: HTMLElement): string {
  * Development only (#1039): a button of the transparent family draws its focus line, and its pressed plate, in the colour
  * of its content, which a consumer can set to anything; CSS cannot check the contrast of that colour, so this does, once
  * after mount and when `className`, `variant`, `size` or `pressed` change. It reads the look the button settles in: not one in
- * the middle of a transition, nor the plate of a button that is held down or open, which is its content colour by design. One `console.warn` per button and pair of colours. A
- * disabled button is not checked (its grey is deliberate), nor one over an image or a gradient (the colour behind it
- * cannot be known), nor a colour this cannot read (no warning, never an exception).
+ * the middle of a transition, nor the plate of a button that is held down or open, which is its content colour by design.
+ * One `console.warn` per button and pair of colours. A disabled button is not checked (its grey is deliberate), nor one over
+ * an image or a gradient (the colour behind it cannot be known), nor a colour this cannot read (no warning, never an exception).
  */
 function useContentContrastDev(forwarded: ForwardedRef<HTMLElement>, props: ContrastProps, unavailable: boolean) {
   const node = useRef<HTMLElement | null>(null);

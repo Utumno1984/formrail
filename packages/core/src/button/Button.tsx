@@ -281,8 +281,9 @@ interface ButtonBaseProps
   pressed?: boolean | undefined;
   /**
    * An `<svg>` that takes the place of `leadingIcon` (of the content, in the icon-only sizes) while `pressed` is true, at the
-   * same size. Decorative. It is what still shows the state where there is no plate: disabled, unavailable, printed. Without an icon to replace, the width would change, and a development warning says so. Both icons
-   * follow the size rules of `actionStatus`, whose status is drawn instead of either.
+   * same size. Decorative. It is what still shows the state where there is no plate: disabled, unavailable, printed. Without an
+   * icon to replace, the width would change, and a development warning says so. Both icons follow the size rules of
+   * `actionStatus`, whose status is drawn instead of either.
    */
   pressedIcon?: IconElement | undefined;
 }
