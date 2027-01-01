@@ -274,6 +274,8 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         out: buttons.filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0).length,
         // 4px of room on each side of the title, for its focus line.
         title: (title.width - 8) / rem,
+        // Past the edge of the row they are in, at its start too, where no scroll gets to.
+        cut: buttons.filter((b) => b.left < slot.getBoundingClientRect().left - 0.5 || b.right > slot.getBoundingClientRect().right + 0.5).length,
         over: buttons.filter((b) => b.left < title.right - 4.5 && b.right > title.left + 4.5 && b.top < title.bottom - 4.5 && b.bottom > title.top + 4.5).length,
         broken,
         page: document.documentElement.scrollWidth - innerWidth,
@@ -322,6 +324,58 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
         expect(seen.title).toBeGreaterThanOrEqual(5);
       });
+    }
+  }
+
+  // A word of the main action longer than what the row has for it: "⋯" was cut at the start of the row, or out of the screen.
+  const WORDS = ['Countersignature', 'Telecommunications', 'Acknowledge receipt', 'Request more information', 'Donaudampfschifffahrtskapitaen', 'Genehmigen und abschließen'];
+  for (const back of [false, true]) {
+    for (const dir of ['', 'rtl']) {
+      for (const text of [100, 150, 175, 200]) {
+        test(`"⋯" and a main action with a long word are whole${back ? ', with the arrow' : ''}${dir && ', right to left'}, text at ${text}%: the title gives up 1rem, then its place, and the word breaks last @engines`, async ({ page }) => {
+          test.slow();
+          await size(page, 320, 667);
+          await gotoStory(page, DATA, `back:!${back}${dir && `;dir:${dir}`}`);
+          await textSize(page, text);
+          const rem = (16 * text) / 100;
+          const forms = new Set<string>();
+          for (const word of WORDS) {
+            await setArgs(page, { labels: [`${word}!`, 'Edit', 'Duplicate', 'Delete~'] });
+            for (const width of [320, 360, 375, 412]) {
+              await size(page, width, 667);
+              const room = width - 32;
+              // "⋯", the gap, and the longest word with its border, without its padding.
+              const least = await button(page, word).evaluate((el) => {
+                const copy = el.cloneNode(true) as HTMLElement;
+                copy.style.cssText = 'position:absolute;padding-inline:0!important;min-width:0!important;width:min-content;overflow-wrap:normal';
+                el.ownerDocument.body.append(copy);
+                const { width } = copy.getBoundingClientRect();
+                copy.remove();
+                return width;
+              }) + 1.25 * rem + 16 + 0.5 * rem;
+              for (const top of [0, 1_000_000]) {
+                await scrollTo(page, top);
+                const where = `${word}, ${width}px, scrolled to ${top}`;
+                const seen = await row(page);
+                expect(seen, where).toMatchObject({ sideways: 0, covered: 0, out: 0, cut: 0, over: 0, page: 0 });
+                expect((await more(page).boundingBox())!.width, where).toBeCloseTo(1.25 * rem + 16, 1);
+                // 6px at each side of the label, scaled with the text: the least of its padding.
+                expect(seen.broken, where).toBe(least + 0.75 * rem > room);
+                if (!top) continue;
+                await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
+                const own = (await page.locator('.rop-op-header h1').boundingBox())!.y + rem < (await more(page).boundingBox())!.y;
+                // The title at 4rem, the gap, and the arrow.
+                expect(own, where).toBe(room < 16 * rem || least + 1.75 * rem + 4.75 * rem + (back ? 2 * rem : 0) > room);
+                expect(seen.title, where).toBeGreaterThanOrEqual(own ? 5 : 4);
+                forms.add(own ? (seen.broken ? 'broken' : 'own row') : seen.title < 5 ? 'title of 4rem' : 'one row');
+              }
+            }
+          }
+          // Each step is there, or this proves nothing of it.
+          if (text === 100) expect([...forms].sort()).toEqual(['one row', 'own row', 'title of 4rem']);
+          if (text >= 175) expect([...forms].sort()).toEqual(['broken', 'own row']);
+        });
+      }
     }
   }
 

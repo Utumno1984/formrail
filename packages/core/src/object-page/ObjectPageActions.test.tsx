@@ -72,11 +72,13 @@ describe('ObjectPageActions', () => {
     const seen: string[] = [];
     const real = read.getMockImplementation()!;
     read.mockImplementation(function (this: Element) {
-      if (this.parentElement === bar()) seen.push([bar().style.width, bar().style.flexShrink, bar().style.getPropertyPriority('flex-shrink')].join(' '));
+      const style = bar().style;
+      if (this.parentElement === bar()) seen.push([style.width, style.flexShrink, style.getPropertyPriority('flex-shrink'), style.getPropertyValue('--rop-overflow-least'), style.getPropertyValue('--rop-overflow-wrap')].join(' '));
       return real.call(this);
     });
     page.resizeTo(1);
-    expect(new Set(seen)).toEqual(new Set(['max-content 0 important']));
+    // On one line, then at their longest word, with no word broken and none of the padding given up for the least room of before.
+    expect(new Set(seen)).toEqual(new Set(['max-content 0 important 0px break-word', 'min-content 0 important 0px break-word']));
     expect(bar()).not.toHaveAttribute('style');
   });
 
@@ -97,6 +99,30 @@ describe('ObjectPageActions', () => {
     expect(all()).toBe('200px');
     rerender(view([]));
     expect(all()).toBe('');
+  });
+
+  // What the styles place the title by: "⋯" and the longest word of the main action, whatever else is on the line.
+  it('the header is told the least room of "⋯" and the main action, its label wrapped between words; not after they are gone', () => {
+    const read = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+    const real = read.getMockImplementation()!;
+    read.mockImplementation(function (this: Element) {
+      if (this.hasAttribute('data-rop-overflow-more')) return { width: 36 } as DOMRect;
+      if (this.parentElement !== bar() || bar().style.width !== 'min-content') return real.call(this);
+      return { width: Math.max(...this.textContent!.split(' ').map((word) => word.length)) * 10 } as DOMRect;
+    });
+    const items = [action('Put on hold'), action('Duplicate the record'), action('Request more information', { emphasis: 'primary' })];
+    const { rerender } = render(<Page items={items} />);
+    const header = screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!;
+    const least = () => header.style.getPropertyValue('--rop-overflow-least');
+    expect(onLine()).toHaveLength(3);
+    expect(least()).toBe(`${36 + 110}px`);
+    page.resizeTo(1);
+    expect(least()).toBe(`${36 + 110}px`);
+    // A single action has no "⋯".
+    rerender(<Page items={[action('Countersignature', { emphasis: 'primary' })]} />);
+    expect(least()).toBe('160px');
+    rerender(<Page items={[]} />);
+    expect(least()).toBe('');
   });
 
   it('the width of all the actions has a gap between each two, and none after the last', () => {

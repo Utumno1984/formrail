@@ -1340,6 +1340,34 @@ describe('ActionBar: a press on the line closes the menu', () => {
     });
   });
 
+  // The press is on the drawing of a button, and the click of that press replaces the drawing: the button is still there.
+  it('a press on an icon that its click replaces: the line waits, and the second click of a double one runs the action', async () => {
+    const run = vi.fn();
+    const Idle = () => <svg data-testid="idle" />;
+    const Busy = () => <svg data-testid="busy" />;
+    const Swapped = () => {
+      const [busy, set] = useState(false);
+      const act = () => (run(), set(true));
+      return <Bar actions={[action('aaaa', { icon: busy ? <Busy /> : <Idle />, onSelect: act }), ...three().slice(1), action('pppp', { emphasis: 'primary' })]} />;
+    };
+    page.resizeTo(120);
+    render(<Swapped />);
+    await userEvent.click(more());
+    page.resizeTo(1000);
+    await settled();
+    expect(onLine()).toEqual(frozen);
+    const icon = screen.getByTestId('idle');
+    fireEvent.pointerDown(icon, { button: 0, buttons: 1 });
+    await settled();
+    fireEvent.pointerUp(icon);
+    fireEvent.click(icon, { detail: 1 });
+    expect(icon).not.toBeInTheDocument();
+    expect(screen.getByTestId('busy')).toBeInTheDocument();
+    expect(onLine()).toEqual(frozen);
+    fireEvent.click(button('aaaa'), { detail: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('on the button of the menu too: it stays until its click', async () => {
     await start();
     await press('More');
@@ -1407,6 +1435,20 @@ describe('ActionBar: a press on the line closes the menu', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'bbbb' }));
     await settled();
     expect(onLine()).toEqual(fresh);
+  });
+
+  // The item is gone with the menu: it is not an action of the line that gives its place to another one.
+  it('a press in the menu, then a click on the line at once: its action runs', async () => {
+    const save = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect: save })] });
+    const item = screen.getByRole('menuitem', { name: 'bbbb' });
+    fireEvent.pointerDown(item, { button: 0, buttons: 1 });
+    fireEvent.pointerUp(item);
+    fireEvent.click(item, { detail: 1 });
+    await settled();
+    expect(onLine()).toEqual(fresh);
+    fireEvent.click(button('pppp'), { detail: 1 });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('the bar gone during the press: nothing is left listening', async () => {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type ComponentType } from 'react';
 import { ActionBar, type ActionBarAction, type ActionBarInternalProps, type ActionBarProps } from '../action-bar/ActionBar';
+import { LEAST_ROOM, type OverflowMeasure } from '../internal/measured-overflow';
 import { actionsBarClass, headerShareClass } from './object-page-styles';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
@@ -51,9 +52,10 @@ const presentation = () => (window.matchMedia?.('(width < 40rem)').matches ? 'sh
  */
 export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', labels }: ObjectPageActionsProps) {
   const probe = useRef<HTMLElement | null>(null);
-  const all = useRef('');
+  /** What the header is told: how wide all the actions are on one line, and the least room "⋯" and the main action can do with. */
+  const told = useRef<Record<string, string>>({});
   // Kept for a header that is hidden and shown again (Activity), which measures nothing when its width is the same.
-  const writeAll = () => probe.current?.parentElement?.style.setProperty(ALL_ACTIONS_VAR, all.current);
+  const tell = () => Object.entries(told.current).forEach(([name, value]) => probe.current?.parentElement?.style.setProperty(name, value));
   // The bar is as wide as its content, and the header cannot be observed itself: its height answers to what is in it. An
   // empty element of the header is as wide as the share of the actions, whatever is in them. It is there as long as the bar is.
   const roomOf = useCallback((bar: HTMLElement) => {
@@ -65,20 +67,20 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
       share.className = headerShareClass;
       share.ariaHidden = 'true';
       probe.current = header.appendChild(share);
-      writeAll();
+      tell();
     } else if (process.env.NODE_ENV !== 'production') {
       console.warn('[formrail] <ObjectPageActions> is made for the `actions` of an <ObjectPageHeader>. Elsewhere use <ActionBar>.');
     }
     return probe.current;
   }, []);
-  const onMeasure = useCallback(({ widths, gap }: { widths: readonly number[]; gap: number }) => {
-    all.current = `${widths.reduce((sum, width) => sum + width + gap, -gap)}px`;
-    writeAll();
+  const onMeasure = useCallback(({ widths, gap }: OverflowMeasure, least: number) => {
+    told.current = { [ALL_ACTIONS_VAR]: `${widths.reduce((sum, width) => sum + width + gap, -gap)}px`, [LEAST_ROOM]: `${least}px` };
+    tell();
   }, []);
   const empty = items.length === 0;
   useIsomorphicLayoutEffect(
     () => () => {
-      probe.current?.parentElement?.style.removeProperty(ALL_ACTIONS_VAR);
+      for (const name of [ALL_ACTIONS_VAR, LEAST_ROOM]) probe.current?.parentElement?.style.removeProperty(name);
       probe.current?.remove();
       probe.current = null;
     },
