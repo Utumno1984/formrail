@@ -5,6 +5,7 @@ import {
   useRef,
   type ChangeEvent,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type Ref,
 } from 'react';
@@ -15,7 +16,13 @@ import { Icon } from '../icon/Icon';
 import { internalIcons, searchIcon } from '../internal/icons';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { clearButtonClass, searchBoxClass, searchIconClass, searchInputClass } from './list-report-filter-bar-styles';
+import {
+  clearButtonClass,
+  searchBoxClass,
+  searchFieldRootClass,
+  searchIconClass,
+  searchInputClass,
+} from './list-report-filter-bar-styles';
 import type { UseListReportReturn } from './types';
 
 export interface SearchFieldProps {
@@ -41,6 +48,8 @@ export interface SearchFieldProps {
   clearLabel?: string;
   /** Extra classes for the root element, merged with the component's own (tailwind-merge: yours win on a conflict). */
   className?: string;
+  /** Inline style of the root element. */
+  style?: CSSProperties;
 }
 
 const isComposing = (event: KeyboardEvent | globalThis.KeyboardEvent): boolean => {
@@ -49,7 +58,7 @@ const isComposing = (event: KeyboardEvent | globalThis.KeyboardEvent): boolean =
 };
 
 function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
-  const { table, label = 'Search', placeholder, clearLabel = 'Clear search', className } = props;
+  const { table, label = 'Search', placeholder, clearLabel = 'Clear search', className, style } = props;
   const { searchDraft, setSearchDraft, commitSearch } = table;
   const inputRef = useRef<HTMLInputElement | null>(null);
   // Stable while the caller's ref is: React would otherwise detach and attach it at every render.
@@ -113,7 +122,7 @@ function SearchFieldImpl(props: SearchFieldProps, ref: Ref<HTMLInputElement>) {
   };
 
   return (
-    <Field label={label} hideLabel reserveMessageSpace={false} className={cn('min-w-0', className)}>
+    <Field label={label} hideLabel reserveMessageSpace={false} className={cn(searchFieldRootClass, className)} style={style}>
       <div className={searchBoxClass}>
         <Input
           ref={setInput}

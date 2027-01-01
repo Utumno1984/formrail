@@ -1,16 +1,18 @@
-import { forwardRef, type KeyboardEvent, type Ref } from 'react';
+import { forwardRef, type CSSProperties, type KeyboardEvent, type Ref } from 'react';
 import { cn } from '../utils/cn';
 import { OpticalLabel } from '../utils/OpticalLabel';
 import { groupClass, pillClass, pillLabelClass } from './list-report-filter-bar-styles';
-import type { ListReportFilter, UseListReportReturn } from './types';
+import type { ListReportFilter } from './types';
 
 export interface FilterPillsProps {
   /**
-   * The filter state, in the shape of what `useListReport` returns: `filters` (only `id` and `label` are
-   * read), the active `filter` and `setFilter`. Any source with these three members works.
+   * The state of the pills, in the shape of what `useListReport` returns: `filters` (only `id` and `label` are
+   * read), the id of the active one and `setFilter`. Any source with these three members works.
    */
-  table: Pick<UseListReportReturn<unknown>, 'filter' | 'setFilter'> & {
+  table: {
     filters: readonly Pick<ListReportFilter<unknown>, 'id' | 'label'>[];
+    filter: string | null;
+    setFilter: (filter: string) => void;
   };
   /**
    * Accessible name of the group.
@@ -19,6 +21,8 @@ export interface FilterPillsProps {
   label?: string;
   /** Extra classes for the root element, merged with the component's own (tailwind-merge: yours win on a conflict). */
   className?: string;
+  /** Inline style of the root element. */
+  style?: CSSProperties;
 }
 
 // An array literal, not a `Set`: a module-level `new Set(...)` is not provably pure and would stay in
@@ -32,7 +36,7 @@ function isRtl(el: Element): boolean {
   return el.closest('[dir]')?.getAttribute('dir') === 'rtl';
 }
 
-function FilterPillsImpl({ table, label = 'Filters', className }: FilterPillsProps, ref: Ref<HTMLButtonElement>) {
+function FilterPillsImpl({ table, label = 'Filters', className, style }: FilterPillsProps, ref: Ref<HTMLButtonElement>) {
   const { filters, filter, setFilter } = table;
   if (filters.length === 0) return null;
   // The tab stop is the checked pill; when the checked filter is not (or no longer) there, the first.
@@ -60,7 +64,7 @@ function FilterPillsImpl({ table, label = 'Filters', className }: FilterPillsPro
   };
 
   return (
-    <div role="radiogroup" aria-label={label} className={cn(groupClass, className)}>
+    <div role="radiogroup" aria-label={label} className={cn(groupClass, className)} style={style}>
       {filters.map((f, index) => (
         <button
           key={f.id}

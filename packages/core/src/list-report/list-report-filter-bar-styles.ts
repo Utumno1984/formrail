@@ -38,6 +38,9 @@ export const pillClass = /* @__PURE__ */ (() =>
 // several lines and 14px lines would be cramped.
 export const pillLabelClass = 'text-start [overflow-wrap:anywhere]';
 
+// A field on its own fills its container; in a flex row it may shrink.
+export const searchFieldRootClass = 'min-w-0';
+
 // With its box below, for a List Report between a phone and a wide one: as wide as from 640px, and it yields to the
 // actions next to it, down to 12rem.
 export const searchFieldClass =
