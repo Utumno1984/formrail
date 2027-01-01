@@ -46,7 +46,7 @@ const meta: Meta<DemoArgs> = {
   // The stories drive the component through a demo wrapper (`Meta<DemoArgs>`): `never` keeps the docs
   // props table of the real component without forcing the wrapper's args to match its props.
   component: DatePicker as never,
-  parameters: { layout: 'padded', docs: { story: { inline: false, height: '360px' }, description: { component: "DatePicker: a text input in the locale's numeric format plus a Calendar popover. Typing and picking give the same ISO date through `onValueChange`; text that is not a valid date is reported through `onInvalidInput`." } } },
+  parameters: { layout: 'padded', docs: { story: { inline: false, height: '360px' }, description: { component: "DatePicker: a text input in the locale's numeric format plus a Calendar popover. Typing and picking give the same ISO date through `onValueChange`; text that is not a valid date is reported through `onInvalidInput`. It does not use the phone's own date picker, which cannot refuse single dates and ignores `locale`: an application that prefers it can put an `<Input type=\"date\">` in a `Field`." } } },
   // The props' rows take their description from the TSDoc; only the controls are set here.
   argTypes: {
     locale: { control: 'select', options: LOCALES },

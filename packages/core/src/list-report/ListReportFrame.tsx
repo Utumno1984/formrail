@@ -608,7 +608,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
   const barRow = selected ? (
     <>
       <div className={cn(selectionClearSlotClass, linesShared && selectionMixedClearClass)}>
-        <Tooltip content={clearLabel}>
+        <Tooltip content={clearLabel} relationship="label">
           <Button size="icon-md" variant="ghost" aria-label={clearLabel} onClick={clearSelection} className={selectionClearClass}>
             {internalIcons.close}
           </Button>

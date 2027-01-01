@@ -1,15 +1,18 @@
 import {
   createContext,
+  forwardRef,
   useContext,
   isValidElement,
   useEffect,
   useRef,
   useState,
   type FocusEvent,
+  type HTMLAttributes,
   type PointerEvent,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { Slot } from '@radix-ui/react-slot';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
 import { announceHidden, announceShown, closeOtherTooltips, opensAtOnceOutsideRadix } from '../internal/tooltip-coordination';
@@ -37,6 +40,18 @@ const CONTENT =
 
 // Lets a `Tooltip` know whether it sits inside a `TooltipProvider`, to supply a local one if not.
 const ProviderPresent = /* @__PURE__ */ createContext(false);
+
+// Between Radix's trigger and the child: Radix sets `aria-describedby` on whatever it wraps, and a prop on its own
+// trigger does not undo it (its `Slot` concatenates the two). A tooltip that is the label drops it here, before this
+// `Slot` merges the child's own description back. Always in the tree, so a new `relationship` never remounts the trigger.
+const TriggerDescription = /* @__PURE__ */ forwardRef<HTMLElement, HTMLAttributes<HTMLElement> & { describes: boolean }>(
+  function TriggerDescription({ describes, ...props }, ref) {
+    // Removed, not set to `undefined`: a child that spreads its props over its own description keeps it.
+    const passed = { ...props };
+    if (!describes) delete passed['aria-describedby'];
+    return <Slot ref={ref} {...passed} />;
+  },
+);
 
 export interface TooltipProviderProps {
   /** Hover delay in ms before a tooltip opens. */
@@ -72,6 +87,16 @@ export interface TooltipProps {
    * opens and the trigger gets no `aria-describedby`. Plain, non-interactive content only.
    */
   content?: ReactNode;
+  /**
+   * What the text is to the trigger. `'description'` adds to what the trigger says (a shortcut, a
+   * consequence, a longer explanation): the trigger gets `aria-describedby` while the tooltip is open.
+   * `'label'` when the text only shows the name the trigger already has (an icon button with an
+   * `aria-label`): no `aria-describedby` is added, so the name is not read twice. The tooltip never
+   * creates a name, so give the trigger its own; a description the trigger already has is kept. With
+   * `disabledTriggerFocusable` and a disabled child the focused wrapper has no name, so it is described.
+   * @default 'description'
+   */
+  relationship?: 'description' | 'label';
   /**
    * Preferred side; flips to the opposite one when it would leave the viewport.
    * @default 'top'
@@ -149,8 +174,9 @@ export interface TooltipInternalProps extends TooltipProps {
  * level, above popovers and modals, and is hoverable (moving the pointer onto it keeps it open, as
  * WCAG 1.4.13 asks) but never takes focus. Touch: a tap runs the trigger's action and opens nothing.
  *
- * The trigger is described by the tooltip through `aria-describedby`, only while it is open. A
- * `Tooltip` outside a `TooltipProvider` works (it supplies its own provider).
+ * The trigger is described by the tooltip through `aria-describedby`, only while it is open, unless
+ * `relationship="label"` says the text is its name. A `Tooltip` outside a `TooltipProvider` works (it
+ * supplies its own provider).
  *
  * One at a time with the hint of a control's `disabledReason` too (`Button`, an inline row action, a
  * tab, an accordion item): whichever opens closes the other, and the pointer moving from that hint to
@@ -164,6 +190,7 @@ export function TooltipInternal({
   canOpen,
   isUserFocus,
   content,
+  relationship = 'description',
   side = 'top',
   align = 'center',
   sideOffset = 6,
@@ -260,9 +287,37 @@ export function TooltipInternal({
     if (forcedCloseRef.current) event.stopPropagation();
   };
 
+  const wrapped = triggerDisabled && disabledTriggerFocusable;
+
+  // Development only: a `'label'` that cannot be true, once per mount.
+  const warned = useRef(false);
+  useEffect(() => {
+    if (process.env.NODE_ENV !== 'production') {
+      const node = triggerRef.current;
+      if (!open || relationship !== 'label' || warned.current || !node) return;
+      // A few common sources of a name, not the accessible name computation: enough not to warn on a named trigger.
+      const named =
+        node.getAttribute('aria-label')?.trim() ||
+        node.getAttribute('aria-labelledby')?.trim() ||
+        node.textContent?.trim() ||
+        node.getAttribute('title')?.trim() ||
+        node.querySelector('img[alt]:not([alt=""]), [aria-label], [aria-labelledby]') ||
+        node.labels?.length ||
+        (node.matches('input[type="submit"], input[type="button"], input[type="reset"]') && node.getAttribute('value')?.trim());
+      if (!wrapped && named) return;
+      warned.current = true;
+      console.warn(
+        `[formrail] <Tooltip relationship="label">: ${
+          wrapped
+            ? 'the disabled trigger is wrapped in a focusable span that has no name, so the tooltip stays its description.'
+            : 'the trigger seems to have no name (no `aria-label`, text, label, image `alt` or `title`). The tooltip does not name it: give it an `aria-label`.'
+        }`,
+      );
+    }
+  }, [open, relationship, wrapped]);
+
   if (!child) return <>{children}</>;
 
-  const wrapped = triggerDisabled && disabledTriggerFocusable;
   const trigger = wrapped ? (
     // The disabled control would swallow the pointer events: let them reach the span.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the documented opt-in: the span is the tab stop
@@ -285,7 +340,7 @@ export function TooltipInternal({
         }}
         onBlur={handleTriggerBlur}
       >
-        {trigger}
+        <TriggerDescription describes={wrapped || relationship !== 'label'}>{trigger}</TriggerDescription>
       </RadixTooltip.Trigger>
       {/* Mounted only while open: a closed tooltip must not cost a Portal and a Presence per trigger, and
           no exit animation needs them after the close. */}

@@ -149,6 +149,24 @@ describe('createCalendarFormatters', () => {
     expect(createCalendarFormatters('ar-EG').month('0001-01')).not.toMatch(/[0-9]/);
     expect(toUtcDate('0050-06-15').getUTCFullYear()).toBe(50);
   });
+  it('the title: month and year apart, in the order of the locale, without separate words', () => {
+    const title = (locale: string, width: 'short' | 'long' = 'short', month = '2026-09') => createCalendarFormatters(locale).title(month, width);
+    expect(title('en-US')).toEqual({ month: 'Sep', year: '2026', yearFirst: false });
+    expect(title('en-US', 'long')).toEqual({ month: 'September', year: '2026', yearFirst: false });
+    expect(title('es-ES', 'long')).toEqual({ month: 'septiembre', year: '2026', yearFirst: false });
+    expect(title('ru-RU', 'long').year).toBe('2026');
+    expect(title('ja-JP')).toEqual({ month: '9月', year: '2026年', yearFirst: true });
+    expect(title('hu-HU')).toMatchObject({ year: '2026', yearFirst: true });
+    expect(title('en-US', 'short', '0099-01').year).toBe('0099');
+    // A calendar without a plain year still has both texts.
+    for (const text of [title('zh-u-ca-chinese').month, title('zh-u-ca-chinese').year]) expect(text).not.toBe('');
+  });
+  it('a locale with a title too long for the room between the arrows says so, whatever the month', () => {
+    const long = (locale: string) => createCalendarFormatters(locale).longTitle;
+    for (const locale of ['ar-EG', 'ar-SA', 'fa-IR', 'ckb-IR', 'vi-VN', 'si-LK', 'en-u-ca-islamic']) expect(long(locale), locale).toBe(true);
+    // Eleven characters: long in Arabic, not in Latin letters (hu-HU "szept. 2026", fi-FI "marras 2026").
+    for (const locale of ['en-US', 'it-IT', 'de-DE', 'fr-FR', 'es-ES', 'ja-JP', 'ru-RU', 'hu-HU', 'fi-FI']) expect(long(locale), locale).toBe(false);
+  });
   it('toUtcDate rejects an invalid date', () => {
     expect(() => toUtcDate('2026-02-30')).toThrow(RangeError);
   });
