@@ -41,6 +41,16 @@
   }
 }
 
+/* On: a Button with `pressed` (its class, so a raw `aria-pressed` does not match). Pending keeps the look, disabled or unavailable does not.
+   Not in print: browsers drop the fill, which would leave surface-coloured text on paper. Specific enough to win over `rop-pressed`. */
+@custom-variant rop-toggled {
+  &&&[aria-pressed='true']:not(:disabled, [aria-disabled='true']:not([aria-busy='true'])) {
+    @media not print {
+      @slot;
+    }
+  }
+}
+
 @theme static {
   /* Semantic colors */
   --color-rop-text: #1d2d3e;

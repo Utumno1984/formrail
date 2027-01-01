@@ -251,7 +251,7 @@ describe('styles.css (compiled)', () => {
     expect(names).toEqual(
       expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-focus-inset', 'rop-focus-disabled', 'rop-focus-fill-link', 'rop-list-row-select', 'rop-list-node']),
     );
-    expect(names).toHaveLength(45);
+    expect(names).toHaveLength(48);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
   });
@@ -279,9 +279,11 @@ describe('styles.css (compiled)', () => {
     expect(report.classes).toEqual(FORCED_FOCUS_CLASSES);
     expect(report.notImportant).toEqual([]);
     expect(report.properties).toEqual(['inset', 'outline-color']);
-    // The focus line of the pressed plate of a Button, the other component class with one in forced colours.
-    expect(report.otherOutlines).toHaveLength(1);
-    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
+    // The focus lines of the two plates of a Button, a toggle that is on (#1116) and a pressed one: the other component
+    // classes with one in forced colours.
+    expect(report.otherOutlines).toHaveLength(2);
+    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-toggle\.rop-btn-toggle\.rop-btn-toggle\[aria-pressed='true'\]:.*:focus-visible$/);
+    expect(report.otherOutlines[1]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
     expect(report.otherOutlinesNotImportant).toEqual([]);
   });
 
