@@ -26,9 +26,10 @@ export const containerClass = /* @__PURE__ */ (() =>
   '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto [:where(&_:is(th,td).text-end)]:tabular-nums font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
 
-// `scrollbarGutter="stable"`: the room of a classic vertical scrollbar is kept with and without rows to scroll. Guarded
-// because the property is not Baseline Widely available: without it the room is not kept, and nothing else changes.
-export const stableGutterClass = 'supports-[scrollbar-gutter:stable]:[scrollbar-gutter:stable]';
+// `scrollbarGutter="stable"`: a classic vertical scrollbar is there with and without rows to scroll. The longhand is
+// emitted after the shorthand of `containerClass`, so it wins on the vertical axis. Not the CSS gutter property: in
+// Chromium (left-to-right) it puts the end of a table wider than its container out of reach while there are no rows to scroll.
+export const stableGutterClass = 'overflow-y-scroll';
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
 // cells included, under the focus line of the scroller.

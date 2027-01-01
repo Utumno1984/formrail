@@ -64,6 +64,7 @@ test.describe('scrollbarGutter, with classic scrollbars (#1120)', () => {
   const STABLE = 'scrollbarGutter:stable';
   const TABLE = 'data-listreporttable--playground';
   const FLOW = 'floorplans-list-report--flow-layout';
+  const VIRTUAL = 'pro-floorplans-virtual-list-report--default-no-play';
 
   async function classic(
     playwright: PlaywrightWorkerArgs['playwright'],
@@ -186,6 +187,46 @@ test.describe('scrollbarGutter, with classic scrollbars (#1120)', () => {
         expect(Math.abs(actions[end]! - client[end]!)).toBeLessThanOrEqual(0.5);
         // The end shade stops where the actions column starts.
         expect(Math.abs(shade![end]! - actions[1 - end]!)).toBeLessThanOrEqual(0.5);
+      });
+    });
+  }
+
+  for (const dir of ['ltr', 'rtl']) {
+    test(`${dir}: with stable, few rows and a table wider than its container, the end of the last column is reached`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await page.setViewportSize({ width: 700, height: 800 });
+        await open(page, FREE, `dataset:3;${STABLE}`, dir);
+        const box = scroller(page);
+        await expect(box).toHaveAttribute('data-rop-overflow-end');
+        expect((await measure(page)).overflows).toBe(false);
+        // As far as the browser lets it go, towards the inline end.
+        await box.evaluate((el, rtl) => (el.scrollLeft = rtl ? -el.scrollWidth : el.scrollWidth), dir === 'rtl');
+        await expect(box).toHaveAttribute('data-rop-overflow-start');
+        const hidden = await box.evaluate((el, rtl) => {
+          const left = el.getBoundingClientRect().left + el.clientLeft;
+          const th = el.querySelector('thead th:last-child')!.getBoundingClientRect();
+          return rtl ? left - th.left : th.right - (left + el.clientWidth);
+        }, dir === 'rtl');
+        expect(hidden, 'px of the last column past the edge').toBeLessThanOrEqual(0.5);
+        await expect(box).not.toHaveAttribute('data-rop-overflow-end');
+        await expect(box.locator('[data-rop-overflow-edge="end"]')).toBeHidden();
+      });
+    });
+
+    test(`${dir}, virtualized: stable keeps the header cells where they are between 1000 rows and 1`, async ({ playwright, baseURL }) => {
+      await classic(playwright, baseURL!, async (page) => {
+        await open(page, VIRTUAL, `rowCount:1000;${STABLE}`, dir);
+        const full = await measure(page);
+        expect(full.overflows).toBe(true);
+        expect(full.room).toBeGreaterThan(0);
+        const search = page.locator('#storybook-root').getByRole('searchbox');
+        await search.fill('INV-000001');
+        await search.press('Enter');
+        await expect(countLine(page)).toContainText(/^1 of /);
+        const short = await measure(page);
+        expect(short.overflows).toBe(false);
+        expect(short.room).toBe(full.room);
+        sameColumns(short.headers, full.headers);
       });
     });
   }

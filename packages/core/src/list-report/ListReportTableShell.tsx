@@ -92,15 +92,12 @@ export type ListReportTableProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   maxHeight?: number | string;
   /**
-   * `stable` keeps the room of the vertical scrollbar of the container (`scrollbar-gutter: stable`), with and without
-   * rows to scroll. Use it when the height of the table is bounded (`maxHeight`, a height from its parent, or the
-   * `max-height` of any ancestor the height comes through) and its
-   * rows come and go (a pill, a search, another page), so that the columns do not move when the scrollbar does. It
-   * reserves nothing where scrollbars are drawn over the content, nor in a browser without `scrollbar-gutter`. Do not
-   * use it for a table in the flow of the page, which never scrolls vertically: it would leave an empty strip.
-   * Known limit, seen in Chromium left-to-right: while there are no rows to scroll and the table is wider than its
-   * container (below the sum of the column widths), the last pixels of the table, up to the width of a scrollbar,
-   * cannot be scrolled into view, and the end shade stays.
+   * `stable` keeps the room of the vertical scrollbar of the container (`overflow-y: scroll`), with and without rows
+   * to scroll. Use it when the height of the table is bounded (`maxHeight`, a height from its parent, or the
+   * `max-height` of any ancestor the height comes through) and its rows come and go (a pill, a search, another page),
+   * so that the columns do not move when the scrollbar does. The cost, where scrollbars are classic: with few rows an
+   * empty scrollbar track is shown. Where scrollbars are drawn over the content it reserves nothing. Do not use it for
+   * a table in the flow of the page, which never scrolls vertically: the empty track would always be there.
    * @default 'auto'
    */
   scrollbarGutter?: 'auto' | 'stable';

@@ -105,7 +105,7 @@ describe('ListReport: tabular figures in end-aligned columns (#1119)', () => {
 });
 
 describe('ListReport: scrollbarGutter (#1120)', () => {
-  const CLASS = 'supports-[scrollbar-gutter:stable]:[scrollbar-gutter:stable]';
+  const CLASS = 'overflow-y-scroll';
   const scroller = () => screen.getByRole('table').parentElement!;
 
   function Bare({ gutter }: { gutter?: 'auto' | 'stable' }) {
