@@ -4,32 +4,63 @@
 import { useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { FieldContext } from '../field/FieldContext';
-import { Sheet, SheetBody, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
+import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { cn } from '../utils/cn';
+import { useKeyboardOpen } from './keyboard-open';
 
 // No padding on the panel: its sizes below are then the same whether the page resets the box model or not. The room for
 // the safe area at the bottom is an element of its own, after the last part.
 // When the parts do not fit (a long title, large text, a phone on its side with the keyboard up), the panel scrolls too:
 // nothing is out of reach. When they fit it has nothing to scroll, and only the list does.
-const PANEL = 'overflow-x-hidden overflow-y-auto supports-[overscroll-behavior:contain]:overscroll-contain pb-0';
+// From 560px the title, the search and the close button share one line. In px: a phone on its side has no height for two,
+// and least of all with large text. There, when the keyboard leaves little, so is the room around the controls (`pad`).
+const PANEL =
+  'group/picker overflow-x-hidden overflow-y-auto supports-[overscroll-behavior:contain]:overscroll-contain pb-0 ' +
+  '[--rop-picker-pad:8px] min-[560px]:[--rop-picker-pad:clamp(2px,var(--rop-vv-h)_*_0.5_-_5.625rem,8px)]';
 const SAFE_AREA = 'h-[env(safe-area-inset-bottom)] shrink-0';
-// With a search the panel takes what is visible, less the safe area and 8px above it: a list that gets shorter as the
-// user types, or as the keyboard comes, moves neither the top nor the search.
-const PANEL_FULL = 'h-[calc(var(--rop-vv-h)-env(safe-area-inset-top)-0.5rem)] max-h-none';
+// With a search the panel takes what is visible, less what shows of the page above it: a list that gets shorter as the user
+// types, or as the keyboard comes, moves neither the top nor the search. That is 40px on a phone held upright (from
+// 22.5rem of width, so 8px with large text, where every line counts), 8px elsewhere, and never less than 8px below the
+// safe area. The factor makes a step of the difference: a media query does not read the text size of the page.
+const PANEL_FULL =
+  'h-[calc(var(--rop-vv-h)-max(var(--rop-picker-gap),env(safe-area-inset-top)+8px))] max-h-none ' +
+  '[--rop-picker-gap:8px] max-[559.98px]:[--rop-picker-gap:clamp(8px,(100vw_-_22.49rem)_*_999,40px)]';
 const PANEL_CONTENT = 'max-h-[calc(var(--rop-vv-h)*0.85)]';
-// The search closes the header: one line, below it.
-const HEADER_WITH_SEARCH = 'border-b-0 pb-0';
-// In a panel that scrolls the title goes up and the search stays, less some of the room above it.
-const SEARCH_ROW = 'sticky -top-2 z-rop-sticky flex shrink-0 flex-col border-b border-rop-border bg-rop-surface px-6 py-3';
-// The least height of the list: one row of 44px below its padding where the visible height is small (a phone on its side,
-// the keyboard), one and a half elsewhere, so the cut row says that there is more. It is the `height` of a flex item that
-// is not a scroller: the item gets no shorter than that, nor than its content when there is less of it (a `min-height`
-// would stretch a short list), and `content` keeps it from being the starting size.
-const LIST_ROOM = 'flex h-[clamp(44px+0.5rem,var(--rop-vv-h)*0.5-132px,66px+0.5rem)] flex-[1_1_content] flex-col';
-// 12px, and the 12px of a row: the texts of the rows start where the title does. A drag that starts on a list with
-// nothing more to scroll goes on to the panel, which keeps it from the page. (`!`: over the value of the Sheet's body,
-// whose class has another condition.)
-const LIST = 'flex-auto px-3 py-2 supports-[overscroll-behavior:auto]:overscroll-auto!';
+// Around title, search and close button: no box of its own on a narrow screen, where the title scrolls away and the search
+// does not.
+const TOP =
+  'contents min-[560px]:sticky min-[560px]:top-0 min-[560px]:z-rop-sticky min-[560px]:flex min-[560px]:shrink-0 min-[560px]:items-center min-[560px]:gap-[16px] ' +
+  'min-[560px]:border-b min-[560px]:border-rop-border-subtle min-[560px]:bg-rop-surface-subtle min-[560px]:ps-[16px] min-[560px]:py-(--rop-picker-pad)';
+// The room at the end is the one of the close button, which is not in the flow.
+const HEADER = 'block border-rop-border-subtle bg-rop-surface-subtle ps-[16px] pe-[calc(clamp(20px,1.25rem,28px)/2+42px)] py-[4px]';
+const HEADER_WITH_SEARCH = 'border-b-0 pb-0 min-[560px]:max-w-[45%] min-[560px]:flex-initial min-[560px]:p-0';
+// 20px, and 32px rather than 40 with text at 200%: large text grows less, as in the non-linear scale of Android, and the
+// zoom of the page still doubles it (WCAG 1.4.4). One line is 48px tall, as the close button and its room.
+const TITLE =
+  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
+const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
+// In a panel that scrolls the title goes up and the search stays, with the 4px above it, which at rest are on the title.
+const SEARCH_ROW =
+  'sticky top-0 z-rop-sticky -mt-[4px] flex shrink-0 flex-col border-b border-rop-border-subtle bg-rop-surface-subtle px-[16px] pt-[4px] pb-[12px] ' +
+  'min-[560px]:static min-[560px]:m-0 min-[560px]:flex-1 min-[560px]:border-b-0 min-[560px]:p-0';
+// 44px, and its icon ends at the margin of the panel.
+const CLOSE =
+  'absolute top-[6px] end-[calc(clamp(20px,1.25rem,28px)/2-6px)] size-[44px] pointer-coarse:size-[44px] rounded-rop-md text-rop-control-ink ' +
+  '[&_svg]:size-[clamp(20px,1.25rem,28px)] pointer-coarse:[&_svg]:size-[clamp(20px,1.25rem,28px)]';
+const CLOSE_WITH_SEARCH =
+  'min-[560px]:static min-[560px]:order-last min-[560px]:-ms-[16px] min-[560px]:me-[calc(clamp(20px,1.25rem,28px)/2-6px)]';
+// The least height of the list: one row where the visible height is small (a phone on its side, the keyboard), one and a
+// half elsewhere, so the cut row says that there is more. It is the `height` of a flex item that is not a scroller: the
+// item gets no shorter than that, nor than its content when there is less of it (a `min-height` would stretch a short
+// list), and `content` keeps it from being the starting size. Its own stacking, for the titles of the groups.
+const LIST_ROOM =
+  'isolate flex flex-[1_1_content] flex-col [--rop-picker-row:calc(1.5rem_+_24px)] has-[[data-two-lines]]:[--rop-picker-row:calc(2.5rem_+_16px)] ' +
+  'h-[clamp(var(--rop-picker-row),var(--rop-vv-h)*0.5-132px,var(--rop-picker-row)*1.5)]';
+// A drag that starts on a list with nothing more to scroll goes on to the panel, which keeps it from the page. (`!`: over
+// the value of the Sheet's body, whose class has another condition.)
+const LIST = 'flex-auto p-0 supports-[overscroll-behavior:auto]:overscroll-auto!';
+const FOOTER =
+  'gap-[8px] border-rop-border-subtle bg-rop-surface px-[16px] pt-[12px] pb-[16px] group-data-[keyboard]/picker:py-(--rop-picker-pad)';
 
 export interface PickerSheetProps {
   open: boolean;
@@ -39,12 +70,16 @@ export interface PickerSheetProps {
   /** The search field. With it the panel has a fixed height; without it, the height of its content. */
   search?: ReactNode;
   footer?: ReactNode;
+  /** Takes the footer away while the on-screen keyboard is up, for actions that can wait. */
+  footerYields?: boolean;
   /** The part that scrolls. */
   children?: ReactNode;
   /** Name of the close button; `Close: <title>` by default. */
   closeLabel?: string;
-  /** What takes the focus when the opening did not go through `openInGesture`. Default: the first thing that can, the search. */
+  /** What takes the focus when the opening did not go through `openInGesture`. Default: the search, or the first thing that can. A control to type in gives the search; one to choose from gives its list, and no keyboard comes up until the search is touched. */
   initialFocusRef?: RefObject<HTMLElement | null>;
+  /** The list takes the focus itself: the part that scrolls is then no stop of its own for Tab. */
+  listTakesFocus?: boolean;
   /**
    * The field, for the focus at the close when what had it at the opening cannot take it, or nothing had it (an opening
    * from code). It is not asked first: an opening by the user goes through `openInGesture`, which gives the field the
@@ -91,16 +126,20 @@ const REVEAL_GAP = 8;
 function reveal(panel: HTMLElement, el: Element | null, search: HTMLElement | null) {
   if (!el || el === panel || !panel.contains(el)) return;
   const inSearch = !!search?.contains(el);
-  // The list and the footer go under the search when the panel scrolls. Not the close button, last in the DOM but on top.
-  const underSearch =
-    !!search && !inSearch && !el.matches('[data-rop-default-close]') && !!(search.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // The list and the footer go under the search when the panel scrolls: under the whole line, where there is one.
+  const stays = search?.parentElement?.offsetHeight ? search.parentElement : search;
+  const underSearch = !!search && !inSearch && !!(search.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
   for (let box = el.parentElement; box; box = box.parentElement) {
     if (box === panel || /auto|scroll/.test(getComputedStyle(box).overflowY)) {
       const { top, bottom } = el.getBoundingClientRect();
       const edges = box.getBoundingClientRect();
-      const bar = box === panel && underSearch ? search.getBoundingClientRect() : null;
-      const above = top - Math.max(edges.top, bar?.bottom ?? edges.top);
+      const bar = box === panel && underSearch ? stays!.getBoundingClientRect() : null;
+      // In a list, the margin is the title of the group, which stays over the rows.
+      const margin = box === panel ? 0 : parseFloat(getComputedStyle(el).scrollMarginTop) || 0;
+      const above = top - margin - Math.max(edges.top, bar?.bottom ?? edges.top);
       const below = bottom - edges.bottom;
+      // A list that has the focus fills its scroller: there is nothing to bring.
+      if (above < -0.5 && below > 0.5) continue;
       // Half a pixel: the edges of a scrolled box are not whole numbers.
       if (above < -0.5 || below > 0.5) {
         // The search brings the list and the footer with it, as at the opening. An element taller than its room shows
@@ -128,29 +167,44 @@ function SearchRow({ open, row, children }: { open: boolean; row: RefObject<HTML
   );
 }
 
+/** Brings the chosen row to the middle of the list, if it is not in view. */
+function centreChosen(list: HTMLElement | null) {
+  const row = list?.querySelector('[role="option"][aria-selected="true"]')?.getBoundingClientRect();
+  if (!list || !row) return;
+  const { top, bottom } = list.getBoundingClientRect();
+  if (row.top < top || row.bottom > bottom) list.scrollTop += (row.top + row.bottom - top - bottom) / 2;
+}
+
 /**
  * The last part: the room of the safe area. A panel that has to scroll starts from here: the search, the list and the
  * footer are in view, and what is above is the title. When its height changes (the keyboard, a rotation) it comes back
  * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. Where
  * everything fits there is nothing to scroll.
  */
-function PanelEnd({ search }: { search: RefObject<HTMLElement | null> }) {
+function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; list: RefObject<HTMLElement | null> }) {
   const end = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = end.current?.closest<HTMLElement>('[role="dialog"]');
     if (!panel || typeof ResizeObserver === 'undefined') return undefined;
     // The farthest scroll position at the last height; 0 before the first, so the panel starts from its end.
     let last = 0;
+    // Where the list was put: a keyboard that comes leaves less of it, and the chosen row is centred again, until the
+    // user scrolls.
+    let placed = list.current?.scrollTop;
     const observer = new ResizeObserver(() => {
       const max = panel.scrollHeight - panel.clientHeight;
       const active = document.activeElement;
       if (panel.scrollTop >= last - 1 || search.current?.contains(active)) panel.scrollTop = max;
       last = max;
+      if (list.current?.scrollTop === placed) {
+        centreChosen(list.current);
+        placed = list.current?.scrollTop;
+      }
       reveal(panel, active, search.current);
     });
     observer.observe(panel);
     return () => observer.disconnect();
-  }, [search]);
+  }, [search, list]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
 
@@ -160,13 +214,20 @@ export function PickerSheet({
   title,
   search,
   footer,
+  footerYields = false,
   children,
   closeLabel,
   initialFocusRef,
+  listTakesFocus = false,
   returnFocusRef,
 }: PickerSheetProps) {
   const searchable = isShown(search);
   const searchRow = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const searchInput = () => searchRow.current?.querySelector('input');
+  // Without a search nothing in the panel brings a keyboard up: one that is there is the page's, and going.
+  const keyboard = useKeyboardOpen(open) && searchable;
+  const close = <SheetClose {...(closeLabel === undefined ? undefined : { 'aria-label': closeLabel })} data-rop-picker-close="" className={cn(CLOSE, searchable && CLOSE_WITH_SEARCH)} />;
   // Whether the focus that comes is the one of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the
   // focus the trap moves with Tab.
   const pressed = useRef(false);
@@ -178,7 +239,7 @@ export function PickerSheet({
           side="bottom"
           data-presentation="sheet"
           aria-describedby={undefined}
-          labels={{ close: closeLabel }}
+          data-keyboard={keyboard ? '' : undefined}
           returnFocusRef={returnFocusRef}
           onFocus={(event) => {
             keepFromField(event);
@@ -193,27 +254,50 @@ export function PickerSheet({
               pressed.current = false;
             }, 0);
           }}
+          onInput={(event) => {
+            // Typing is no focus and no change of height: the user may have scrolled up to the title before.
+            if (searchRow.current?.contains(event.target as Node)) event.currentTarget.scrollTop = event.currentTarget.scrollHeight;
+          }}
+          onKeyDown={(event) => {
+            // A character typed on the list is for the search, which has the focus by the time it is written.
+            const typed = event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
+            if (typed && !event.defaultPrevented && list.current?.contains(event.target as Node)) searchInput()?.focus({ preventScroll: true });
+          }}
           className={cn(PANEL, searchable ? PANEL_FULL : PANEL_CONTENT)}
           onOpenAutoFocus={(event) => {
-            const target = initialFocusRef?.current;
+            const target = initialFocusRef?.current ?? searchInput();
             if (!target) return;
             event.preventDefault();
             target.focus({ preventScroll: true });
           }}
         >
-          <SheetHeader className={searchable ? HEADER_WITH_SEARCH : undefined}>
-            <SheetTitle>{title}</SheetTitle>
-          </SheetHeader>
           {searchable ? (
-            <SearchRow open={open} row={searchRow}>
-              {search}
-            </SearchRow>
-          ) : null}
+            // The close button before the search, as they are on a narrow screen.
+            <div className={TOP}>
+              <SheetHeader className={cn(HEADER, HEADER_WITH_SEARCH)}>
+                <SheetTitle className={cn(TITLE, TITLE_WITH_SEARCH)}>{title}</SheetTitle>
+              </SheetHeader>
+              {close}
+              <SearchRow open={open} row={searchRow}>
+                {search}
+              </SearchRow>
+            </div>
+          ) : (
+            <SheetHeader className={HEADER}>
+              <SheetTitle className={TITLE}>{title}</SheetTitle>
+            </SheetHeader>
+          )}
           <div className={LIST_ROOM}>
-            <SheetBody className={LIST}>{children}</SheetBody>
+            <SheetBody ref={list} tabIndex={listTakesFocus ? -1 : undefined} className={cn(LIST, !searchable && !isShown(footer) && 'pb-[16px]')}>
+              {children}
+            </SheetBody>
           </div>
-          {isShown(footer) ? <SheetFooter>{footer}</SheetFooter> : null}
-          <PanelEnd search={searchRow} />
+          {isShown(footer) ? (
+            <SheetFooter className={cn(FOOTER, footerYields && 'group-data-[keyboard]/picker:hidden')}>{footer}</SheetFooter>
+          ) : null}
+          {/* With no search the opening focus is the first thing that can take it: not this. */}
+          {searchable ? null : close}
+          <PanelEnd search={searchRow} list={list} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>

@@ -11,7 +11,10 @@ const PHONES = [
   { width: 412, height: 830 },
 ];
 const PHONE = PHONES[2]!;
-const LONG_TITLE = 'Delivery address of the warehouse that receives the replacement parts';
+const LONG_TITLE = 'Delivery address for the replacement parts of this order';
+
+/** What shows of the page above a panel with a search: more on a phone held upright, from 360px. */
+const gapAbove = (width: number) => (width >= 360 && width < 560 ? 40 : 8);
 
 const fieldOf = (page: Page) => page.locator('[data-form]');
 const panelOf = (page: Page) => page.locator('[role="dialog"][data-presentation="sheet"]');
@@ -105,7 +108,7 @@ async function focused(page: Page, visibleBottom: number) {
     const name =
       el === search
         ? 'search'
-        : el.matches('[data-rop-default-close]')
+        : el.matches('[data-rop-picker-close]')
           ? 'close'
           : el.textContent === 'Done'
             ? 'done'
@@ -203,7 +206,7 @@ test.describe('focus', () => {
     await openPicker(page);
     const focused = await fieldOf(page).evaluate(async (field: HTMLElement) => {
       const panel = document.querySelector<HTMLElement>('[role="dialog"]')!;
-      panel.querySelector<HTMLElement>('[data-rop-default-close]')!.click();
+      panel.querySelector<HTMLElement>('[data-rop-picker-close]')!.click();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const leaving = panel.isConnected && panel.dataset.state === 'closed';
       field.click();
@@ -334,7 +337,7 @@ test.describe('on-screen keyboard', () => {
         await goto(page, 'footer:!true');
         const panel = await openPicker(page);
         const [panelBefore, searchBefore] = [await rect(panel), await rect(searchOf(page))];
-        expectNear(panelBefore.top, 8);
+        expectNear(panelBefore.top, gapAbove(viewport.width));
         expectNear(panelBefore.bottom, viewport.height);
         const keyboard = Math.round(viewport.height * 0.45);
         await setKeyboard(keyboard, offset);
@@ -583,7 +586,8 @@ test.describe('when the parts do not fit', () => {
       expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
       if (args.includes('rows')) {
         const content = panel.locator('[role="option"], p');
-        expectNear((await rect(panel)).bottom - (await rect(content.first())).bottom, 8);
+        // 16px below the last row; the text of an empty list has 32px of its own.
+        expectNear((await rect(panel)).bottom - (await rect(content.first())).bottom, args.includes('rows:0') ? 48 : 16);
       }
     }
   });
@@ -596,7 +600,7 @@ test.describe('size', () => {
     for (const rows of [200, 3, 0]) {
       await goto(page, `rows:${rows}`);
       const box = await rect(await openPicker(page));
-      expectNear(box.top, 8);
+      expectNear(box.top, gapAbove(PHONE.width));
       expectNear(box.bottom, PHONE.height);
     }
     await expect(panelOf(page)).toContainText('No results');
@@ -646,7 +650,8 @@ test.describe('size', () => {
     await panel.evaluate((el) => el.scrollTo({ top: 0, behavior: 'instant' }));
     const close = panel.getByRole('button', { name: /^Close:/ });
     const [title, button, search] = [await rect(panel.getByRole('heading')), await rect(close), await rect(searchOf(page))];
-    expect(title.height).toBeGreaterThan(100);
+    // Two lines of 45px at most, 32px of text.
+    expectNear(title.height, 90);
     expect(title.right).toBeLessThanOrEqual(button.left);
     expect(search.top).toBeGreaterThanOrEqual(Math.max(title.bottom, button.bottom));
     expect(button.right).toBeLessThanOrEqual(320);

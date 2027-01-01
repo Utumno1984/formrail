@@ -197,7 +197,7 @@ describe('PickerSheet', () => {
     expect(panel().querySelectorAll('*')).toHaveLength(parts);
     cleanup();
     render(<PickerSheet open onOpenChange={() => undefined} title="City" search={0} footer={0} />);
-    expect(panel().querySelectorAll('*')).toHaveLength(parts + 2);
+    expect(panel().querySelectorAll('*')).toHaveLength(parts + 3); // The search, the line it shares with the title, and the footer.
   });
 
   it('a focus that moves in the panel is not one of the Field, and the focus is still kept in the panel', () => {
@@ -296,7 +296,7 @@ describe('PickerSheet', () => {
         };
       };
       dialog.getBoundingClientRect = () => new DOMRect(0, 0, 100, size.height);
-      const close = screen.getByRole('button', { name: 'Close: City' });
+      const close = dialog.querySelector<HTMLElement>('[data-rop-picker-close]')!;
       const done = screen.getByText('Done');
       place(close, 'close');
       place(screen.getByRole('button', { name: 'City' }), 'link');
@@ -497,7 +497,7 @@ describe('PickerSheet', () => {
     }
   });
 
-  it('title, search, list and footer, in this order, and one close button named from the title', () => {
+  it('title, search, list and footer, in this order, and one close button named from the title', async () => {
     const { unmount } = render(<Host footer={<button type="button">Done</button>} />);
     open();
     expect(panel()).toHaveAttribute('data-presentation', 'sheet');
@@ -507,7 +507,7 @@ describe('PickerSheet', () => {
       return after;
     });
     expect(screen.getAllByRole('button', { name: /close/i })).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Close: City' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Close: City' })).toBeInTheDocument();
     unmount();
     render(<Host closeLabel="Chiudi" />);
     open();

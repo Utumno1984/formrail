@@ -2,6 +2,7 @@
 // that opens `PickerSheet` as a control will, in the page, a Dialog or a side Sheet. The page is taller than the
 // viewport, so a scroll caused by a focus is visible. Driven by `e2e/picker-sheet.spec.ts`.
 import { StrictMode, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Button } from '../button/Button';
 import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../dialog/Dialog';
@@ -9,6 +10,7 @@ import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { useOverlayPresentation, type OverlayPresentationPreference } from '../overlay/presentation';
 import { Sheet, SheetBody, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
+import { PickerActions, PickerEmpty, PickerGroup, PickerLoading, PickerOption, PickerSearch } from './picker-parts';
 import { openInGesture, PickerSheet } from './picker-sheet';
 
 interface FixtureArgs {
@@ -19,50 +21,141 @@ interface FixtureArgs {
   inside: 'page' | 'dialog' | 'sheet';
   strict: boolean;
   title: string;
+  /** What has the focus at the opening: the search of a control to type in, the list of one to choose from. */
+  start: 'search' | 'list';
+  data: keyof typeof DATA;
+  multiple: boolean;
+  clearable: boolean;
+  groups: boolean;
+  loading: boolean;
+  /** Chosen at the start, by position. */
+  chosen: number[];
+  /** Position of an option that cannot be chosen. */
+  unavailable: number;
+  query: string;
+  opened: boolean;
 }
 
-function Picker({ presentation: preference, search, footer, rows, title }: FixtureArgs) {
-  const [open, setOpen] = useState(false);
-  const [value, setValue] = useState('');
-  const [query, setQuery] = useState('');
+/** Label, second line, group. */
+type Row = readonly [string, string?, string?];
+const DATA = {
+  numbered: [] as Row[],
+  cities: [
+    ['Milan', 'Lombardy, Italy', 'Italy'],
+    ['Modena', 'Emilia-Romagna, Italy', 'Italy'],
+    ['Monaco', 'Monaco', 'France'],
+    ['Montpellier', 'Occitanie, France', 'France'],
+    ['Munich', 'Bavaria, Germany', 'Germany'],
+    ['Madrid', 'Community of Madrid, Spain', 'Other countries'],
+    ['Malaga', 'Andalusia, Spain', 'Other countries'],
+    ['Manchester', 'England, United Kingdom', 'Other countries'],
+    ['Marseille', 'Provence, France', 'Other countries'],
+    ['Mannheim', 'Baden-Württemberg, Germany', 'Other countries'],
+    ['Murcia', 'Region of Murcia, Spain', 'Other countries'],
+    ['Metz', 'Grand Est, France', 'Other countries'],
+    ['Maastricht', 'Limburg, Netherlands', 'Other countries'],
+    ['Malmö', 'Skåne, Sweden', 'Other countries'],
+  ] as Row[],
+  terms: [
+    'Immediate payment',
+    'Net 7 days from receipt of the goods, with 2% discount if paid by bank transfer',
+    ...[14, 30].map((n) => `Net ${n} days`),
+    'Net 30 days, end of month',
+    ...[45, 60].map((n) => `Net ${n} days`),
+    'Net 60 days, end of month',
+    'Net 90 days',
+    'Cash on delivery',
+    'Cash in advance',
+    'Letter of credit',
+    'Direct debit',
+    'Bank transfer on receipt',
+  ].map((label): Row => [label]),
+  priorities: ['Low', 'Normal', 'High', 'Urgent'].map((label): Row => [label]),
+};
+
+function Picker(args: FixtureArgs) {
+  const { presentation: preference, search, footer, rows, title, start, data, multiple, clearable, groups, loading, unavailable } = args;
+  const [open, setOpen] = useState(args.opened);
+  const all = data === 'numbered' ? Array.from({ length: rows }, (_, i): Row => [`City ${i + 1}`]) : DATA[data];
+  const [value, setValue] = useState(() => args.chosen.flatMap((i) => all[i]?.[0] ?? []));
+  const [query, setQuery] = useState(args.query);
+  const [active, setActive] = useState<string>();
   const presentation = useOverlayPresentation(preference, open);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const show = () => {
-    setQuery('');
+    setQuery(args.query);
+    setActive(undefined);
     setOpen(true);
   };
-  const cities = Array.from({ length: rows }, (_, i) => `City ${i + 1}`).filter((city) => city.toLowerCase().includes(query.toLowerCase()));
+  const shown = all.filter(([label]) => label.toLowerCase().includes(query.toLowerCase()));
+  const choose = (label: string) => {
+    if (label === all[unavailable]?.[0]) return;
+    if (multiple) return setValue((now) => (now.includes(label) ? now.filter((other) => other !== label) : [...now, label]));
+    setValue([label]);
+    setOpen(false);
+  };
+  // The least of a keyboard: the controls bring theirs.
+  const onKeyDown = (event: KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      event.preventDefault();
+      const from = shown.findIndex(([label]) => label === (active ?? value[0]));
+      const next = shown[Math.max(0, Math.min(shown.length - 1, from + step))]?.[0];
+      flushSync(() => setActive(next));
+      listRef.current?.querySelector('[data-rop-key-active]')?.scrollIntoView({ block: 'nearest' });
+    } else if (event.key === 'Enter' && active) choose(active);
+  };
+  const option = ([label, description]: Row) => (
+    <PickerOption
+      key={label}
+      id={`option-${label}`}
+      label={label}
+      description={label === all[unavailable]?.[0] ? 'Not available for this order' : description}
+      disabled={label === all[unavailable]?.[0]}
+      selected={value.includes(label)}
+      multiple={multiple}
+      data-rop-key-active={label === active ? '' : undefined}
+      onClick={() => choose(label)}
+    />
+  );
+  const keys = { onKeyDown, 'aria-activedescendant': active && `option-${active}` };
   const list = (
-    <div role="listbox" aria-label={title}>
-      {cities.map((city) => (
-        // The real rows, and their keyboard, come with the controls.
-        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus
-        <div
-          key={city}
-          role="option"
-          aria-selected={city === value}
-          style={{ minHeight: 44, display: 'flex', alignItems: 'center', padding: '0 12px' }}
-          onClick={() => {
-            setValue(city);
-            setOpen(false);
-          }}
-        >
-          {city}
-        </div>
-      ))}
+    <div
+      ref={listRef}
+      role="listbox"
+      aria-label={title}
+      aria-multiselectable={multiple || undefined}
+      tabIndex={start === 'list' ? 0 : undefined}
+      style={{ outline: 'none' }}
+      {...(start === 'list' ? keys : undefined)}
+    >
+      {groups
+        ? [...new Set(shown.map((row) => row[2]!))].map((name) => (
+            <PickerGroup key={name} label={name}>
+              {shown.filter((row) => row[2] === name).map(option)}
+            </PickerGroup>
+          ))
+        : shown.map(option)}
     </div>
   );
+  const clear = () => {
+    setValue([]);
+    if (!multiple) setOpen(false);
+  };
+  const clearAction = clearable && value.length > 0 ? <PickerActions count={value.length} onClear={clear} /> : undefined;
+  const first = start === 'list' ? listRef : searchRef;
   return (
     <>
       <Field label={title} help="Opens the list of the cities">
         <Input
           ref={fieldRef}
           inputMode="none"
-          value={value}
+          value={value.join(', ')}
           onChange={() => undefined}
           data-form={presentation}
-          onClick={() => openInGesture(show, searchRef, fieldRef)}
+          onClick={() => openInGesture(show, first, fieldRef)}
           onKeyDown={(event: KeyboardEvent) => {
             if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) openInGesture(show, searchRef, fieldRef);
           }}
@@ -71,14 +164,30 @@ function Picker({ presentation: preference, search, footer, rows, title }: Fixtu
           open={open && presentation === 'sheet'}
           onOpenChange={setOpen}
           title={title}
-          initialFocusRef={searchRef}
+          initialFocusRef={first}
+          listTakesFocus={start === 'list'}
           returnFocusRef={fieldRef}
-          search={
-            search ? <Input ref={searchRef} type="search" aria-label="Search" value={query} onChange={(event) => setQuery(event.target.value)} /> : undefined
+          search={search ? <PickerSearch ref={searchRef} value={query} onValueChange={setQuery} {...keys} /> : undefined}
+          footer={
+            multiple ? (
+              <PickerActions count={value.length} onClear={clear} onDone={() => setOpen(false)} />
+            ) : footer ? (
+              <PickerActions count={1} onClear={() => setOpen(false)} clearLabel="Done" />
+            ) : (
+              clearAction
+            )
           }
-          footer={footer ? <Button onClick={() => setOpen(false)}>Done</Button> : undefined}
+          footerYields={!multiple && !footer}
         >
-          {cities.length > 0 ? list : <p style={{ margin: 0, padding: 12 }}>No results</p>}
+          {loading ? (
+            <PickerLoading twoLines={data === 'cities'} />
+          ) : shown.length > 0 ? (
+            list
+          ) : query ? (
+            <PickerEmpty title={`No results for “${query}”`} help="Check the spelling or try fewer letters." onClear={() => setQuery('')} />
+          ) : (
+            <PickerEmpty title="No results" />
+          )}
         </PickerSheet>
         {open && presentation === 'popover' ? <div data-presentation="popover">{list}</div> : null}
       </Field>
@@ -126,9 +235,14 @@ function Fixture(args: FixtureArgs) {
 const meta: Meta<FixtureArgs> = {
   title: 'Internal/PickerSheetFixture',
   tags: ['!autodocs', 'internal', '!visual'],
-  args: { presentation: 'auto', search: true, footer: false, rows: 200, inside: 'page', strict: false, title: 'City' },
+  args: {
+    presentation: 'auto', search: true, footer: false, rows: 200, inside: 'page', strict: false, title: 'City',
+    start: 'search', data: 'numbered', multiple: false, clearable: false, groups: false, loading: false, chosen: [], unavailable: -1, query: '', opened: false,
+  },
   argTypes: {
     presentation: { control: 'radio', options: ['auto', 'popover', 'sheet'] },
+    start: { control: 'radio', options: ['search', 'list'] },
+    data: { control: 'radio', options: Object.keys(DATA) },
     inside: { control: 'radio', options: ['page', 'dialog', 'sheet'] },
   },
   render: (args) => <Fixture {...args} />,
@@ -145,3 +259,17 @@ export const WithoutSearch: Story = { args: { search: false, rows: 3 } };
 export const WithFooter: Story = { args: { footer: true } };
 export const InsideDialog: Story = { args: { inside: 'dialog' } };
 export const InsideSheet: Story = { args: { inside: 'sheet' } };
+
+// The look, photographed open. `sheet` at every width: the form itself is the one of a phone.
+const LOOK = { tags: ['visual', 'visual-viewport-only'] };
+const open: Partial<FixtureArgs> = { opened: true, presentation: 'sheet', start: 'list', data: 'cities', chosen: [1] };
+/** A control to choose from: the list has the focus, the chosen city a check. */
+export const Single: Story = { ...LOOK, tags: [...LOOK.tags, 'visual-forced-colors'], args: { ...open } };
+/** More than one value, under the titles of the groups. */
+export const Multiple: Story = { ...LOOK, tags: [...LOOK.tags, 'visual-forced-colors'], args: { ...open, title: 'Cities', multiple: true, groups: true, chosen: [0, 1], unavailable: 3 } };
+/** Few options: no search, as tall as its content. */
+export const FewOptions: Story = { ...LOOK, args: { ...open, title: 'Priority', data: 'priorities', search: false, clearable: true } };
+/** Nothing found, with the focus in the search. */
+export const NoResults: Story = { ...LOOK, args: { ...open, start: 'search', query: 'mzk' } };
+/** The first loading. */
+export const Loading: Story = { ...LOOK, args: { ...open, loading: true } };
