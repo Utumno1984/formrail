@@ -189,6 +189,8 @@ mechanism.
 | Derived | Default |
 |---|---|
 | `primary-hover` / `primary-active` | `color-mix(in srgb, var(--color-rop-primary) 80%, black)` / `62%` |
+| `primary-text` | `var(--color-rop-primary)` (text and icons in the primary colour: links, the active navigation item, ghost buttons) |
+| `primary-text-hover` / `primary-text-active` | `primary-hover` / `primary-active` when set, else `primary-text` mixed with black at `80%` / `62%` |
 | `primary-subtle` / `primary-subtle-hover` / `primary-muted` | `color-mix(in srgb, var(--color-rop-primary) 8%, white)` / `16%` / `50%` (row selection fill at rest and on hover / press; count-flash border) |
 | `error-hover` / `error-active` | `color-mix(in srgb, var(--color-rop-error) 80%, black)` / `62%` |
 | `surface-pressed` | `color-mix(in srgb, var(--color-rop-surface-subtle) 96%, black)` |
@@ -203,6 +205,20 @@ mechanism.
 - **Override a derived token at any scope** only if you want a different shade:
   `.my-theme { --color-rop-primary-hover: #123456; }` wins over the computed one. Like any custom
   property it is inherited: a nested theme clears it with `--color-rop-primary-hover: initial`.
+- **A light brand colour** (a yellow, an orange) fills the primary commands but cannot be read as text. Give
+  the fill its contrast colour and the text a dark shade, each at least 4.5:1 where it is used (WCAG 1.4.3):
+
+  ```css
+  .my-theme {
+    --color-rop-primary: #ffe08a;
+    --color-rop-primary-contrast: #1a1a1a;
+    --color-rop-primary-text: #6b4e00;
+  }
+  ```
+
+  Hover and pressed text are mixed from `primary-text`. **If the theme also sets a light `primary-hover` or
+  `primary-active`** (for the fill), the text follows it: set `primary-text-hover` / `primary-text-active` too.
+  The mix is with black, so on a dark surface set a light `primary-text` and both of its states.
 - **Do not read a derived token with a bare `var()`**: the name is an optional override, unset by
   default, so `var(--color-rop-primary-hover)` resolves to nothing. To use the shade in your own CSS,
   keep the override and the formula together, **on the element**:

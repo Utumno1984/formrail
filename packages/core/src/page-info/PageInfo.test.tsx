@@ -252,7 +252,7 @@ describe('PageInfo: variants', () => {
     const check = () => {
       for (const li of items()) {
         const cls = valueOf(li).className + ' ' + li.className;
-        expect(cls).not.toMatch(/text-rop-title-(md|lg)|text-rop-primary/);
+        expect(cls).not.toMatch(/text-rop-title-(md|lg)|text-rop-primary-text/);
       }
     };
     check();

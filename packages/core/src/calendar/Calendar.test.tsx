@@ -715,12 +715,12 @@ describe('Calendar: the frame and today when disabled (#876)', () => {
   it("today, not selected: primary when enabled, the disabled grey when disabled", () => {
     const todaySpan = () => day('Tuesday, March 10, 2026').querySelector('span')!;
     render(<Calendar {...BASE} aria-label="Due" />);
-    expect(todaySpan().className).toContain('border-rop-primary');
+    expect(todaySpan().className).toContain('border-rop-primary-text');
     expect(todaySpan().className).not.toContain('border-rop-disabled-content');
     cleanup();
     render(<Calendar {...BASE} aria-label="Due" disabled />);
     expect(todaySpan().className).toContain('border-rop-disabled-content');
-    expect(todaySpan().className).not.toContain('border-rop-primary');
+    expect(todaySpan().className).not.toContain('border-rop-primary-text');
   });
 });
 

@@ -235,7 +235,7 @@ describe('BreadcrumbLink', () => {
     );
     const link = screen.getByRole('link', { name: 'X' });
     expect(link.className).toContain('text-red-500');
-    expect(link.className).not.toContain('text-rop-primary ');
+    expect(link.className).not.toContain('text-rop-primary-text ');
     link.click();
     expect(onClick).toHaveBeenCalledTimes(1);
   });
