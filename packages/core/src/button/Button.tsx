@@ -505,9 +505,9 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   }, [iconOnly, named, size]);
 
   useActionStatusWarnings(props, given, unavailable);
-  useToggleWarnings(props);
   const toggle = !asChild && typeof pressed === 'boolean';
   const on = toggle && pressed;
+  useToggleWarnings(props, toggle, on);
 
   // Filled while focused: a table cell that holds only this control draws no line around it (FOCUS_RING_CELL_LINK).
   const filledFocus = size === 'inline' ? { 'data-rop-focus-fill': '' } : undefined;

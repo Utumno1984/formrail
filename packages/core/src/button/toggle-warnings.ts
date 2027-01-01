@@ -4,11 +4,10 @@ import { logOnce } from '../internal/design-warn';
 import { buttonText } from './action-status-warnings';
 import type { ButtonProps } from './Button';
 
-function useToggleWarningsDev(props: ButtonProps) {
-  const { asChild, pressed, pressedIcon, leadingIcon, size, variant } = props;
-  const given = typeof pressed === 'boolean';
-  const toggle = given && !asChild;
-  const ignored = given && !!asChild;
+function useToggleWarningsDev(props: ButtonProps, toggle: boolean, on: boolean) {
+  const { pressed, pressedIcon, leadingIcon, size, variant } = props;
+  // Given and not a toggle: with `asChild`.
+  const ignored = typeof pressed === 'boolean' && !toggle;
   const filled = toggle && (variant === 'primary' || variant === 'danger') ? variant : undefined;
   const noIcon = toggle && !!pressedIcon && !size?.startsWith('icon-') && !iconElement(leadingIcon);
   const text = buttonText(props);
@@ -32,19 +31,19 @@ function useToggleWarningsDev(props: ButtonProps) {
   }, [ignored, filled, noIcon, name]);
 
   // The last committed pair. One message per button, whatever the two labels are.
-  const last = useRef<{ name: string; pressed: boolean } | undefined>(undefined);
+  const last = useRef<{ name: string; on: boolean } | undefined>(undefined);
   const warned = useRef(false);
   useEffect(() => {
     const before = last.current;
-    last.current = toggle ? { name, pressed: pressed === true } : undefined;
-    if (!toggle || !before || warned.current || before.name === name || before.pressed === pressed) return;
+    last.current = toggle ? { name, on } : undefined;
+    if (!toggle || !before || warned.current || before.name === name || before.on === on) return;
     warned.current = true;
     logOnce(
       'warn',
       `[formrail] <Button> "${before.name}" became "${name}" as \`pressed\` changed. The state is already announced, so a new name says it ` +
         'twice, or says the opposite: keep one name, or drop `pressed` and change the name alone.',
     );
-  }, [toggle, name, pressed]);
+  }, [toggle, name, on]);
 }
 
 /** @internal The development messages about `pressed`, each once. A production build has none of them. */
