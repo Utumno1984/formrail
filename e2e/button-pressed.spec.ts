@@ -367,6 +367,9 @@ test.describe('on a phone', () => {
     for (const count of [1, 2]) {
       await toggle.tap();
       await expect(page.getByTestId('clicks')).toHaveText(`clicks ${count}`);
+      // A phone leaves `:hover` on what was tapped; the emulated tap does not, so the pointer is put there.
+      await toggle.hover();
+      expect(await toggle.evaluate((el) => el.matches(':hover'))).toBe(true);
       await settleMotion(page);
       expect(await colourOf(toggle, 'backgroundColor'), `after tap ${count}`).toEqual(count === 1 ? ink : off);
     }
