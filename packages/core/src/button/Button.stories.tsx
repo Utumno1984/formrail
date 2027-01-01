@@ -448,7 +448,19 @@ const MATRIX_STATUSES: AsyncActionStatus[] = ['idle', 'pending', 'success', 'err
 /** One row per status, one column per size; the caption of a row is its status. */
 function StatusGrid<S extends ButtonSize>({ sizes, render }: { sizes: S[]; render: (size: S, status: AsyncActionStatus) => ReactNode }) {
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'auto repeat(3, 1fr)', alignItems: 'center', justifyItems: 'center', gap: 8, flex: '1 1 260px' }}>
+    // Tracks as wide as their buttons, so no label breaks, and rows of one height, so two grids side by side line up.
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: `auto repeat(${sizes.length}, max-content)`,
+        gridTemplateRows: '16px repeat(5, 44px)',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        justifyItems: 'center',
+        gap: 8,
+        flex: '1 0 auto',
+      }}
+    >
       <span />
       {sizes.map((size) => (
         <Text key={size} variant="caption" as="span">
@@ -473,13 +485,25 @@ const matrixBlock = { display: 'grid', alignContent: 'start', gap: 12 } as const
 const matrixTitle = { margin: 0, font: '600 14px/20px var(--font-rop-sans)' } as const;
 const matrixGrids = { display: 'flex', flexWrap: 'wrap', gap: 24 } as const;
 
-function MatrixBlock({ title, variant, label, icon }: { title: string; variant: ButtonVariant; label: string; icon: ReactElement<SVGProps<SVGSVGElement>> }) {
+function MatrixBlock({
+  title,
+  variant,
+  label,
+  icon,
+  sizes = ['sm', 'md', 'lg'],
+}: {
+  title: string;
+  variant: ButtonVariant;
+  label: string;
+  icon: ReactElement<SVGProps<SVGSVGElement>>;
+  sizes?: ButtonTextSize[];
+}) {
   return (
     <section aria-label={title} style={matrixBlock}>
       <h2 style={matrixTitle}>{title}</h2>
       <div style={matrixGrids}>
         <StatusGrid
-          sizes={['sm', 'md', 'lg']}
+          sizes={sizes}
           render={(size, status) => (
             <Button variant={variant} size={size} leadingIcon={icon} actionStatus={status}>
               {label}
@@ -514,7 +538,8 @@ export const ActionStates: Story = {
       {VARIANTS.map((variant) => (
         <MatrixBlock key={variant} title={variant} variant={variant} label="Save" icon={saveIcon} />
       ))}
-      <MatrixBlock title="An action with a check of its own" variant="primary" label="Approve" icon={internalIcons.check} />
+      {/* Two text sizes: three of "Approve" do not fit a phone. */}
+      <MatrixBlock title="An action with a check of its own" variant="primary" label="Approve" icon={internalIcons.check} sizes={['sm', 'md']} />
       <section aria-label="Inline in a sentence" style={matrixBlock}>
         <h2 style={matrixTitle}>Inline in a sentence</h2>
         {MATRIX_STATUSES.map((status) => (
