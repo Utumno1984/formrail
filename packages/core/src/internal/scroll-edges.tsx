@@ -14,8 +14,8 @@ export const SCROLL_EDGES_BOX = 'rop-scroll-edges';
 // sits over the edge.
 export const SCROLL_EDGES_LIST = 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-px-12';
 
-// An edge indicator (styles/controls.css).
-const EDGE = 'rop-scroll-edge';
+// An edge indicator (styles/controls.css), and its colour under the pointer.
+const EDGE = 'rop-scroll-edge rop-hover:text-rop-text';
 // Physical gradient direction, chosen from the computed direction (no `[dir=rtl]` selector).
 const EDGE_TOWARDS_RIGHT = 'bg-linear-to-r';
 const EDGE_TOWARDS_LEFT = 'bg-linear-to-l';

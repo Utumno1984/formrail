@@ -269,5 +269,5 @@
    reset, so the 3rem must be its full width (the scroll padding of the list); the chevron's own margin keeps it off the
    edge. Not on paper: nothing scrolls there, and without its background the chevron would sit on the text. */
 @utility rop-scroll-edge {
-  @apply absolute top-0 bottom-0.5 z-rop-sticky flex w-12 cursor-pointer select-none items-center text-rop-text-muted from-rop-surface from-50% to-transparent rop-hover:text-rop-text forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden;
+  @apply absolute top-0 bottom-0.5 z-rop-sticky flex w-12 cursor-pointer select-none items-center text-rop-text-muted from-rop-surface from-50% to-transparent forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden;
 }
