@@ -17,7 +17,7 @@ const WEEK_STARTS = ['auto', '0', '1', '2', '3', '4', '5', '6'] as const;
 const isWeekend = (date: IsoDate) => dayOfWeek(date) === 0 || dayOfWeek(date) === 6;
 
 interface DemoArgs {
-  locale: (typeof LOCALES)[number];
+  locale: string;
   weekStartsOn: (typeof WEEK_STARTS)[number];
   defaultMonth: IsoMonth;
   today: IsoDate;
@@ -35,10 +35,12 @@ const meta: Meta<DemoArgs> = {
   // The stories drive the component through a demo wrapper (`Meta<DemoArgs>`): `never` keeps the docs
   // props table of the real component without forcing the wrapper's args to match its props.
   component: Calendar as never,
-  parameters: { layout: 'padded', docs: { description: { component: "Calendar: an inline month grid to pick one date, with keyboard navigation (arrows, Home/End, PageUp/PageDown), `min` / `max` limits and `disabled` / `readOnly` states. Controlled with `value` / `onValueChange`." } } },
+  parameters: { layout: 'padded', docs: { description: { component: "Calendar: an inline month grid to pick one date, with keyboard navigation (arrows, Home/End, PageUp/PageDown), months and years chosen from the title, a \"Today\" button, `min` / `max` limits and `disabled` / `readOnly` states. Controlled with `value` / `onValueChange`." } } },
   // The props' rows take their description from the TSDoc; only the controls are set here.
   argTypes: {
-    locale: { control: 'select', options: LOCALES },
+    // The first two added here have the longest titles, the others a calendar whose year does not start in January; the last
+    // three have the longest names of a month with its year.
+    locale: { control: 'select', options: [...LOCALES, 'ar-SA', 'vi-VN', 'fa-IR', 'ps-AF', 'ckb-IR', 'en-u-ca-islamic', 'ar-SA-u-ca-islamic-umalqura', 'ar-EG-u-ca-islamic', 'ar-u-ca-islamic-civil'] },
     // 'auto' = not passed: derived from the locale (Intl week info, else the CLDR region table, else Monday).
     weekStartsOn: {
       control: 'select',
@@ -135,9 +137,7 @@ export const Playground: Story = {
     await expect(root.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth);
     await expect(root.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     await expect(canvas.getAllByRole('gridcell')[0]!.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
-    await userEvent.tab(); // previous month
-    await userEvent.tab(); // next month
-    await userEvent.tab(); // the grid
+    for (let i = 0; i < 7; i++) await userEvent.tab(); // four arrows, the month and the year, then the grid
     await expect(canvas.getByRole('gridcell', { name: 'Tuesday, March 10, 2026' })).toHaveFocus();
     await userEvent.keyboard('{PageDown}');
     await expect(canvas.getByText('April 2026')).toBeInTheDocument();
@@ -164,6 +164,41 @@ export const Playground: Story = {
     await expect(picked).toHaveAttribute('aria-selected', 'true');
     await expect(args.onValueChange).toHaveBeenCalledTimes(1);
     await expect(canvas.getByRole('button', { name: 'Next month' })).toBeDisabled();
+  },
+};
+
+/**
+ * The month and the year in the title are buttons: they show the months and the years in place of the days, in the same
+ * room. The limits are in the middle of a year. The play function goes from 2026 to 1984 in four presses on the first
+ * calendar (one `onMonthChange`, nothing selected), then opens the years on it and the months on the second one.
+ */
+export const MonthsAndYears: Story = {
+  tags: ['visual'],
+  parameters: NO_CONTROLS,
+  render: ({ onValueChange, onMonthChange }) => (
+    <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'start' }}>
+      <Calendar aria-label="Date of birth" locale="en-US" today={TODAY} max={TODAY} onValueChange={onValueChange} onMonthChange={onMonthChange} />
+      <Calendar aria-label="Start date" locale="en-US" today={TODAY} min="2025-09-10" max="2026-06-20" onValueChange={onValueChange} />
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const birth = within(within(canvasElement).getByRole('group', { name: 'Date of birth' }));
+    const start = within(within(canvasElement).getByRole('group', { name: 'Start date' }));
+    await userEvent.click(birth.getByRole('button', { name: 'Choose year, 2026' }));
+    await expect(birth.getByRole('gridcell', { name: '2026' })).toHaveFocus();
+    await userEvent.click(birth.getByRole('button', { name: 'Previous years' }));
+    await userEvent.click(birth.getByRole('button', { name: 'Previous years' }));
+    await userEvent.click(birth.getByRole('gridcell', { name: '1984' }));
+    await expect(birth.getByRole('grid')).toHaveAccessibleName('March 1984');
+    await expect(args.onMonthChange).toHaveBeenCalledTimes(1);
+    await expect(args.onMonthChange).toHaveBeenLastCalledWith('1984-03');
+    await expect(args.onValueChange).not.toHaveBeenCalled();
+    const year = birth.getByRole('button', { name: 'Choose year, 1984' });
+    await expect(year).toHaveFocus();
+    await userEvent.click(year);
+    await userEvent.click(start.getByRole('button', { name: 'Choose month, March, Mar' }));
+    await expect(start.getByRole('gridcell', { name: 'March 2026, Mar' })).toHaveFocus();
+    await expect(start.getByRole('gridcell', { name: 'July 2026, Jul' })).toHaveAttribute('aria-disabled', 'true');
   },
 };
 

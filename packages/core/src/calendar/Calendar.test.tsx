@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Field } from '../field/Field';
 import { Calendar, type CalendarProps } from './Calendar';
 import { dayOfWeek } from './date-math';
@@ -115,7 +116,7 @@ describe('Calendar: tab stop (roving tabindex)', () => {
     expect(tabStopIso()).toBe('2026-04-06');
   });
 
-  it('Tab reaches the grid once (after the two month buttons) and leaves it', async () => {
+  it('Tab reaches the grid once (after the arrows and the title) and leaves it for "Today"', async () => {
     const user = userEvent.setup();
     render(
       <>
@@ -123,12 +124,14 @@ describe('Calendar: tab stop (roving tabindex)', () => {
         <button type="button">after</button>
       </>,
     );
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Previous month' })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Next month' })).toHaveFocus();
+    for (const name of ['Previous year', 'Previous month', 'Choose month, March, Mar', 'Choose year, 2026', 'Next month', 'Next year']) {
+      await user.tab();
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+    }
     await user.tab();
     expect(day('Tuesday, March 10, 2026')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('button', { name: 'after' })).toHaveFocus();
   });
@@ -875,5 +878,604 @@ describe('Calendar: time zones (no day shift)', () => {
     vi.setSystemTime(new Date(Date.UTC(2026, 2, 9, 3, 0))); // 2026-03-08 20:00 PDT
     render(<Calendar locale="en-US" />);
     expect(grid().querySelector('[aria-current="date"]')).toHaveAttribute('data-iso', '2026-03-08');
+  });
+});
+
+describe('Calendar: months, years and Today', () => {
+  const click = async (name: string) => act(async () => screen.getByRole('button', { name }).click());
+  const cell = (name: string) => screen.getByRole('gridcell', { name });
+  const button = (name: string) => screen.getByRole('button', { name });
+
+  function setup(props: Partial<CalendarProps> = {}) {
+    const onValueChange = vi.fn();
+    const onMonthChange = vi.fn();
+    const all = { ...BASE, onValueChange, onMonthChange, ...props };
+    const { rerender } = render(<Calendar {...all} />);
+    return { onValueChange, onMonthChange, months: () => onMonthChange.mock.calls.map((c) => c[0]), update: (next: Partial<CalendarProps>) => rerender(<Calendar {...all} {...next} />) };
+  }
+
+  it('2026 to 1984 in four presses: same month, one onMonthChange, nothing selected, the focus back on the year', async () => {
+    const { onValueChange, months } = setup();
+    await click('Choose year, 2026');
+    expect(cell('2026')).toHaveFocus();
+    expect(cell('2026')).toHaveAttribute('aria-selected', 'true');
+    expect(within(grid()).getAllByRole('row')).toHaveLength(6);
+    expect(screen.getByText('2016 – 2039')).toHaveAttribute('aria-live', 'polite');
+    await click('Previous years');
+    await click('Previous years');
+    expect(months()).toEqual([]);
+    await act(async () => cell('1984').click());
+    expect(heading()).toHaveTextContent('March 1984');
+    expect(months()).toEqual(['1984-03']);
+    expect(onValueChange).not.toHaveBeenCalled();
+    act(() => button('Choose year, 1984').click());
+    act(() => cell('1990').focus());
+    press('Enter');
+    expect(button('Choose year, 1990')).toHaveFocus();
+  });
+
+  it('a month: the focus goes to the visible one and back to the title; the same month reports nothing', async () => {
+    const { months } = setup();
+    await click('Choose month, March, Mar');
+    expect(button('Choose month, March, Mar')).toHaveAttribute('aria-expanded', 'true');
+    expect(cell('March 2026, Mar')).toHaveFocus();
+    press('Enter');
+    expect(button('Choose month, March, Mar')).toHaveFocus();
+    expect(button('Choose month, March, Mar')).toHaveAttribute('aria-expanded', 'false');
+    expect(months()).toEqual([]);
+    await click('Choose month, March, Mar');
+    press('End');
+    press('ArrowDown');
+    expect(cell('June 2026, Jun')).toHaveFocus();
+    press('Enter', { repeat: true });
+    expect(cell('June 2026, Jun')).toHaveFocus();
+    press(' ');
+    expect(months()).toEqual(['2026-06']);
+    expect(button('Choose month, June, Jun')).toHaveFocus();
+  });
+
+  it('keys: one tab stop, arrows stop at the ends of the year, Page Up/Down and arrows turn the page of years', async () => {
+    setup();
+    await click('Choose month, March, Mar');
+    press('ArrowUp');
+    expect(cell('March 2026, Mar')).toHaveFocus();
+    press('Home');
+    press('ArrowLeft');
+    expect(cell('January 2026, Jan')).toHaveFocus();
+    expect(tabStops()).toHaveLength(1);
+    // The focus leaves without a choice: the tab stop is the month shown again.
+    act(() => button('Next year').focus());
+    expect(tabStops()).toEqual([cell('March 2026, Mar')]);
+    // From the months to the years.
+    await click('Choose year, 2026');
+    press('PageDown');
+    expect(cell('2050')).toHaveFocus();
+    expect(screen.getByText('2040 – 2063')).toBeInTheDocument();
+    press('PageUp');
+    press('PageUp');
+    expect(cell('2002')).toHaveFocus();
+    press('End');
+    expect(cell('2003')).toHaveFocus();
+    for (let i = 0; i < 4; i++) press('ArrowDown');
+    expect(cell('2019')).toHaveFocus();
+    press('ArrowUp');
+    expect(cell('2015')).toHaveFocus();
+    press('ArrowDown', { ctrlKey: true });
+    expect(cell('2015')).toHaveFocus();
+    expect(grid().querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it('RTL: ArrowLeft moves forward in the panels', async () => {
+    setup({ style: { direction: 'rtl' } });
+    await click('Choose month, March, Mar');
+    press('ArrowLeft');
+    expect(cell('April 2026, Apr')).toHaveFocus();
+  });
+
+  it('limits: outside is disabled and chooses nothing; a limit year goes to its nearest month', async () => {
+    const { months } = setup({ min: '2025-09-10', max: '2026-06-20' });
+    await click('Choose month, March, Mar');
+    expect(cell('July 2026, Jul')).toHaveAttribute('aria-disabled', 'true');
+    expect(cell('June 2026, Jun')).not.toHaveAttribute('aria-disabled');
+    await act(async () => cell('July 2026, Jul').click());
+    expect(cell('July 2026, Jul')).toBeInTheDocument();
+    await click('Choose year, 2026');
+    expect(cell('2024')).toHaveAttribute('aria-disabled', 'true');
+    expect(cell('2027')).toHaveAttribute('aria-disabled', 'true');
+    expect(button('Previous years')).toBeDisabled();
+    press('PageUp');
+    expect(cell('2026')).toHaveFocus();
+    await act(async () => cell('2025').click());
+    expect(months()).toEqual(['2025-09']);
+  });
+
+  it('the previous year goes to the nearest allowed month; disabled by its own press, it gives the focus to the next year', async () => {
+    const user = userEvent.setup();
+    const { months } = setup({ min: '2025-09-10' });
+    await user.click(button('Previous year'));
+    expect(months()).toEqual(['2025-09']);
+    expect(button('Previous year')).toBeDisabled();
+    expect(button('Next year')).toHaveFocus();
+  });
+
+  it('both opposite buttons disabled under the focus: it goes to the year', () => {
+    const { update } = setup();
+    act(() => button('Next month').focus());
+    update({ min: '2026-03-01', max: '2026-03-31' });
+    expect(button('Choose year, 2026')).toHaveFocus();
+    act(() => button('Today').focus());
+    update({ min: '2026-03-20', max: '2026-03-31' });
+    expect(button('Choose year, 2026')).toHaveFocus();
+  });
+
+  it('Escape goes back to the days, from the panel or from what is around it, never from elsewhere', async () => {
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer, true);
+    try {
+      render(<input aria-label="elsewhere" />);
+      setup();
+      await click('Choose year, 2026');
+      act(() => screen.getByRole('textbox').focus());
+      press('Escape');
+      expect(outer.mock.lastCall![0].defaultPrevented).toBe(false);
+      expect(cell('2026')).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(outer.mock.lastCall![0].defaultPrevented).toBe(true);
+      expect(day('Tuesday, March 10, 2026')).toBeInTheDocument();
+      // The focus was elsewhere: it stays there.
+      expect(screen.getByRole('textbox')).toHaveFocus();
+      await click('Choose year, 2026');
+      // Taken by something else before (a hint over the calendar).
+      const taken = (event: Event) => event.preventDefault();
+      window.addEventListener('keydown', taken, { capture: true, once: true });
+      await click('Choose year, 2026');
+      await click('Choose year, 2026');
+      press('Escape');
+      expect(cell('2026')).toHaveFocus();
+      press('Escape');
+      expect(button('Choose year, 2026')).toHaveFocus();
+      press('Escape');
+      expect(outer.mock.lastCall![0].defaultPrevented).toBe(false);
+    } finally {
+      document.removeEventListener('keydown', outer, true);
+    }
+  });
+
+  it('a calendar in a Dialog: Escape in the years leaves the Dialog open', async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Edit</DialogTitle>
+          <Calendar {...BASE} />
+        </DialogContent>
+      </Dialog>,
+    );
+    await click('Choose year, 2026');
+    press('Escape');
+    expect(button('Choose year, 2026')).toHaveFocus();
+    expect(screen.getByRole('dialog', { name: 'Edit' })).toBeInTheDocument();
+    press('Escape');
+    expect(screen.queryByRole('dialog', { name: 'Edit' })).toBeNull();
+  });
+
+  it('a value from outside with the years open: its days, no callback, the focus on the title', async () => {
+    const { onValueChange, months, update } = setup({ value: null });
+    await click('Choose year, 2026');
+    update({ value: '2030-07-14' });
+    expect(day('Sunday, July 14, 2030')).toHaveAttribute('aria-selected', 'true');
+    expect(button('Choose year, 2030')).toHaveFocus();
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(months()).toEqual([]);
+  });
+
+  it('Today selects today and shows its month; already selected, it only shows it', async () => {
+    const { onValueChange, months } = setup({ defaultMonth: '1984-05' });
+    await click('Choose year, 1984');
+    await click('Today');
+    expect(day('Tuesday, March 10, 2026')).toHaveAttribute('aria-selected', 'true');
+    expect(button('Today')).toHaveFocus();
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-03-10');
+    expect(months()).toEqual(['2026-03']);
+    await click('Next month');
+    await click('Today');
+    expect(heading()).toHaveTextContent('March 2026');
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, Partial<CalendarProps>]>([
+    ['before min', { min: '2026-03-11' }],
+    ['after max', { max: '2026-03-09' }],
+    ['refused by isDateDisabled', { isDateDisabled: (d) => d === '2026-03-10' }],
+    ['read-only', { readOnly: true }],
+    ['disabled', { disabled: true }],
+  ])('Today is disabled: %s', (_, props) => {
+    setup(props);
+    expect(button('Today')).toBeDisabled();
+  });
+
+  it('read-only still moves between months and years; disabled closes the panel, the focus stays in the calendar', async () => {
+    const { months, update } = setup({ readOnly: true });
+    await click('Choose year, 2026');
+    await act(async () => cell('2020').click());
+    expect(months()).toEqual(['2020-03']);
+    await click('Choose year, 2020');
+    update({ readOnly: false, disabled: true });
+    expect(grid()).toHaveAccessibleName('March 2020');
+    expect(document.activeElement).toHaveAttribute('aria-disabled', 'true');
+    for (const b of screen.getAllByRole('button')) expect(b).toBeDisabled();
+  });
+
+  it('the first and the last years: no year 0 nor 10000', async () => {
+    setup({ defaultMonth: '0005-05' });
+    await click('Choose year, 0005');
+    expect(within(grid()).getAllByRole('gridcell')[0]).toBeEmptyDOMElement();
+    expect(screen.getByText('0001 – 0023')).toBeInTheDocument();
+    expect(button('Previous years')).toBeDisabled();
+    cleanup();
+    setup({ defaultMonth: '9990-05' });
+    await click('Choose year, 9990');
+    expect(screen.getByText('9984 – 9999')).toBeInTheDocument();
+    expect(button('Next years')).toBeDisabled();
+    cleanup();
+    // A page back from the year 24 there is no year 0: the first one.
+    setup({ defaultMonth: '0024-05' });
+    await click('Choose year, 0024');
+    press('PageUp');
+    expect(cell('0001')).toHaveFocus();
+    cleanup();
+    setup({ defaultMonth: '9983-05' });
+    await click('Choose year, 9983');
+    press('PageDown');
+    expect(cell('9999')).toHaveFocus();
+  });
+
+  it('no allowed page that way: the focus stays on the year it is on', async () => {
+    setup({ max: '2028-12-31' });
+    await click('Choose year, 2026');
+    press('ArrowRight');
+    press('PageDown');
+    expect(cell('2027')).toHaveFocus();
+  });
+
+  it('a panel closed by a value from outside takes no focus from elsewhere', async () => {
+    const { update } = setup({ value: '2026-03-05' });
+    await click('Choose year, 2026');
+    act(() => button('Previous years').focus());
+    // Even for a moment: React puts the focus back after a commit, but the focus events have gone out.
+    const passing = vi.fn();
+    button('Choose year, 2026').addEventListener('focus', passing);
+    update({ value: '2024-07-05' });
+    expect(grid()).toHaveAccessibleName('July 2024');
+    expect(passing).not.toHaveBeenCalled();
+    expect(button('Previous year')).toHaveFocus();
+  });
+
+  it('the short month shown is in the name once: "May" only, and "Mar" is not taken for a word of "March"', async () => {
+    setup({ defaultMonth: '2026-05' });
+    await click('Choose month, May');
+    expect(cell('May 2026')).toHaveFocus();
+    expect(cell('March 2026, Mar')).toBeInTheDocument();
+  });
+
+  // jsdom has no layout: the width of a month's cell and of its text are given.
+  describe('a month name wider than its cell', () => {
+    const widths = (cell: number, text: (month: string) => number) => {
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+        return this.matches('[data-value]') ? cell : 0;
+      });
+      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        value(this: Range) {
+          return { width: text(this.startContainer.textContent!) };
+        },
+      });
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+      delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+    });
+    const rows = () => within(grid()).getAllByRole('row').map((row) => within(row).getAllByRole('gridcell').length);
+
+    it('one is enough for 2 columns: the focus stays on the current month, and the arrows step by 2', async () => {
+      widths(93, (month) => (month === 'Aug' ? 92 : 40));
+      setup();
+      await click('Choose month, March, Mar');
+      expect(rows()).toEqual([2, 2, 2, 2, 2, 2]);
+      expect(cell('March 2026, Mar')).toHaveFocus();
+      press('ArrowDown');
+      expect(cell('May 2026')).toHaveFocus();
+      press('ArrowUp');
+      expect(cell('March 2026, Mar')).toHaveFocus();
+    });
+
+    it('with 1px on each side there are 3 columns, and the arrows step by 3', async () => {
+      widths(93, () => 91);
+      setup();
+      await click('Choose month, March, Mar');
+      expect(rows()).toEqual([3, 3, 3, 3]);
+      press('ArrowDown');
+      expect(cell('June 2026, Jun')).toHaveFocus();
+    });
+
+    it('the years keep their 4 columns', async () => {
+      widths(70, () => 90);
+      setup();
+      await click('Choose year, 2026');
+      expect(rows()).toEqual([4, 4, 4, 4, 4, 4]);
+    });
+  });
+
+  it('the year comes first where the locale writes it first', () => {
+    setup({ locale: 'ja-JP' });
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names.slice(2, 4)).toEqual(['2026年', '3月']);
+  });
+
+  const dayCell = '[data-iso="2026-05-14"]';
+  const mouse = (el: Element, detail: number) => {
+    const taken = !fireEvent.mouseDown(el, { detail });
+    fireEvent.click(el, { detail });
+    return taken;
+  };
+
+  it('a double click on a month: its second click, on a day, neither selects nor takes the focus; the next click does', async () => {
+    const { onValueChange } = setup();
+    await click('Choose month, March, Mar');
+    mouse(cell('May 2026'), 1);
+    const target = document.querySelector(dayCell)!;
+    expect(mouse(target, 2)).toBe(true);
+    // A third click of the same series is still the same gesture.
+    expect(mouse(target, 3)).toBe(true);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(mouse(target, 1)).toBe(false);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-05-14');
+    // That click ended it: a double click between days is not taken for a choice.
+    expect(mouse(day('Friday, May 15, 2026'), 2)).toBe(false);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-15');
+  });
+
+  // A click as a pointer of that type makes it: `pointerdown`, then `click` at a time and a place.
+  const at = (el: Element, timeStamp: number, pointerType: string, detail = 1, [clientX, clientY] = [100, 100]) => {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX, clientY });
+    Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+    const down = new MouseEvent('pointerdown', { bubbles: true });
+    Object.defineProperty(down, 'pointerType', { value: pointerType });
+    fireEvent(el, down);
+    fireEvent(el, event);
+  };
+
+  it.each(['touch', 'pen'])('two taps of a %s: the second one within 500 ms of the choice selects nothing, a later one does; a mouse is not timed', async (type) => {
+    const { onValueChange } = setup();
+    await click('Choose month, March, Mar');
+    at(cell('May 2026'), 1000, type);
+    at(document.querySelector(dayCell)!, 1499, type);
+    expect(onValueChange).not.toHaveBeenCalled();
+    at(document.querySelector(dayCell)!, 1500, type);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-05-14');
+    // A click made by a script or an assistive technology (`detail` 0, or no coordinates) is never the end of a double tap.
+    await click('Choose month, May');
+    at(cell('May 2026'), 1600, type);
+    at(day('Friday, May 15, 2026'), 1700, type, 0);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-15');
+    await click('Choose month, May');
+    at(cell('May 2026'), 1800, type, 1, [10, 10]);
+    at(day('Saturday, May 16, 2026'), 1900, type, 1, [0, 0]);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-16');
+    // One coordinate at 0 is a place like any other: at the edge of the page.
+    await click('Choose month, May');
+    at(cell('May 2026'), 1920, type, 1, [10, 10]);
+    at(day('Sunday, May 17, 2026'), 1940, type, 1, [0, 10]);
+    at(day('Sunday, May 17, 2026'), 1960, type, 1, [10, 0]);
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-05-16');
+    await click('Choose month, May');
+    at(cell('June 2026, Jun'), 2000, 'mouse');
+    at(day('Thursday, June 11, 2026'), 2100, 'mouse');
+    expect(onValueChange).toHaveBeenLastCalledWith('2026-06-11');
+  });
+
+  it.each([
+    [124, 100, false],
+    [76, 100, false],
+    [100, 124, false],
+    [100, 76, false],
+    [124, 124, false],
+    [125, 100, true],
+    [75, 100, true],
+    [100, 125, true],
+    [100, 75, true],
+  ])('a tap at once after the choice at 100,100, at %i,%i: a day is selected: %s', async (x, y, selects) => {
+    const { onValueChange } = setup();
+    await click('Choose month, March, Mar');
+    at(cell('May 2026'), 1000, 'touch');
+    at(document.querySelector(dayCell)!, 1100, 'touch', 1, [x, y]);
+    expect(onValueChange.mock.calls).toEqual(selects ? [['2026-05-14']] : []);
+  });
+
+  it('a choice followed at once by a click on another day (as in a test) selects it; so does a key', async () => {
+    const user = userEvent.setup();
+    const { onValueChange } = setup();
+    await user.click(button('Choose year, 2026'));
+    await user.click(cell('2027'));
+    await user.click(day('Friday, March 12, 2027'));
+    expect(onValueChange).toHaveBeenLastCalledWith('2027-03-12');
+    await user.click(button('Choose year, 2027'));
+    await user.click(cell('2028'));
+    act(() => day('Sunday, March 12, 2028').focus());
+    press('Enter');
+    expect(onValueChange).toHaveBeenLastCalledWith('2028-03-12');
+  });
+
+  it('a month chosen with a key: a double click on a day afterwards is not taken for it', async () => {
+    const { onValueChange } = setup();
+    await click('Choose month, March, Mar');
+    mouse(cell('May 2026'), 1);
+    await click('Choose month, May');
+    press('Enter');
+    mouse(document.querySelector(dayCell)!, 2);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith('2026-05-14');
+  });
+
+  it('the key that chose, still held down, does not open the title again; a new press does', async () => {
+    setup();
+    await click('Choose month, March, Mar');
+    press('Enter');
+    const month = button('Choose month, March, Mar');
+    expect(month).toHaveFocus();
+    // `false`: prevented, so the browser does not click the button.
+    expect(fireEvent.keyDown(month, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(month, { key: ' ', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(month, { key: 'Tab', repeat: true })).toBe(true);
+    expect(fireEvent.keyDown(month, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(month, { key: ' ' })).toBe(true);
+  });
+
+  // Calendars whose year starts in another month than January, and two that are not.
+  describe.each(['fa-IR', 'ps-AF', 'ckb-IR', 'en-u-ca-islamic', 'th-TH', 'en-US'])('%s', (locale) => {
+    const TITLE = { chooseMonth: () => 'choose the month', chooseYear: (y: string) => `year ${y}` };
+    const titleYear = () => button(screen.getByRole('button', { name: /^year / }).getAttribute('aria-label')!);
+    const shownYear = () => titleYear().textContent;
+    const cells = () => within(grid()).getAllByRole('gridcell');
+    const current = () => cells().find((c) => c.getAttribute('aria-selected') === 'true')!;
+
+    it.each(['2026-01', '2026-03', '2026-09'])('%s: a year cell says the year the title then shows, the current one the title', async (month) => {
+      const { months } = setup({ locale, defaultMonth: month, labels: TITLE });
+      for (const step of [1, -2, 5]) {
+        act(() => titleYear().click());
+        expect(current().textContent).toBe(shownYear());
+        const target = cells()[cells().indexOf(current()) + step]!;
+        const said = target.textContent;
+        act(() => target.click());
+        expect(shownYear()).toBe(said);
+      }
+      expect(months()).toEqual([`2027-${month.slice(5)}`, `2025-${month.slice(5)}`, `2030-${month.slice(5)}`]);
+    });
+
+    it.each(['2026-01', '2026-03', '2026-09'])('%s: a month of another year than the title says it, the others do not', async (month) => {
+      setup({ locale, defaultMonth: month, labels: TITLE });
+      // Read by selector, not by role: a role query walks the whole calendar, and there are 36 of them in a case.
+      const find = (selector: string) => document.querySelector<HTMLElement>(selector)!;
+      const year = () => find('button[id$="-years"]').textContent!;
+      for (let i = 0; i < 12; i++) {
+        const before = year();
+        act(() => find('button[id$="-months"]').click());
+        const target = document.querySelectorAll<HTMLElement>('[data-value]')[i]!;
+        const [said, name] = [target.textContent!, target.getAttribute('aria-label')!];
+        expect(name).toContain(said);
+        act(() => target.click());
+        const after = year();
+        expect(said.split(' ').includes(after)).toBe(after !== before);
+        cleanup();
+        setup({ locale, defaultMonth: month, labels: TITLE });
+      }
+    });
+  });
+
+  it('a Persian year moved by a limit says the year of the month it reaches; one outside the limits its own', async () => {
+    // January 2027 is in 1405, but only from May 2027 (1406) on is allowed; the title is January 2028 (1406).
+    setup({ locale: 'fa-IR-u-nu-latn', defaultMonth: '2028-01', min: '2027-05-10', labels: { chooseYear: (y) => `year ${y}` } });
+    await click('year 1406');
+    const said = (iso: number) => document.querySelector(`[data-value="${iso}"]`)!;
+    expect(said(2028)).toHaveTextContent('1406');
+    expect(said(2027)).toHaveTextContent('1406');
+    expect(said(2026)).toHaveTextContent('1404');
+    act(() => (said(2027) as HTMLElement).click());
+    expect(button('year 1406')).toHaveFocus();
+    cleanup();
+    // The visible month is itself outside: the current cell still says what the title says.
+    setup({ locale: 'fa-IR-u-nu-latn', defaultMonth: '2027-01', min: '2027-05-10', labels: { chooseYear: (y) => `year ${y}` } });
+    await click('year 1405');
+    expect(said(2027)).toHaveTextContent('1405');
+  });
+
+  it.each([
+    ['fa-IR-u-nu-latn', /^1405 \p{L}+$/u],
+    ['en-u-ca-islamic', /^\p{L}.* 1448$/u],
+  ])('%s: a month with its year, in the order of the title', async (locale, text) => {
+    setup({ locale, defaultMonth: '2026-01', labels: { chooseMonth: () => 'choose the month' } });
+    act(() => screen.getByRole('button', { name: /^choose the month/ }).click());
+    expect(within(grid()).getAllByRole('gridcell')[8]!.textContent).toMatch(text);
+  });
+
+  it('years turned with the double arrow, then Escape: opened again, they show the current year', async () => {
+    setup();
+    await click('Choose year, 2026');
+    await click('Previous years');
+    await click('Previous years');
+    expect(screen.getByText('1968 – 1991')).toBeInTheDocument();
+    press('Escape');
+    await click('Choose year, 2026');
+    expect(cell('2026')).toHaveFocus();
+  });
+
+  it('a controlled month that changes from outside with the years open: the page and the focus follow the new year', async () => {
+    const { months, update } = setup({ month: '2026-03' });
+    await click('Choose year, 2026');
+    update({ month: '1984-03' });
+    expect(cell('1984')).toHaveFocus();
+    expect(cell('1984')).toHaveAttribute('aria-selected', 'true');
+    expect(months()).toEqual([]);
+    // Another month of the same year leaves the page the user turned to.
+    await click('Next years');
+    update({ month: '1984-07' });
+    expect(screen.getByText('1992 – 2015')).toBeInTheDocument();
+  });
+
+  it('the first and the last year: an arrow past them leaves the focus where it is', async () => {
+    setup({ defaultMonth: '0005-05' });
+    await click('Choose year, 0005');
+    press('ArrowUp');
+    expect(cell('0001')).toHaveFocus();
+    press('ArrowLeft');
+    expect(cell('0001')).toHaveFocus();
+    cleanup();
+    setup({ defaultMonth: '9998-05' });
+    await click('Choose year, 9998');
+    press('ArrowRight');
+    press('ArrowRight');
+    expect(cell('9999')).toHaveFocus();
+  });
+
+  it('December is reached with the arrows', async () => {
+    setup({ defaultMonth: '2026-11' });
+    await click('Choose month, November, Nov');
+    press('ArrowRight');
+    expect(cell('December 2026, Dec')).toHaveFocus();
+    press('ArrowRight');
+    expect(cell('December 2026, Dec')).toHaveFocus();
+  });
+
+  it('Today, already selected: the days come back from the years, and the tab stop is today again', async () => {
+    setup({ defaultValue: '2026-03-10' });
+    await click('Choose year, 2026');
+    await click('Today');
+    expect(grid()).toHaveAccessibleName('March 2026');
+    expect(tabStopIso()).toBe('2026-03-10');
+    act(() => day('Tuesday, March 10, 2026').focus());
+    press('ArrowRight');
+    expect(tabStopIso()).toBe('2026-03-11');
+    await click('Today');
+    expect(tabStopIso()).toBe('2026-03-10');
+  });
+
+  it('a visible month outside the limits: the months between it and the limit are disabled too', async () => {
+    setup({ defaultMonth: '2026-10', max: '2026-06-20' });
+    await click('Choose month, October, Oct');
+    expect(within(grid()).getAllByRole('gridcell').map((c) => c.getAttribute('aria-disabled'))).toEqual([...Array(6).fill(null), ...Array(6).fill('true')]);
+    cleanup();
+    setup({ defaultMonth: '2030-07', max: '2026-06-20' });
+    await click('Choose month, July, Jul');
+    for (const c of within(grid()).getAllByRole('gridcell')) expect(c).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('inside a Field, the name used to focus an invalid field is on the tab stop of what is shown', async () => {
+    render(
+      <Field label="Due date" name="dueDate">
+        <Calendar {...BASE} />
+      </Field>,
+    );
+    await click('Choose year, 2026');
+    const named = document.querySelectorAll('[data-rop-name="dueDate"]');
+    expect(named).toHaveLength(1);
+    expect(named[0]).toBe(cell('2026'));
   });
 });

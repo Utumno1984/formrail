@@ -1,9 +1,15 @@
-import { createRef } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createRef, StrictMode, useState, type ReactElement } from 'react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
+import { resetDesignWarnings } from '../internal/design-warn';
 import * as rings from '../internal/focus-ring';
+import { statusIcons } from '../internal/icons';
+import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
 import { expandClasses } from '../../test/helpers/component-classes';
-import { Button, ghostIconXsButtonClass, type ButtonSize, type ButtonVariant } from './Button';
+import { Button, ghostIconXsButtonClass, type ButtonProps, type ButtonSize, type ButtonVariant } from './Button';
 
 const svg = <svg data-testid="i" viewBox="0 0 10 10" />;
 
@@ -609,5 +615,565 @@ describe('Button', () => {
         expect(cls).not.toContain(c);
       }
     });
+  });
+});
+
+describe('Button: action status (#844)', () => {
+  const STATUSES = ['idle', 'pending', 'success', 'error', 'partial'] as const;
+  type Status = (typeof STATUSES)[number];
+  const icon = <svg data-testid="own" viewBox="0 0 10 10" className="size-6 -ms-1" style={{ width: 30, opacity: 0.5 }} />;
+  const button = () => screen.getByRole('button');
+  const slots = () => [...button().children].filter((el) => el.tagName === 'svg');
+  /** The paths of a shape, as they are in the DOM. */
+  const shapeOf = (status: Exclude<Status, 'idle'>) => {
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(statusIcons[status]);
+    return host.querySelector('svg')!.innerHTML;
+  };
+  /** What the leading slot shows. */
+  const drawn = () => {
+    const [first] = slots();
+    if (first?.getAttribute('data-testid') === 'own') return 'idle';
+    return STATUSES.slice(1).find((s) => shapeOf(s as Exclude<Status, 'idle'>) === first?.innerHTML) ?? (first?.innerHTML === '' ? 'empty' : 'none');
+  };
+  let warn: ReturnType<typeof vi.spyOn>;
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    resetDesignWarnings();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([['without the key', {}], ['with disabledReason: undefined', { disabledReason: undefined }]])(
+    'action status: the slot changes, the button and the label nodes do not (%s)',
+    (_, extra) => {
+      const ui = (status?: Status) => (
+        <Button {...extra} leadingIcon={icon} trailingIcon={svg} actionStatus={status}>
+          Save
+        </Button>
+      );
+      const { rerender } = render(ui());
+      const node = button();
+      const label = screen.getByText('Save');
+      node.focus();
+      for (const status of [...STATUSES, undefined, 'pending'] as const) {
+        rerender(ui(status));
+        expect(button()).toBe(node);
+        expect(node).toHaveFocus();
+        expect(screen.getByText('Save')).toBe(label);
+        expect(node).toHaveAccessibleName('Save');
+        expect(drawn()).toBe(status ?? 'idle');
+        expect(slots().map((el) => el.getAttribute('aria-hidden'))).toEqual(['true', 'true']); // one shape, and the trailing icon
+        expect(node.hasAttribute('actionstatus') || node.hasAttribute('actionStatus'), 'no leak').toBe(false);
+        expect(node.getAttribute('aria-busy')).toBe(status === 'pending' ? 'true' : null);
+        expect(node.getAttribute('aria-disabled')).toBe(status === 'pending' ? 'true' : null);
+        expect(node).not.toHaveAttribute('disabled');
+      }
+      expect(warn).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+    },
+  );
+
+  it('the size of the button wins over the one of the icon, in every state, and the slot ignores the pointer', () => {
+    const { rerender } = render(<Button leadingIcon={icon}>Save</Button>);
+    expect(slots()[0]).toHaveClass('size-6');
+    expect(slots()[0]).toHaveStyle({ width: '30px' });
+    for (const [size, token] of [['inline', 'xs'], ['md', 'sm'], ['lg', 'md']] as const)
+      for (const status of STATUSES) {
+        rerender(
+          <Button leadingIcon={icon} size={size} actionStatus={status}>
+            Save
+          </Button>,
+        );
+        expect(slots()[0]).toHaveClass(`size-(--icon-rop-${token})`, 'pointer-events-none', 'm-0');
+        expect(slots()[0]).not.toHaveClass('size-6');
+        expect(slots()[0]).not.toHaveClass('-ms-1');
+        expect((slots()[0] as SVGElement).style.width).toBe('');
+        expect((slots()[0] as SVGElement).style.opacity).toBe(status === 'idle' ? '0.5' : '');
+      }
+  });
+
+  it.each([['no icon', undefined], ['an icon that is not an svg', <i key="i" />]])('%s: the space is kept in every state, with one warning', (_, wrong) => {
+    const ui = (status: unknown) => (
+      <StrictMode>
+        <Button leadingIcon={wrong as never} actionStatus={status as Status}>
+          Save
+        </Button>
+      </StrictMode>
+    );
+    const { rerender } = render(ui(undefined));
+    // `null` and an unknown word count as absent too.
+    for (const absent of [undefined, null, 'loading', 'toString', 'not-pending', 'successful']) {
+      rerender(ui(absent));
+      expect(slots()).toHaveLength(0);
+      expect(button()).not.toHaveAttribute('aria-busy');
+    }
+    warn.mockClear(); // Icon's own message about an invalid child
+    for (const status of STATUSES) {
+      rerender(ui(status));
+      expect(drawn()).toBe(status === 'idle' ? 'empty' : status);
+      expect(slots()).toHaveLength(1);
+    }
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/^\[formrail\] design: action-icon: <Button> "Save"/);
+  });
+
+  it('icon-only: one shape in place of leadingIcon and of all the children, with the same name and no warning', () => {
+    const Own = (props: object) => <svg {...props} data-testid="own" />;
+    const contents: Partial<ButtonProps>[] = [{ children: icon }, { children: <Own /> }, { leadingIcon: icon }, { children: <Own />, leadingIcon: icon }];
+    for (const content of contents)
+      for (const status of STATUSES) {
+        const { unmount } = render(<Button {...(content as object)} size="icon-md" aria-label="Delete" actionStatus={status} />);
+        expect(button()).toHaveAccessibleName('Delete');
+        expect(drawn()).toBe(status);
+        expect(button().children).toHaveLength(status === 'idle' ? Object.keys(content).length : 1);
+        for (const el of slots()) expect(el).toHaveClass('size-(--icon-rop-lg)', 'pointer-events-none');
+        unmount();
+      }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('precedence: five statuses by enabled, disabled and with a reason', () => {
+    const GREY = 'aria-disabled:text-rop-disabled-content';
+    for (const status of STATUSES)
+      for (const [state, extra] of [['enabled', {}], ['disabled', { disabled: true }], ['reason', { disabledReason: 'No changes to save' }]] as const) {
+        const onClick = vi.fn();
+        // The attributes of the consumer do not count while a status is given.
+        const { unmount } = render(
+          <Button {...extra} variant="primary" leadingIcon={icon} actionStatus={status} onClick={onClick} aria-busy={status !== 'pending'} aria-disabled={false}>
+            Save
+          </Button>,
+        );
+        const what = `${status}, ${state}`;
+        const pending = status === 'pending' && state === 'enabled';
+        expect(drawn(), what).toBe(status === 'pending' && !pending ? 'idle' : status);
+        expect(button().getAttribute('aria-busy'), what).toBe(pending ? 'true' : null);
+        expect(button().getAttribute('aria-disabled'), what).toBe(pending || state === 'reason' ? 'true' : 'false');
+        expect(button().hasAttribute('disabled'), what).toBe(state === 'disabled');
+        expect(expandClasses(button().className).includes(GREY), `${what}: grey`).toBe(!pending);
+        expect(screen.queryByText('No changes to save') !== null, what).toBe(state === 'reason');
+        fireEvent.click(button());
+        expect(onClick, what).toHaveBeenCalledTimes(state === 'enabled' && !pending ? 1 : 0);
+        unmount();
+      }
+    // `disabled` with `pending` is a mistake: one message, whatever the number of buttons.
+    expect(warn.mock.calls.map((call: unknown[]) => call[0])).toEqual([expect.stringContaining('`disabled` with `actionStatus="pending"`')]);
+  });
+
+  it('pending ignores every activation, its ancestors do not get the click, and other keys pass', async () => {
+    const user = userEvent.setup();
+    const spies = { onClick: vi.fn(), onPointerDown: vi.fn(), onMouseDown: vi.fn(), onKeyDown: vi.fn(), onKeyUp: vi.fn() };
+    const outer = vi.fn();
+    const submit = vi.fn((e: React.FormEvent) => e.preventDefault());
+    render(
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- a clickable card
+      <div onClick={outer}>
+        <form onSubmit={submit}>
+          <input aria-label="Name" />
+          <Button {...spies} type="submit" leadingIcon={icon} actionStatus="pending">
+            Save
+          </Button>
+          <Button type="reset" leadingIcon={icon} actionStatus="pending">
+            Reset
+          </Button>
+        </form>
+      </div>,
+    );
+    const save = screen.getByRole('button', { name: 'Save' });
+    await user.type(screen.getByLabelText('Name'), 'Ada{Enter}');
+    outer.mockClear(); // the click into the field
+    await user.dblClick(save);
+    await user.keyboard('{Enter} ');
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Ada');
+    for (const spy of [...Object.values(spies), outer, submit]) expect(spy).not.toHaveBeenCalled();
+    save.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(spies.onKeyDown).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Reset' })).toHaveFocus();
+  });
+
+  it('pending: a menu, dialog or close trigger around it does nothing', async () => {
+    const user = userEvent.setup();
+    const busy = (name: string) => (
+      <Button leadingIcon={icon} actionStatus="pending">
+        {name}
+      </Button>
+    );
+    render(
+      <>
+        <Menu>
+          <MenuTrigger asChild>{busy('Menu')}</MenuTrigger>
+          <MenuContent>
+            <MenuItem>Item</MenuItem>
+          </MenuContent>
+        </Menu>
+        <Dialog>
+          <DialogTrigger asChild>{busy('Open')}</DialogTrigger>
+          <DialogContent>
+            <DialogTitle>Opened</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>,
+    );
+    for (const name of ['Menu', 'Open']) {
+      await user.click(screen.getByRole('button', { name }));
+      await user.keyboard('{Enter} {ArrowDown}{ArrowUp}');
+      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+    render(
+      <Dialog defaultOpen>
+        <DialogContent>
+          <DialogTitle>Shown</DialogTitle>
+          <DialogClose asChild>{busy('Done')}</DialogClose>
+        </DialogContent>
+      </Dialog>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.keyboard('{Enter} ');
+    expect(screen.getByRole('dialog', { name: 'Shown' })).toBeInTheDocument();
+  });
+
+  it('a repeated keydown starts nothing with a status, and works as ever without one', () => {
+    const onKeyDown = vi.fn();
+    const ui = (status?: Status) => (
+      <Button leadingIcon={icon} actionStatus={status} onKeyDown={onKeyDown}>
+        Save
+      </Button>
+    );
+    const press = (key: string, repeat: boolean) => {
+      onKeyDown.mockClear();
+      const event = createEvent.keyDown(button(), { key, repeat });
+      fireEvent(button(), event);
+      return [event.defaultPrevented, onKeyDown.mock.calls.length];
+    };
+    const { rerender } = render(ui());
+    expect(press('Enter', true)).toEqual([false, 1]);
+    for (const status of STATUSES) {
+      rerender(ui(status));
+      expect(press('Enter', true), status).toEqual([true, 0]);
+      expect(press(' ', true), status).toEqual([false, 0]); // a prevented keydown could cancel the click on release
+      expect(press('Enter', false), status).toEqual([false, status === 'pending' ? 0 : 1]);
+      expect(press('ArrowRight', true), status).toEqual([false, 1]);
+    }
+  });
+
+  it.each([
+    ['margin', { marginInlineEnd: 8, margin: 4 }],
+    ['min and max sizes', { minWidth: 24, minHeight: 24, maxWidth: 8, maxHeight: 8 }],
+    ['flex', { flex: '0 0 24px', flexBasis: 24 }],
+    ['logical sizes', { inlineSize: 24, blockSize: 24 }],
+    ['width and height', { width: 30, height: 30 }],
+    ['size token', { '--icon-rop-sm': '40px' }],
+    ['box', { padding: 4, border: '2px solid', boxSizing: 'content-box', position: 'absolute', display: 'none', textTransform: 'uppercase' }],
+  ] as const)('with a status, the inline %s of the icon is dropped and its look stays', (_, occupies) => {
+    const look = { '--card-color': 'red', filter: 'blur(1px)', color: 'red', opacity: 0.5, fill: 'red', strokeWidth: 3, transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' };
+    const styled = <svg data-testid="own" style={{ ...look, ...occupies }} />;
+    const read = () => (slots()[0] as SVGElement).getAttribute('style');
+    const host = document.createElement('svg');
+    host.style.setProperty('--card-color', 'red');
+    Object.assign(host.style, { filter: 'blur(1px)', opacity: '0.5', color: 'red', fill: 'red', strokeWidth: '3', transform: 'rotate(45deg)', animationDelay: '1s', transitionDelay: '2s', translate: '1px', rotate: '10deg', scale: '2' });
+    const { rerender } = render(<Button leadingIcon={styled}>Save</Button>);
+    const untouched = read();
+    expect(untouched).not.toBe(host.getAttribute('style')); // without the prop, the whole style
+    rerender(
+      <Button leadingIcon={styled} actionStatus="idle">
+        Save
+      </Button>,
+    );
+    const kept = (slots()[0] as SVGElement).style;
+    expect([...kept].sort()).toEqual([...host.style].sort());
+    rerender(<Button leadingIcon={styled}>Save</Button>);
+    expect(read()).toBe(untouched);
+  });
+
+  it('with a status, the classes of the icon that take space are cleared', () => {
+    const classes = ['min-w-6', 'min-h-6', 'max-w-2', 'max-h-2', 'flex-1', 'basis-6', 'grow', 'p-2', 'border-2'];
+    const styled = <svg data-testid="own" className={classes.join(' ')} />;
+    const { rerender } = render(<Button leadingIcon={styled}>Save</Button>);
+    for (const name of classes) expect(slots()[0]).toHaveClass(name);
+    rerender(
+      <Button leadingIcon={styled} actionStatus="idle">
+        Save
+      </Button>,
+    );
+    for (const name of classes) expect(slots()[0]).not.toHaveClass(name);
+    expect(slots()[0]).toHaveClass('min-w-0', 'min-h-0', 'max-w-none', 'max-h-none', 'flex-none', 'p-0', 'border-0');
+  });
+
+  describe('keys held back do not reach the containers', () => {
+    const reached: string[] = [];
+    const log = (e: React.KeyboardEvent) => reached.push(`${e.type} ${e.key}`);
+    const inCard = (button: ReactElement) => (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a container with shortcuts
+      <div onKeyDown={log} onKeyUp={log}>
+        {button}
+      </div>
+    );
+    const press = (key: string, repeat = false) => {
+      reached.length = 0;
+      fireEvent.keyDown(screen.getByRole('button'), { key, repeat });
+      fireEvent.keyUp(screen.getByRole('button'), { key });
+      return [...reached];
+    };
+    const both = (key: string) => [`keydown ${key}`, `keyup ${key}`];
+
+    it.each([['without handlers of its own', {}], ['with handlers of its own', { onKeyDown: () => {}, onKeyUp: () => {} }]])(
+      'pending, %s',
+      (_, handlers) => {
+        const ui = (popup: boolean) =>
+          inCard(
+            <Button {...handlers} leadingIcon={icon} actionStatus="pending" aria-haspopup={popup}>
+              Save
+            </Button>,
+          );
+        const { rerender } = render(ui(false));
+        for (const key of ['Enter', ' ']) {
+          expect(press(key)).toEqual([]);
+          // A repeat alone (the key was already down): held back, but its release is not.
+          expect(press(key, true)).toEqual([`keyup ${key}`]);
+        }
+        for (const key of ['Tab', 'Escape', 'ArrowDown', 'ArrowUp', 'ArrowRight']) expect(press(key)).toEqual(both(key));
+        rerender(ui(true));
+        for (const key of ['ArrowDown', 'ArrowUp']) expect(press(key)).toEqual([]);
+        expect(press('Escape')).toEqual(both('Escape'));
+      },
+    );
+
+    it('a repeated keydown with any other status; without the prop, and with a reason alone, nothing changes', () => {
+      const ui = (status?: Status, disabledReason?: string) =>
+        inCard(
+          <Button leadingIcon={icon} actionStatus={status} {...(disabledReason ? { disabledReason } : {})}>
+            Save
+          </Button>,
+        );
+      const { rerender, unmount } = render(ui());
+      for (const key of ['Enter', ' ']) expect(press(key, true)).toEqual(both(key));
+      for (const status of ['idle', 'success', 'error', 'partial'] as const) {
+        rerender(ui(status));
+        for (const key of ['Enter', ' ']) {
+          expect(press(key, true), status).toEqual([`keyup ${key}`]);
+          expect(press(key), status).toEqual(both(key));
+        }
+        expect(press('ArrowRight', true), status).toEqual(both('ArrowRight'));
+      }
+      unmount();
+      render(ui(undefined, 'Not now'));
+      for (const key of ['Enter', ' ']) expect(press(key)).toEqual(both(key));
+    });
+  });
+
+  describe.each(['Enter', ' '])('the keyup follows its own keydown: "%s"', (key) => {
+    const seen: string[] = [];
+    const log = (e: React.KeyboardEvent) => seen.push(e.type === 'keyup' ? 'up' : 'down');
+    const own = vi.fn();
+    const onBlur = vi.fn();
+    const ui = (status: Status) => (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a container that tracks the keys held
+      <div onKeyDown={log} onKeyUp={log}>
+        <Button leadingIcon={icon} actionStatus={status} onKeyUp={own} onBlur={onBlur}>
+          Save
+        </Button>
+      </div>
+    );
+    const setup = (status: Status) => {
+      seen.length = 0;
+      own.mockClear();
+      onBlur.mockClear();
+      const { rerender } = render(ui(status));
+      return {
+        set: (next: Status) => rerender(ui(next)),
+        down: (repeat = false) => fireEvent.keyDown(button(), { key, repeat }),
+        up: () => fireEvent.keyUp(button(), { key }),
+      };
+    };
+
+    it('pressed before pending, released while pending: the container sees both, your onKeyUp does not run', () => {
+      const { set, down, up } = setup('idle');
+      down();
+      set('pending');
+      down(true);
+      up();
+      expect(seen).toEqual(['down', 'up']);
+      expect(own).not.toHaveBeenCalled();
+    });
+
+    it('pressed while pending, released after the outcome: the container sees neither; the next press is whole', () => {
+      const { set, down, up } = setup('pending');
+      down();
+      down(true);
+      set('success');
+      down(true);
+      up();
+      expect(seen).toEqual([]);
+      expect(own).not.toHaveBeenCalled();
+      down();
+      up();
+      expect(seen).toEqual(['down', 'up']);
+      expect(own).toHaveBeenCalledTimes(1);
+    });
+
+    it('a repeat held back does not hold the keyup back', () => {
+      const { down, up } = setup('pending');
+      down(true); // the focus arrived with the key already down
+      up();
+      expect(seen).toEqual(['up']);
+    });
+
+    it('a keyup that never came is forgotten, on blur and at the next press', () => {
+      const { set, down, up } = setup('pending');
+      down();
+      fireEvent.blur(button());
+      expect(onBlur).toHaveBeenCalledTimes(1);
+      set('success');
+      up();
+      expect(seen).toEqual(['up']);
+      seen.length = 0;
+      set('pending');
+      down(); // its keyup is lost
+      set('success');
+      down();
+      up();
+      expect(seen).toEqual(['down', 'up']);
+    });
+  });
+
+  it('two keys held at once are paired each on its own', () => {
+    const seen: string[] = [];
+    const log = (e: React.KeyboardEvent) => seen.push(`${e.type} ${e.key}`);
+    const ui = (status: Status) => (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a container that tracks the keys held
+      <div onKeyDown={log} onKeyUp={log}>
+        <Button leadingIcon={icon} actionStatus={status}>
+          Save
+        </Button>
+      </div>
+    );
+    const { rerender } = render(ui('idle'));
+    fireEvent.keyDown(button(), { key: 'Enter' });
+    rerender(ui('pending'));
+    fireEvent.keyDown(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: 'Enter' });
+    fireEvent.keyUp(button(), { key: ' ' });
+    expect(seen).toEqual(['keydown Enter', 'keyup Enter']);
+
+    // The first held back, the second not: its press does not release the first.
+    seen.length = 0;
+    fireEvent.keyDown(button(), { key: 'Enter' });
+    rerender(ui('success'));
+    fireEvent.keyDown(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: ' ' });
+    fireEvent.keyUp(button(), { key: 'Enter' });
+    expect(seen).toEqual(['keydown  ', 'keyup  ']);
+  });
+
+  it('blocks from the render that has pending: an activation before it still runs', () => {
+    const run = vi.fn();
+    function Demo() {
+      const [status, setStatus] = useState<Status>('idle');
+      return (
+        <Button
+          leadingIcon={icon}
+          actionStatus={status}
+          onClick={() => {
+            run();
+            setStatus('pending');
+          }}
+        >
+          Save
+        </Button>
+      );
+    }
+    render(<Demo />);
+    act(() => {
+      button().click();
+      button().click(); // same task: not rendered yet
+    });
+    expect(run).toHaveBeenCalledTimes(2);
+    fireEvent.click(button());
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
+  it('asChild: ignored, with one error, also in StrictMode', () => {
+    const ui = (
+      <StrictMode>
+        <Button asChild actionStatus="pending" leadingIcon={icon}>
+          <a href="#x">Open</a>
+        </Button>
+      </StrictMode>
+    );
+    render(ui);
+    render(ui);
+    const [link] = screen.getAllByRole('link');
+    expect(link!.querySelector('svg')).toHaveAttribute('data-testid', 'own');
+    expect(link).not.toHaveAttribute('aria-busy');
+    expect(link).not.toHaveAttribute('aria-disabled');
+    expect(error.mock.calls).toEqual([[expect.stringContaining('`actionStatus` is ignored')]]);
+  });
+
+  it('action status: each message comes only with its own mistake', () => {
+    const link = <a href="#x">Open</a>;
+    const IGNORED = '`actionStatus` is ignored';
+    const CONFLICT = '`disabled` with `actionStatus="pending"`';
+    const cases: [Partial<ButtonProps>, string[]][] = [
+      [{ actionStatus: 'pending', disabled: true }, [CONFLICT]],
+      [{ actionStatus: 'success', disabled: true }, []],
+      [{ actionStatus: 'pending' }, []],
+      // The reason wins over `disabled`, so the focus stays: Button has its own message about the two.
+      [{ actionStatus: 'pending', disabled: true, disabledReason: 'Not now' }, ['both `disabled` and `disabledReason`']],
+      [{ asChild: true, children: link }, []],
+      [{ asChild: true, children: link, disabled: true, actionStatus: 'pending', leadingIcon: undefined }, [IGNORED]],
+    ];
+    for (const [props, expected] of cases) {
+      resetDesignWarnings();
+      warn.mockClear();
+      error.mockClear();
+      const { unmount } = render(<Button {...({ children: 'Save', leadingIcon: icon, ...props } as ButtonProps)} />);
+      const messages = [...warn.mock.calls, ...error.mock.calls].map((call: unknown[]) => call[0]);
+      expect(messages, JSON.stringify({ ...props, children: undefined })).toEqual(expected.map((text) => expect.stringContaining(text)));
+      unmount();
+    }
+  });
+
+  it('production: no message', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    render(
+      <>
+        <Button actionStatus="pending" disabled>
+          Save
+        </Button>
+        <Button asChild actionStatus="idle">
+          <a href="#x">Open</a>
+        </Button>
+      </>,
+    );
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('server rendering: the status is in the HTML and hydrates with no error', async () => {
+    for (const status of STATUSES) {
+      const ui: ReactElement = (
+        <Button leadingIcon={icon} actionStatus={status}>
+          Save
+        </Button>
+      );
+      const host = document.body.appendChild(document.createElement('div'));
+      host.innerHTML = renderToString(ui);
+      expect(drawn()).toBe(status);
+      const node = button();
+      const root = hydrateRoot(host, ui);
+      await act(async () => {});
+      expect(button()).toBe(node);
+      act(() => root.unmount());
+      host.remove();
+    }
+    expect(error).not.toHaveBeenCalled();
   });
 });

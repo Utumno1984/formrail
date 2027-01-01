@@ -8,6 +8,7 @@ export type { TitleProps, TitleLevel, TitleSize } from './typography/Title';
 export { Icon } from './icon/Icon';
 export type { IconProps, IconSize } from './icon/Icon';
 export { Button } from './button/Button';
+export type { AsyncActionStatus } from './async-action/async-action-status';
 export type { ButtonProps, ButtonVariant, ButtonSize, ButtonTextSize, ButtonIconSize } from './button/Button';
 export { ActionBar } from './action-bar/ActionBar';
 export type { ActionBarProps, ActionBarAction, ActionBarEmphasis, ActionBarLabels } from './action-bar/ActionBar';

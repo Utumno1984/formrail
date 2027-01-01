@@ -490,3 +490,46 @@ describe('scroll restoration (core useListReportScrollRestoration, unchanged)', 
     }
   });
 });
+
+describe('VirtualListReport: props and texts of the frame (#710, #810, #811)', () => {
+  function Forwarded(props: Partial<VirtualListReportProps<Item>> & { search?: string }) {
+    const { search, ...rest } = props;
+    const table = useListReport<Item>({ rows: ROWS.slice(0, 3), columns: COLUMNS, getRowId: (r) => r.id, searchCommitDelay: null, defaultSearchQuery: search });
+    return <VirtualListReport title="Items" table={table} {...rest} />;
+  }
+
+  it('forwards clearSearchLabel, searchPlaceholder, filterBarLabel and filterBarLabelledBy to the filter bar', () => {
+    render(
+      <>
+        <h3 id="bar-title">Heading of the bar</h3>
+        <Forwarded search="Item" clearSearchLabel="Wipe" searchPlaceholder="Find it" filterBarLabel="Bar" filterBarLabelledBy="bar-title" />
+      </>,
+    );
+    const bar = screen.getByRole('search', { name: 'Heading of the bar' });
+    expect(bar).toHaveAttribute('aria-label', 'Bar');
+    expect(bar).toHaveAttribute('aria-labelledby', 'bar-title');
+    expect(within(bar).getByRole('searchbox')).toHaveAttribute('placeholder', 'Find it');
+    expect(within(bar).getByRole('button', { name: 'Wipe' })).toBeInTheDocument();
+  });
+
+  it('showCount={false} shows no count', () => {
+    const { rerender } = render(<Forwarded search="Item 1" />);
+    expect(document.querySelector('[data-rop-count]')).not.toBeNull();
+    rerender(<Forwarded search="Item 1" showCount={false} />);
+    expect(document.querySelector('[data-rop-count]')).toBeNull();
+  });
+
+  it('labels.errorTone translates the hidden name of the tone of the error state', () => {
+    render(<Forwarded status="error" labels={{ errorTone: 'Errore' }} />);
+    expect(document.querySelector('[data-rop-state] .sr-only')?.textContent).toBe('Errore: ');
+  });
+
+  it('forwards scrollbarGutter to the scroller of the virtualized table (#1120)', () => {
+    const CLASS = 'overflow-y-scroll';
+    const { rerender } = render(<Forwarded />);
+    const scroller = () => screen.getByRole('table').parentElement!;
+    expect(scroller()).not.toHaveClass(CLASS);
+    rerender(<Forwarded scrollbarGutter="stable" />);
+    expect(scroller()).toHaveClass(CLASS);
+  });
+});

@@ -76,10 +76,25 @@ export function getWeekStartsOn(locale: string | undefined): Weekday {
   return weekStartForRegion(region);
 }
 
+/** The two buttons of the calendar's title, as the locale writes them ("Mar", "2026"; "3月", "2026年"). */
+export interface CalendarTitle {
+  month: string;
+  year: string;
+  /** The year is written before the month. */
+  yearFirst: boolean;
+}
+
 /** Localized texts of a calendar, all computed with `Intl.DateTimeFormat` in UTC (never shifts). */
 export interface CalendarFormatters {
   /** "March 2026" (`YYYY-MM`). */
   month: (month: IsoMonth) => string;
+  /** The month (its short or full name) and the year, apart. */
+  title: (month: IsoMonth, width: 'short' | 'long') => CalendarTitle;
+  /**
+   * Some short title of the locale may be too wide for the room between the arrows: the same answer for every month, not for
+   * every engine (their language data differs).
+   */
+  longTitle: boolean;
   /**
    * Weekday name for a column header ("Mon"), 0 = Sunday: the locale's short name, or its narrow
    * name ("M") when some short name of the locale is longer than 4 characters (e.g. `ar-EG`, whose
@@ -112,9 +127,20 @@ function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptio
 /** Longest short weekday name used as a column header; longer ones switch the locale to narrow names. */
 const MAX_HEADER_LENGTH = 4;
 
+/**
+ * Longest short title (month, space, year) kept between the arrows, in characters: 152px for the two buttons, of which 108px
+ * for the text. Measured in three engines on 86 locales, with 10% to spare for a wider system font. Arabic, Indic and other
+ * scripts have wider letters. An estimate from the month names, never a measure of the page. The names come from the engine's
+ * language data, which differs between engines (`et`, `vi`): a server and a browser may answer differently.
+ */
+const MAX_INLINE_TITLE = 11;
+const WIDE_SCRIPT = /[\u0590-\u1dff]/;
+
 /** Formatters for `locale` (already resolved with `resolveLocale`). */
 export function createCalendarFormatters(locale: string | undefined): CalendarFormatters {
   const monthFormat = formatter(locale, { month: 'long', year: 'numeric' });
+  // The month on its own, as on a button: with the year some locales write another form (Czech has "čvc" but "červenec 2026").
+  const monthNames = { short: formatter(locale, { month: 'short' }), long: formatter(locale, { month: 'long' }) };
   const longFormat = formatter(locale, { weekday: 'long' });
   const dayFormat = formatter(locale, { day: 'numeric' });
   const fullFormat = formatter(locale, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
@@ -130,16 +156,39 @@ export function createCalendarFormatters(locale: string | undefined): CalendarFo
   // Years below 1000 are written with 4 digits ("January 1, 0001", not "January 1, 1", which reads
   // as a day or a two-digit year). Only when the locale writes the year in ASCII digits; other
   // numbering systems are left as the locale formats them.
-  const withYear = (format: Intl.DateTimeFormat, date: IsoDate) => {
+  const partsOf = (format: Intl.DateTimeFormat, date: IsoDate) => {
     const d = toUtcDate(date);
-    if (d.getUTCFullYear() >= 1000) return format.format(d);
-    return format
-      .formatToParts(d)
-      .map((part) => (part.type === 'year' && /^\d+$/.test(part.value) ? part.value.padStart(4, '0') : part.value))
-      .join('');
+    const parts = format.formatToParts(d);
+    if (d.getUTCFullYear() >= 1000) return parts;
+    return parts.map((part) => (part.type === 'year' && /^\d+$/.test(part.value) ? { ...part, value: part.value.padStart(4, '0') } : part));
   };
+  const withYear = (format: Intl.DateTimeFormat, date: IsoDate) =>
+    partsOf(format, date)
+      .map((part) => part.value)
+      .join('');
+  const title = (month: IsoMonth, width: 'short' | 'long'): CalendarTitle => {
+    const date = `${month}-01`;
+    const parts = partsOf(monthFormat, date);
+    const at = parts.findIndex((part) => part.type === 'year');
+    // A word written against the number belongs to it (2026年3月); a separate one ("de", "г.") is only in the full heading.
+    const suffix = parts[at + 1]?.value ?? '';
+    return {
+      month: monthNames[width].format(toUtcDate(date)),
+      // Not found: a calendar whose dates have no plain year (`-u-ca-chinese`).
+      year: at < 0 ? month.slice(0, 4) : parts[at]!.value + (/^\p{L}/u.test(suffix) ? suffix.trim() : ''),
+      yearFirst: at >= 0 && at < parts.findIndex((part) => part.type === 'month'),
+    };
+  };
+  // Steps of 28 days for more than a year: every month of any calendar, whenever it starts.
+  const longTitle = Array.from({ length: 14 }, (_, i) => {
+    const date = toUtcDate('2026-01-01');
+    date.setUTCDate(1 + i * 28);
+    return monthNames.short.format(date);
+  }).some((name) => name.length + 1 + title('2026-01', 'short').year.length > MAX_INLINE_TITLE - (WIDE_SCRIPT.test(name) ? 1 : 0));
   return {
+    longTitle,
     month: (month) => withYear(monthFormat, `${month}-01`),
+    title,
     weekdayShort: (n) => headers[n] as string,
     weekdayLong: (n) => longFormat.format(weekday(n)),
     day: (date) => dayFormat.format(toUtcDate(date)),

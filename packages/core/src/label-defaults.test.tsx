@@ -83,7 +83,7 @@ describe('the documented default of a label is what the component does without i
   it('ListReportTableLabels: every text key equals the default of the code (not only the ones rendered by a test)', () => {
     const source = read('list-report/ListReportTableStates.tsx');
     const strings = Object.entries(TABLE_DEFAULT_LABELS).filter(([, v]) => typeof v === 'string') as [string, string][];
-    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllOnPage', 'selectAllResults']);
+    expect(strings.map(([k]) => k).sort()).toEqual(['clearFilters', 'empty', 'error', 'errorTone', 'loading', 'noResults', 'retry', 'rowActionsColumn', 'selectAllOnPage', 'selectAllResults']);
     for (const [key, value] of strings) expect(proseDefault(source, key), key).toBe(value);
     // The function keys state what they return, with a placeholder for the argument.
     expect(proseDefault(source, 'selectRow')).toBe('Select <row label>');
@@ -412,11 +412,15 @@ async function labelSources(): Promise<LabelSource[]> {
     { iface: 'AppShellLabels', from: 'DEFAULT_LABELS of app-shell/AppShell.tsx', values: APP_SHELL_DEFAULT_LABELS },
     { iface: 'AppSwitcherLabels', from: 'DEFAULT_LABELS of app-shell/AppSwitcher.tsx', values: APP_SWITCHER_DEFAULT_LABELS },
     { iface: 'BreadcrumbLabels', from: 'DEFAULT_LABELS of breadcrumb/Breadcrumb.tsx', values: BREADCRUMB_DEFAULT_LABELS },
-    { iface: 'CalendarLabels', from: 'DEFAULT_LABELS of calendar/Calendar.tsx', values: CALENDAR_DEFAULT_LABELS },
+    {
+      iface: 'CalendarLabels',
+      from: 'DEFAULT_LABELS of calendar/Calendar.tsx',
+      values: CALENDAR_DEFAULT_LABELS,
+      examples: { chooseMonth: { args: ['March'] }, chooseYear: { args: ['2026'] } },
+    },
     {
       iface: 'DatePickerLabels',
-      // The DatePicker has its own copy of the calendar's texts: compared with the prose of CalendarLabels too.
-      inherits: ['CalendarLabels'],
+      // The calendar's texts are the Calendar's own: the DatePicker passes `labels` on (DatePicker.test.tsx).
       from: 'DEFAULT_LABELS of date-picker/DatePicker.tsx',
       values: DATE_PICKER_DEFAULT_LABELS,
       examples: {

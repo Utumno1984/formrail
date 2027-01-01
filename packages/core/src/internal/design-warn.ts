@@ -9,8 +9,9 @@ import { createContext } from 'react';
  * - `disabled-reason`: a disabled action with no reason (`disabledReason`), so the user cannot tell why it is
  *   unavailable.
  * - `single-primary`: more than one primary action in the same group of actions.
+ * - `action-icon`: an action with a status (`actionStatus`) and no icon for the status to take the place of.
  */
-export type DesignRule = 'disabled-reason' | 'single-primary';
+export type DesignRule = 'disabled-reason' | 'single-primary' | 'action-icon';
 
 const emitted = new Set<string>();
 
@@ -20,11 +21,14 @@ const emitted = new Set<string>();
  * Silent in production.
  */
 export function designWarn(rule: DesignRule, message: string): void {
-  if (process.env.NODE_ENV === 'production') return;
-  const text = `[formrail] design: ${rule}: ${message}`;
-  if (emitted.has(text)) return;
+  if (process.env.NODE_ENV !== 'production') logOnce('warn', `[formrail] design: ${rule}: ${message}`);
+}
+
+/** Development only: logs `text` once for the life of the page, also in StrictMode. For a message that is not a design rule. */
+export function logOnce(level: 'warn' | 'error', text: string): void {
+  if (process.env.NODE_ENV === 'production' || emitted.has(text)) return;
   emitted.add(text);
-  console.warn(text);
+  console[level](text);
 }
 
 /** Tests only: forget the warnings already emitted, so the next test sees its own. */

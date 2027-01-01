@@ -59,6 +59,12 @@ interface ShowcaseArgs {
   searchPlaceholder?: string;
   filterBarLabel?: string;
   filterBarLabelledBy?: string;
+  showCount?: boolean;
+  scrollbarGutter?: 'auto' | 'stable';
+  /** Fixture: the name of the tone of the error strip (`labels.errorTone`). */
+  errorTone?: string;
+  /** Fixture: a visible heading beside the button, for `filterBarLabelledBy` to name (id `localized-bar-name`). */
+  barHeading?: boolean;
   /** Playground: the demo controls in a bar labelled "Demo", with the large-dataset advice (never in a baseline). */
   demoBar?: boolean;
 }
@@ -94,6 +100,10 @@ function Showcase({
   filterBarLabel,
   filterBarLabelledBy,
   demoBar,
+  showCount,
+  scrollbarGutter,
+  errorTone,
+  barHeading,
 }: ShowcaseArgs) {
   const all = useMemo(() => makeRecords(dataset), [dataset]);
   const [simulating, setSimulating] = useState(false);
@@ -136,7 +146,14 @@ function Showcase({
       {demoBar ? (
         <LargeDatasetDemoBar dataset={dataset}>{simulateButton}</LargeDatasetDemoBar>
       ) : (
-        <div>{simulateButton}</div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          {simulateButton}
+          {barHeading ? (
+            <h2 id="localized-bar-name" style={{ margin: 0, fontSize: 'inherit' }}>
+              Find a record
+            </h2>
+          ) : null}
+        </div>
       )}
       <div style={{ width: containerWidth, maxWidth: '100%', height, ...(demoBar && !flow ? { flex: '1 1 0', minHeight: 320, maxHeight: 600 } : null) }}>
         <ListReport
@@ -145,13 +162,18 @@ function Showcase({
           actions={<Button>New record</Button>}
           status={simulating ? 'loading' : status}
           onRetry={onRetry}
+          showCount={showCount}
+          scrollbarGutter={scrollbarGutter}
           searchLabel={searchLabel}
           clearSearchLabel={clearSearchLabel}
           searchPlaceholder={searchPlaceholder}
-          filterBarLabel={filterBarLabel}
-          // An emptied text Control means "no reference", not `aria-labelledby=""`.
+          filterBarLabel={filterBarLabel || undefined}
+          // An emptied text Control means the default name, not `aria-label=""` or `aria-labelledby=""`.
           filterBarLabelledBy={filterBarLabelledBy || undefined}
-          labels={longCountLabel ? { count: (shown, total) => `Showing ${shown} of ${total} records matching the filters` } : undefined}
+          labels={{
+            ...(longCountLabel ? { count: (shown: number, total: number) => `Showing ${shown} of ${total} records matching the filters` } : null),
+            ...(errorTone ? { errorTone } : null),
+          }}
         />
       </div>
     </div>
@@ -204,6 +226,8 @@ const meta: Meta<ShowcaseArgs> = {
     searchPlaceholder: { control: 'text' },
     filterBarLabel: { control: 'text' },
     filterBarLabelledBy: { control: 'text' },
+    showCount: { control: 'boolean' },
+    scrollbarGutter: { control: 'radio', options: ['auto', 'stable'] },
     dataset: storyControl({
       control: 'select',
       options: [0, 3, 200, 1200, 5000, 10000],
@@ -234,9 +258,13 @@ const meta: Meta<ShowcaseArgs> = {
     longCountLabel: { control: false, table: { disable: true } },
     selectable: { control: false, table: { disable: true } },
     demoBar: { control: false, table: { disable: true } },
+    errorTone: { control: false, table: { disable: true } },
+    barHeading: { control: false, table: { disable: true } },
   },
   args: {
     status: 'ready',
+    showCount: true,
+    scrollbarGutter: 'auto',
     dataset: 200,
     locale: 'en-US',
     searchCommitDelay: 300,
@@ -389,7 +417,8 @@ export const LocaleCount: Story = {
 
 /**
  * Every text of the bar given from `ListReport` (here in Italian, fixed): `searchLabel`, `searchPlaceholder`,
- * `clearSearchLabel` and `filterBarLabel` (the name of the `search` landmark). The play function types in the
+ * `clearSearchLabel` and `filterBarLabel` (the name of the `search` landmark). Set `filterBarLabelledBy` to
+ * `localized-bar-name` in Controls to name the landmark from the heading beside the button. The play function types in the
  * search box, checks the name of the landmark, the name and the placeholder of the box and the name of the clear
  * button, then presses it and checks that the search is empty again and the focus is back on the box.
  */
@@ -400,6 +429,7 @@ export const LocalizedBar: Story = {
     searchPlaceholder: 'Cerca per numero o fornitore',
     clearSearchLabel: 'Cancella ricerca',
     filterBarLabel: 'Filtri e ricerca',
+    barHeading: true,
   },
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);

@@ -14,17 +14,22 @@ import {
   getFocusableDate,
   getKeyboardTarget,
   getMonthGrid,
+  getPanelStep,
   isDateSelectable,
   isGridNavigationKey,
   isLeapYear,
   isMonthNavigable,
+  isYearNavigable,
   lastDayOfMonth,
   limitsConflict,
   localToday,
   parseIsoDate,
   parseIsoMonth,
   startOfWeek,
+  stepYear,
+  stepYearPage,
   toDayNumber,
+  yearPageOf,
   type Weekday,
 } from './date-math';
 
@@ -381,5 +386,56 @@ describe('localToday', () => {
   it('reads the local wall-clock date', () => {
     expect(localToday(new Date(2026, 2, 3, 23, 59))).toBe('2026-03-03');
     expect(localToday(new Date(2026, 2, 4, 0, 0))).toBe('2026-03-04');
+  });
+});
+
+describe('years', () => {
+  const limits = { min: '2025-09-10', max: '2026-06-20' };
+
+  it('isYearNavigable: a year with one allowed month is, a year entirely outside is not', () => {
+    expect([2024, 2025, 2026, 2027].map((y) => isYearNavigable(y, limits))).toEqual([false, true, true, false]);
+    expect([2024, 2027].map((y) => isYearNavigable(y, {}))).toEqual([true, true]);
+    expect([0, 1, 9999, 10000].map((y) => isYearNavigable(y, {}))).toEqual([false, true, true, false]);
+    // min > max: ignored for navigation, as for the months.
+    expect(isYearNavigable(1990, { min: '2026-01-01', max: '2020-01-01' })).toBe(true);
+  });
+
+  it('stepYear: the same month, or the nearest allowed; null when no month that way is allowed', () => {
+    expect(stepYear('2026-03', -1, {})).toBe('2025-03');
+    expect(stepYear('2026-03', 1, {})).toBe('2027-03');
+    expect(stepYear('2026-03', -1, limits)).toBe('2025-09');
+    expect(stepYear('2025-10', 1, limits)).toBe('2026-06');
+    expect(stepYear('2025-09', -1, limits)).toBeNull();
+    expect(stepYear('2026-06', 1, limits)).toBeNull();
+    // Outside the range: only towards it.
+    expect(stepYear('2030-01', -1, limits)).toBe('2026-06');
+    expect(stepYear('2030-01', 1, limits)).toBeNull();
+    expect(stepYear('2020-01', 1, limits)).toBe('2025-09');
+    // The ends of the supported years.
+    expect(stepYear('0001-05', -1, {})).toBe('0001-01');
+    expect(stepYear('0001-01', -1, {})).toBeNull();
+    expect(stepYear('9999-05', 1, {})).toBe('9999-12');
+  });
+
+  it('yearPageOf and stepYearPage: 24 years, the nearest page with an allowed year', () => {
+    expect([2015, 2016, 2039, 2040].map(yearPageOf)).toEqual([1992, 2016, 2016, 2040]);
+    expect(stepYearPage(2016, -1, {})).toBe(1992);
+    expect(stepYearPage(2016, 1, {})).toBe(2040);
+    expect(stepYearPage(2016, -1, { min: '2015-12-31' })).toBe(1992);
+    expect(stepYearPage(2016, -1, { min: '2016-01-01' })).toBeNull();
+    expect(stepYearPage(2016, 1, { max: '2030-01-01' })).toBeNull();
+    expect(stepYearPage(2016, 1, { max: '2040-01-01' })).toBe(2040);
+    expect(stepYearPage(2016, 1, { max: '2039-12-31' })).toBeNull();
+    expect(stepYearPage(2112, -1, { max: '2026-01-01' })).toBe(2016);
+    expect(stepYearPage(0, -1, {})).toBeNull();
+    expect(stepYearPage(24, -1, {})).toBe(0);
+    expect(stepYearPage(9984, 1, {})).toBeNull();
+    expect(stepYearPage(9960, 1, {})).toBe(9984);
+  });
+
+  it('getPanelStep: an item, a row, the ends of the row', () => {
+    const step = (key: Parameters<typeof getPanelStep>[1], rtl = false) => getPanelStep(5, key, 4, rtl);
+    expect([step('ArrowLeft'), step('ArrowRight'), step('ArrowUp'), step('ArrowDown'), step('Home'), step('End')]).toEqual([-1, 1, -4, 4, -1, 2]);
+    expect([step('ArrowLeft', true), step('ArrowRight', true), step('PageUp')]).toEqual([1, -1, 0]);
   });
 });

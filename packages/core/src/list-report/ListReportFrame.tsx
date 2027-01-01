@@ -195,6 +195,7 @@ export interface ListReportFrameTableProps<Row> {
   onRetry: (() => void) | undefined;
   onClearFilters: () => void;
   loadingRowCount: number | undefined;
+  scrollbarGutter: 'auto' | 'stable' | undefined;
   labels: Partial<ListReportFrameLabels> | undefined;
   rowActions: ListReportRowActions<Row> | undefined;
   rowActionsInline: number | undefined;
@@ -231,6 +232,14 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    */
   actionItems?: readonly ActionBarAction[];
   /**
+   * Whether the count shows under the table while a pill or the search narrows the list. `false`: no count and no
+   * room for it, for example when the rows are loaded page by page and their number is not a total. The live region of
+   * the table still says the number of results when it changes (`labels.resultCount` words it). It has no effect on the
+   * count of the selection bar, nor on the range of the pagination row.
+   * @default true
+   */
+  showCount?: boolean;
+  /**
    * Passed to `renderTable` as is.
    * @default 'ready'
    */
@@ -251,6 +260,12 @@ export type ListReportFrameProps<Row> = Omit<HTMLAttributes<HTMLDivElement>, 'ch
    * @default 5
    */
   loadingRowCount?: number;
+  /**
+   * Passed to `renderTable` as is. `stable` keeps the room of the vertical scrollbar of the table's container, so that
+   * the columns do not move when the rows come and go in a report of bounded height (see `ListReportTable`).
+   * @default 'auto'
+   */
+  scrollbarGutter?: 'auto' | 'stable';
   /** Texts of the table (passed as is) and of the count. */
   labels?: Partial<ListReportFrameLabels>;
   /**
@@ -377,6 +392,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     title,
     titleLevel = 2,
     table,
+    showCount = true,
     breadcrumbs,
     toolbarStart,
     actions,
@@ -386,6 +402,7 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
     onRetry,
     onClearFilters,
     loadingRowCount,
+    scrollbarGutter,
     labels,
     filtersLabel,
     searchLabel,
@@ -719,12 +736,13 @@ function ListReportFrameImpl<Row>(props: ListReportFrameProps<Row> & ListReportF
         onRetry,
         onClearFilters: onClearFilters ?? clearFilters,
         loadingRowCount,
+        scrollbarGutter,
         labels,
         rowActions,
         rowActionsInline,
       })}
       </SelectionAnnouncementContext.Provider>
-      {narrowed && !selected && !paging ? (
+      {showCount && narrowed && !selected && !paging ? (
         <div
           data-rop-count=""
           data-changed={countChanged ? '' : undefined}

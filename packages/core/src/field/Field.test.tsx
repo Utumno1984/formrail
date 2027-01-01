@@ -417,6 +417,18 @@ describe('keyboard-safe focus', () => {
     expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('');
   });
 
+  it('the part of the screen above a visual viewport that has moved down is not counted as covered', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    installVisualViewport({ height: 500, offsetTop: 100 });
+    render(
+      <Field label="Name">
+        <Input />
+      </Field>,
+    );
+    act(() => screen.getByRole('textbox').focus());
+    expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('200px');
+  });
+
   it('announces each new height with a bubbling event, after publishing it and before scrolling (#498)', () => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
     const { vv, fire } = installVisualViewport({ height: 800 });
@@ -510,6 +522,71 @@ describe('keyboard-safe focus', () => {
     act(() => screen.getByRole('button').focus());
     scrollFieldIntoView(field);
     expect(scrolled).toEqual([field]);
+  });
+
+  it('in a panel: scrolls when the keyboard grows or the screen turns, not when the keyboard closes (#615)', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const { vv, fire } = installVisualViewport({ height: 800 });
+    const screenSize = Object.assign(vv, { width: 400 });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <div style={{ position: 'fixed' }}>
+        <Field label="Name">
+          <Input />
+        </Field>
+      </div>,
+    );
+    const input = screen.getByRole('textbox');
+    act(() => input.focus());
+    // Scrolled above the screen by the user.
+    (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: -90, bottom: -40 }) as DOMRect;
+    const resize = (height: number, width = 400) => {
+      scrollIntoView.mockClear();
+      Object.assign(screenSize, { height, width });
+      act(() => fire());
+      return scrollIntoView.mock.calls.length;
+    };
+    expect(resize(500)).toBe(1);
+    expect(resize(456)).toBe(1);
+    expect(resize(600)).toBe(0);
+    // Closing still publishes the height.
+    expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('200px');
+    expect(resize(800)).toBe(0);
+    expect(resize(500)).toBe(1);
+    expect(resize(700, 900)).toBe(1);
+  });
+
+  it('brings back a field left out of its container only when the visual viewport becomes lower (#615)', () => {
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
+    const { vv, fire } = installVisualViewport({ height: 500 });
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <div data-testid="body" style={{ position: 'fixed', overflowY: 'auto' }}>
+        <Field label="Name">
+          <Input />
+        </Field>
+      </div>,
+    );
+    const body = screen.getByTestId('body');
+    for (const [key, value] of Object.entries({ clientHeight: 300, offsetHeight: 300, scrollHeight: 900 })) {
+      Object.defineProperty(body, key, { value });
+    }
+    body.getBoundingClientRect = () => ({ top: 0, bottom: 300 }) as DOMRect;
+    const input = screen.getByRole('textbox');
+    (input.closest('[data-state]') as HTMLElement).getBoundingClientRect = () => ({ top: 280, bottom: 330 }) as DOMRect;
+    // The focus alone, and a resize to the same height, leave it where it is.
+    act(() => input.focus());
+    act(() => fire());
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    vv.height = 499;
+    act(() => fire());
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    // The screen turned with the keyboard open: lower, and wider.
+    Object.assign(vv, { height: 400, width: 900 });
+    act(() => fire());
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
   it('does not scroll a field that is already inside the visual viewport', () => {

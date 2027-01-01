@@ -17,11 +17,20 @@ export const ROW_HEIGHT_CLASS = 'h-(--rop-list-report-row-height)';
 // row less 7px (the cell of a one-line link, the box around a checkbox). It is the sum of that and of the header's real
 // height (row height + 3px of cell padding and bottom line, the same as ROW_PITCH_EXTRA_PX, which a class literal cannot
 // interpolate).
+// The end-aligned cells and headers have digits of one width: the values of a numeric column stack, and an updated one
+// keeps its width. One rule here, not a class on every cell (the markup of a row has a budget), with no specificity, so
+// any class of the content wins.
 // Its focus line is drawn inside its edge, over the sticky header and the edge shades: a browser paints the line of
 // a stacking context above its children on a negative level, and the table and the shades are there.
 export const containerClass = /* @__PURE__ */ (() =>
-  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto font-rop-sans text-rop-body text-rop-text ' +
+  '[--rop-list-report-row-height:2.75rem] relative isolate min-h-0 max-w-full scroll-pt-[calc(var(--rop-list-report-row-height)*1.5-4px)] overflow-auto [:where(&_:is(th,td).text-end)]:tabular-nums font-rop-sans text-rop-body text-rop-text ' +
   FOCUS_RING_INSET)();
+
+// `scrollbarGutter="stable"`: a classic vertical scrollbar is there with and without rows to scroll. The longhand is
+// emitted after the shorthand of `containerClass`, so it wins on the vertical axis. Not the CSS gutter property: in
+// Chromium (left-to-right) it puts the end of a table wider than its container out of reach while there are no rows to scroll.
+// On paper nothing scrolls: the track would only take its room from the columns.
+export const stableGutterClass = 'overflow-y-scroll print:overflow-y-auto';
 
 // Separate borders (not merged ones): cell borders and sticky cells behave with them. The negative level keeps it, sticky
 // cells included, under the focus line of the scroller.

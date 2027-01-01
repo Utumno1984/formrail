@@ -63,6 +63,10 @@ function ListReportTableImpl<Row>(props: ListReportTableProps<Row>, ref: Ref<HTM
  *   The shades are laid out in the container's content box: a `padding` given to the container moves
  *   them inwards by that padding (keep the container without padding, pad its parent instead).
  * - Every row has the height of `--rop-list-report-row-height`.
+ * - Vertical scrollbar: by default it takes its room only while there are rows to scroll, so with classic scrollbars
+ *   (those that take room) the columns move when it comes or goes. `scrollbarGutter="stable"` keeps that room (with few
+ *   rows, an empty scrollbar track; not on paper), for a
+ *   table of bounded height: by `maxHeight`, by its parent, or by the `max-height` of an ancestor.
  * - States: `status="loading"` shows `loadingRowCount` skeleton rows (or keeps the rows it has),
  *   `"error"` replaces the body with an error strip, and a `ready` table without visible rows says
  *   whether there is no data at all or no result for the current filters. The header, the column
