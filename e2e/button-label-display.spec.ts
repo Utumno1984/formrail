@@ -248,6 +248,18 @@ test.describe('labelDisplay: the hint', () => {
     await away(page);
   });
 
+  test('the hint with the label is not on the printed page @engines', async ({ page }) => {
+    for (const name of ['Hide values', 'Delete…']) {
+      await tabTo(page, name);
+      await expect(tooltip(page)).toBeVisible();
+      await page.emulateMedia({ media: 'print' });
+      await expect(page.locator('[data-rop-reason-hint]')).toBeHidden();
+      await page.emulateMedia({ media: 'screen' });
+      await expect(tooltip(page)).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+  });
+
   test('Tab opens it at once, Escape, Enter and Space close it @engines', async ({ page }) => {
     for (const [index, key] of ['Escape', 'Enter', 'Space'].entries()) {
       await tabTo(page, 'Hide values');
@@ -434,28 +446,43 @@ test.describe('labelDisplay: icon and text', () => {
       // The reason still shows, alone.
       await named(page, 'Delete…').tap({ force: true });
       await expect(tooltip(page)).toHaveText('Nothing selected');
+      // Still there once the page has settled after the tap.
+      await page.waitForTimeout(500);
+      await expect(tooltip(page)).toHaveText('Nothing selected');
       await context.close();
     });
   }
 
-  test('a mouse together with a touch screen: icon and text, and no hint', async ({ baseURL }) => {
-    // Chromium takes the input of the machine from these settings at launch: a mouse that hovers, and a touch screen.
-    const browser: Browser = await chromium.launch({
-      args: ['--blink-settings=primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=3'],
+  // Chromium takes the input of the machine from these settings at launch (pointer: 2 coarse, 4 fine; hover: 1 none, 2 hover).
+  const INPUTS = [
+    {
+      what: 'a mouse together with a touch screen',
+      settings: 'primaryPointerType=4,availablePointerTypes=6,primaryHoverType=2,availableHoverTypes=3',
+      expected: HYBRID,
+    },
+    {
+      what: 'a precise pointer that cannot hover, with no touch screen',
+      settings: 'primaryPointerType=4,availablePointerTypes=4,primaryHoverType=1,availableHoverTypes=1',
+      expected: { screen: true, hover: false, fine: true, anyCoarse: false },
+    },
+  ];
+  for (const { what, settings, expected } of INPUTS) {
+    test(`${what}: icon and text, and no hint`, async ({ baseURL }) => {
+      const browser: Browser = await chromium.launch({ args: [`--blink-settings=${settings}`] });
+      try {
+        const page = await (await browser.newContext({ ...devices['Desktop Chrome'], baseURL })).newPage();
+        await gotoStory(page, PAIRS);
+        expect(await media(page)).toEqual(expected);
+        await expectTextForm(page, what);
+        await gotoStory(page, HINTS);
+        await named(page, 'Hide values').hover();
+        await page.waitForTimeout(800);
+        await expect(tooltip(page)).toHaveCount(0);
+      } finally {
+        await browser.close();
+      }
     });
-    try {
-      const page = await (await browser.newContext({ ...devices['Desktop Chrome'], baseURL })).newPage();
-      await gotoStory(page, PAIRS);
-      expect(await media(page)).toEqual(HYBRID);
-      await expectTextForm(page, 'hybrid');
-      await gotoStory(page, HINTS);
-      await named(page, 'Hide values').hover();
-      await page.waitForTimeout(800);
-      await expect(tooltip(page)).toHaveCount(0);
-    } finally {
-      await browser.close();
-    }
-  });
+  }
 });
 
 test.describe('labelDisplay: the AdaptiveLabel story', () => {

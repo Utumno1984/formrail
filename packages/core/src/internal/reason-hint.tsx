@@ -483,7 +483,8 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
               role="tooltip"
               popover={hasPopover() ? 'manual' : undefined}
               data-rop-reason-hint=""
-              className={cn(HINT, overlayLayer.tooltip)}
+              // The printed page shows the label on its button, so a hint that names it is not printed.
+              className={cn(HINT, overlayLayer.tooltip, label !== undefined && 'print:hidden')}
               onPointerEnter={stay}
               onPointerLeave={leave}
               // A portal: React would take the click to the ancestors of the control, a card or a row that acts on it.

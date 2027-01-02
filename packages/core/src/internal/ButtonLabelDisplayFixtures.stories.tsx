@@ -144,7 +144,8 @@ function Hints() {
     <Card>
       {(bump) => (
         <>
-          <div style={row}>
+          {/* Wraps: a row wider than a phone would scroll the page, and a hint is placed inside the viewport. */}
+          <div style={{ ...row, flexWrap: 'wrap' }}>
             <Button onClick={() => setDisabled((value) => !value)}>Switch disabled</Button>
             <Button {...auto} disabled={disabled} onClick={bump}>
               Hide values
@@ -162,7 +163,7 @@ function Hints() {
               Side panel
             </Button>
           </div>
-          <div style={row}>
+          <div style={{ ...row, flexWrap: 'wrap' }}>
             {[true, false].map((modal) => (
               <Menu key={String(modal)} modal={modal}>
                 <MenuTrigger asChild>
