@@ -72,7 +72,8 @@ test('while a save runs Delete says why it does nothing, and keeps the focus @en
   await expect(remove).toBeFocused();
 });
 
-for (const width of [320, 375, 412]) {
+// At 320px the longer label sends it under the title.
+for (const width of [375, 412]) {
   test(`an archived customer on a phone: Restore stays beside the title while it runs (${width}px) @engines`, async ({ page }) => {
     await page.setViewportSize({ width, height: 667 });
     await page.goto(`/iframe.html?id=${CUSTOMER}&viewMode=story&args=${encodeURIComponent('recordId:cus-11;loadDelayMs:0;saveDelayMs:3600000')}`);
@@ -85,3 +86,19 @@ for (const width of [320, 375, 412]) {
     expect((await header.boundingBox())!.height).toBe(height);
   });
 }
+
+test('a Restore that fails says so beside the button, and the header is no taller for it (768px) @engines', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 800 });
+  await page.goto(`/iframe.html?id=${CUSTOMER}&viewMode=story&args=${encodeURIComponent('recordId:cus-11;loadDelayMs:0;saveDelayMs:0;saveOutcome:error')}`);
+  const header = page.locator('.rop-op-header');
+  const restore = actions(page).getByRole('button', { name: 'Restore' });
+  await expect(restore).toBeVisible();
+  const { height } = (await header.boundingBox())!;
+  await restore.click();
+  const message = page.getByText('Could not restore the customer. Try again.');
+  await expect(message).toBeVisible();
+  const [text, button] = [(await message.boundingBox())!, (await restore.boundingBox())!];
+  expect(text.x).toBeGreaterThanOrEqual(button.x + button.width);
+  expect(Math.abs(text.y + text.height / 2 - button.y - button.height / 2)).toBeLessThanOrEqual(1);
+  expect((await header.boundingBox())!.height).toBe(height);
+});

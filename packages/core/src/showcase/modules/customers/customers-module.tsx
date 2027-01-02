@@ -286,7 +286,7 @@ function CustomerHeaderActions({ form, record, saveRecord, actions }: RecordHead
     id: 'restore',
     label: busy ? 'Restoring…' : 'Restore',
     emphasis: 'primary',
-    // Its text says that it runs. With the shape of an `actionStatus` too it would be 22px wider, and go under the title of a phone.
+    // Its text says that it runs. The shape of an `actionStatus` would make it 22px wider still, next to a title that has no more room on a phone.
     disabledReason: busy ? 'The customer is being restored.' : form.isSaving && 'Wait for the save to finish.',
     onSelect: () => void restore(),
   };

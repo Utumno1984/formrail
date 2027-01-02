@@ -411,7 +411,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       await size(page, 375, 667);
       await gotoStory(page, DATA, `back:!true${dir}`);
       await setArgs(page, { labels: ['Delete~', 'Erase~'] });
-      for (const [width, text] of [[320, 100], [375, 100], [412, 100], [639, 100], [320, 200], [375, 200]] as const) {
+      for (const [width, text] of [[320, 100], [375, 100], [412, 100], [639, 100], [639, 200]] as const) {
         await size(page, width, 667);
         await textSize(page, text);
         const where = `${width}px, text at ${text}%${dir}`;
@@ -448,6 +448,32 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       expect(beside, 'precondition: actions beside the title').toBeGreaterThanOrEqual(3);
     });
   }
+
+  // Two rows there are more than the 40% that can be pinned: nothing would be, the arrow with the rest.
+  for (const text of [150, 200]) {
+    test(`a phone on its side, text at ${text}%: one row, pinned, where a label wraps before the title leaves it @engines`, async ({ page }) => {
+      await size(page, 667, 375);
+      await gotoStory(page, DATA, 'back:!true');
+      await textSize(page, text);
+      await setArgs(page, { labels: ['Request more information!', 'Delete~'] });
+      await condense(page);
+      await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-pinned');
+      const seen = await row(page);
+      expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0, own: false });
+      expect(seen.title).toBeGreaterThanOrEqual(4);
+      if (text === 200) expect(seen.lines, 'precondition: no room for the label on one line').toBe(2);
+    });
+  }
+
+  test('in a header narrower than 16rem "⋯" alone goes under a long title, as any action @engines', async ({ page }) => {
+    await size(page, 375, 667);
+    await gotoStory(page, DATA, 'back:!true');
+    await setArgs(page, { labels: ['Delete~', 'Erase~'] });
+    await textSize(page, 200);
+    const [title, dots] = [(await page.locator('.rop-op-header h1').boundingBox())!, (await more(page).boundingBox())!];
+    expect(title.width - 8).toBeCloseTo(375 - 64, 0);
+    expect(dots.y).toBeGreaterThan(title.y + title.height - 8);
+  });
 
   test('the subtitle goes behind the actions too while the page starts to scroll @engines', async ({ page }) => {
     await size(page, 412, 830);
