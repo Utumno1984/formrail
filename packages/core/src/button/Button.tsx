@@ -366,6 +366,22 @@ export type ButtonProps = ButtonBaseProps &
         'aria-label'?: string | undefined;
         /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
         'aria-labelledby'?: string | undefined;
+        /**
+         * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
+         * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
+         * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
+         * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
+         * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
+         *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
+         *   component (a translation component) is not plain text: pass the translated string.
+         * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
+         * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
+         *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
+         * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
+         *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
+         * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
+         * - To change it later, keep the prop passed (`'visible'` and `'auto'`): adding or removing the prop itself remounts the button.
+         */
         labelDisplay?: undefined;
       }
     | LabelDisplay
@@ -377,6 +393,22 @@ export type ButtonProps = ButtonBaseProps &
          * `aria-labelledby` (there is no visible text).
          */
         size: ButtonIconSize;
+        /**
+         * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
+         * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
+         * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
+         * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
+         * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
+         *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
+         *   component (a translation component) is not plain text: pass the translated string.
+         * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
+         * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
+         *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
+         * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
+         *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
+         * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
+         * - To change it later, keep the prop passed (`'visible'` and `'auto'`): adding or removing the prop itself remounts the button.
+         */
         labelDisplay?: undefined;
       } & AccessibleName)
   );
