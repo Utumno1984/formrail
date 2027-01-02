@@ -1,7 +1,8 @@
-import type { CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import type { ActionBarAction } from '../action-bar/ActionBar';
+import type { AsyncActionStatus } from '../async-action/async-action-status';
 import { RECORD_STATUS_LABEL, RECORD_STATUS_TONE, getRecordDetail } from '../internal/demo-data';
 import { exampleStory } from '../internal/example-story';
 import { settleMotion } from '../internal/settle-motion';
@@ -35,6 +36,7 @@ const DOCS = `The actions of an \`ObjectPageHeader\`, given as data to its \`act
 - A single action has no menu.
 - On a phone the menu is a panel at the bottom of the screen.
 - One Tab stop for all the actions, then the arrow keys.
+- \`actionStatus\` says where an asynchronous action stands, in the header and in the menu. "⋯" does not say that an action behind it is running, and nothing is announced: say the outcome yourself.
 
 Actions with a look or a state of their own can still be given as elements to \`actions\`: nothing goes into a menu then. The actions that close the work on the record go in \`ObjectPageFooter\`.`;
 
@@ -114,6 +116,66 @@ export const Playground: Story = {
     await expect(args.onAction).toHaveBeenCalledTimes(1);
     await expect(args.onAction).toHaveBeenCalledWith('delete');
     await waitFor(() => expect(more).toHaveFocus());
+  },
+};
+
+const SEND_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M4 12 20 4l-5 16-3.5-6.5zM11.5 13.5 20 4" />
+  </svg>
+);
+
+function AsyncActionsDemo({ onAction }: Pick<DemoArgs, 'onAction'>) {
+  const [status, setStatus] = useState<AsyncActionStatus>('idle');
+  useEffect(() => {
+    if (status !== 'pending') return undefined;
+    const timer = setTimeout(() => setStatus('success'), 1000);
+    return () => clearTimeout(timer);
+  }, [status]);
+  const send = () => {
+    // At once: from the next render the action does nothing until it ends.
+    setStatus('pending');
+    onAction('send');
+  };
+  const items: ActionBarAction[] = [
+    { id: 'edit', label: 'Edit', emphasis: 'primary', onSelect: () => onAction('edit') },
+    { id: 'send', label: 'Send by email', icon: SEND_ICON, overflow: 'always', actionStatus: status, onSelect: send },
+  ];
+  return (
+    <div style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader title={`Record ${RECORD.code}`} subtitle={RECORD.name} actions={<ObjectPageActions items={items} />} />
+        <ObjectPageSection id="general" title="General">
+          <p role="status">{{ idle: 'Not sent yet', pending: 'Sending…', success: 'Sent' }[status as string]}</p>
+        </ObjectPageSection>
+      </ObjectPage>
+    </div>
+  );
+}
+
+/**
+ * An asynchronous action behind "⋯", with its `actionStatus`. The play function runs it, opens the menu again while it is
+ * running, presses it once more (nothing happens) and sees the item change when it ends.
+ */
+export const AsyncAction: Story = {
+  tags: ['!visual'],
+  parameters: { controls: { disable: true } },
+  render: ({ onAction }) => <AsyncActionsDemo onAction={onAction} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    const more = canvas.getByRole('button', { name: 'More actions, 1' });
+    await userEvent.click(more);
+    await userEvent.click(await page.findByRole('menuitem', { name: 'Send by email' }));
+    await waitFor(() => expect(more).toHaveFocus());
+    await userEvent.click(more);
+    const item = await page.findByRole('menuitem', { name: 'Send by email' });
+    await expect(item).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(item);
+    await expect(args.onAction).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(item).not.toHaveAttribute('aria-busy'), { timeout: 3000 });
+    await expect(item).toBeVisible();
+    await expect(canvas.getByText('Sent')).toBeInTheDocument();
   },
 };
 

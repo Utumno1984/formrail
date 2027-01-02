@@ -20,6 +20,7 @@ const DOCS = `A line of actions, given as data. The ones that do not fit the con
 
 - **Hide** an action that does not belong to the current state: "Publish" on a page that is already public. A button that can never be pressed is noise.
 - **Disable it, with a \`disabledReason\`**, when people can expect it and wonder why it is missing: "Publish" on a draft, with "Save your changes first". Better in the menu (\`overflow: 'always'\`) than on the line.
+- **Say that an asynchronous action is running**, with its \`actionStatus\` and an \`icon\`: never with \`disabled\`, which loses the focus.
 - **Actions on a selection** appear only with a selection. The label says how many rows they act on: "Approve (3)".`;
 
 const meta: Meta<DemoArgs> = {
@@ -126,4 +127,36 @@ export const MenuOpen: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'More actions' }));
     await within(canvasElement.ownerDocument.body).findByRole('menu');
   },
+};
+
+const FILE_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+    <path d="M6 3h8l4 4v14H6zM14 3v4h4" />
+  </svg>
+);
+
+/** Visual: the `actionStatus` of an action, on the line and in the open menu. The last item has no icon: its bin stays. */
+export const Statuses: Story = {
+  tags: ['visual'],
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <div style={{ minHeight: 320 }}>
+      <ActionBar
+        aria-label="Record actions"
+        maxVisible={1}
+        actions={[
+          { id: 'save', label: 'Save', emphasis: 'primary', icon: FILE_ICON, actionStatus: 'pending', onSelect: () => {} },
+          ...(['idle', 'pending', 'success', 'error', 'partial'] as const).map((actionStatus) => ({
+            id: actionStatus,
+            label: `Export (${actionStatus})`,
+            icon: FILE_ICON,
+            actionStatus,
+            onSelect: () => {},
+          })),
+          { id: 'delete', label: 'Delete… (pending)', tone: 'danger', actionStatus: 'pending', onSelect: () => {} },
+        ]}
+      />
+    </div>
+  ),
+  play: MenuOpen.play,
 };

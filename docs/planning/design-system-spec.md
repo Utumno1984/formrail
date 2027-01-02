@@ -203,6 +203,8 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   itself cannot be observed (its height follows the actions), nor can a sibling of the bar (a "ResizeObserver loop"). An action
   comes back with 8px to spare, more than a scrollbar takes from the share. The primary action, else the one with the highest
   priority that is not destructive, is always in view. "⋯" opens a panel below 640px, a menu from there up.
+  The `actionStatus` of an action is never an input: only whether there is room for its shape is, so an action that runs is not measured
+  again. "⋯" does not show the status of an action behind it.
   From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
   these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
   knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps

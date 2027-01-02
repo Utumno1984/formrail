@@ -5,6 +5,8 @@ import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffe
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { stubLineLayout } from '../../test/helpers/line-layout';
+import type { AsyncActionStatus } from '../async-action/async-action-status';
+import { Button } from '../button/Button';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
 import { LEAST_ROOM } from '../internal/measured-overflow';
@@ -1712,5 +1714,165 @@ describe('ActionBar: a disabledReason that counts as none', () => {
     render(<Bar actions={[action('aaaa', { disabled: true, disabledReason: value }), action('bbbb')]} />);
     expect(screen.getByRole('button', { name: 'aaaa' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'bbbb' })).toHaveAttribute('tabindex', '0');
+  });
+});
+
+describe('ActionBar: the status of an action', () => {
+  const STATUSES = ['idle', 'pending', 'success', 'error', 'partial'] as const;
+  const icon = <svg data-own="" />;
+  const item = (name: string) => screen.getByRole('menuitem', { name });
+  const shape = (el: HTMLElement) => el.querySelector('svg')!.innerHTML;
+  /** What is drawn on a Button with this status: the reference of both places. */
+  const drawn = (actionStatus: (typeof STATUSES)[number]) => {
+    const { container, unmount } = render(<Button leadingIcon={icon} actionStatus={actionStatus}>Reference</Button>);
+    const html = shape(container);
+    unmount();
+    return html;
+  };
+
+  it('on the line: the button shows it, pending does nothing; the button, the focus, the line and its measure do not change', async () => {
+    const onSelect = vi.fn();
+    const shapes = STATUSES.map(drawn);
+    expect(new Set(shapes).size).toBe(5);
+    page.resizeTo(120);
+    const actions = (actionStatus: AsyncActionStatus) => [action('aaaa'), action('bbbb', { onSelect, icon, actionStatus }), action('cccc'), action('dddd', { priority: -1 })];
+    const { rerender } = render(<Bar actions={actions('idle')} />);
+    expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    const button = screen.getByRole('button', { name: 'bbbb' });
+    act(() => button.focus());
+    const measured = vi.mocked(Element.prototype.getBoundingClientRect);
+    measured.mockClear();
+    for (const [index, status] of STATUSES.entries()) {
+      onSelect.mockClear();
+      rerender(<Bar actions={actions(status)} />);
+      expect(shape(button)).toBe(shapes[index]);
+      expect(button.getAttribute('aria-busy')).toBe(status === 'pending' ? 'true' : null);
+      fireEvent.click(button);
+      expect(onSelect).toHaveBeenCalledTimes(status === 'pending' ? 0 : 1);
+      expect(button).toHaveFocus();
+      expect(onLine()).toEqual(['aaaa', 'bbbb', 'More']);
+    }
+    expect(measured).not.toHaveBeenCalled();
+  });
+
+  it('the line is measured again only when the room for a status comes or goes', () => {
+    const bar = (rest: Partial<ActionBarAction>) => <Bar actions={[action('aaaa', rest), action('bbbb')]} />;
+    const { rerender } = render(bar({}));
+    const measured = vi.mocked(Element.prototype.getBoundingClientRect);
+    const measures = (rest: Partial<ActionBarAction>) => {
+      measured.mockClear();
+      rerender(bar(rest));
+      return measured.mock.calls.length > 0;
+    };
+    // A word that is not a status, from JavaScript, is no status.
+    expect(measures({ actionStatus: 'loading' as never })).toBe(false);
+    expect(measures({ actionStatus: 'pending' })).toBe(true);
+    expect(measures({ actionStatus: 'success' })).toBe(false);
+    expect(measures({})).toBe(true);
+    expect(measures({ icon })).toBe(true);
+    expect(measures({ icon, actionStatus: 'pending' })).toBe(false);
+  });
+
+  it('in the menu: the item follows it while the menu is open; pending does nothing and keeps the menu open and the focus', async () => {
+    const onSelect = vi.fn();
+    const user = userEvent.setup();
+    const shapes = STATUSES.map(drawn);
+    const bar = (actionStatus?: AsyncActionStatus) => <Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { onSelect, icon, actionStatus }), action('cccc')]} />;
+    const { rerender } = render(bar('idle'));
+    await user.click(more());
+    const row = item('bbbb');
+    act(() => row.focus());
+    for (const [index, status] of STATUSES.entries()) {
+      rerender(bar(status));
+      expect(item('bbbb')).toBe(row);
+      expect(shape(row)).toBe(shapes[index]);
+      for (const name of ['aria-busy', 'aria-disabled']) expect(row.getAttribute(name), `${name}, ${status}`).toBe(status === 'pending' ? 'true' : null);
+      expect(row).toHaveFocus();
+    }
+    rerender(bar('pending'));
+    await user.click(row);
+    await user.keyboard('{Enter}');
+    await user.keyboard(' ');
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(row.isConnected).toBe(true);
+    expect(row).toHaveFocus();
+    rerender(bar('error'));
+    await user.click(row);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('in the menu, a key held down runs an action with a status once: its repeats do nothing', async () => {
+    const onSelect = vi.fn();
+    render(<Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { onSelect, actionStatus: 'idle' }), action('cccc', { onSelect })]} />);
+    await userEvent.click(more());
+    for (const key of ['Enter', ' ']) {
+      act(() => item('bbbb').focus());
+      fireEvent.keyDown(item('bbbb'), { key, repeat: true });
+      expect(onSelect).not.toHaveBeenCalled();
+    }
+    // The other keys still go to the menu when they repeat.
+    fireEvent.keyDown(item('bbbb'), { key: 'ArrowDown', repeat: true });
+    await settled();
+    expect(item('cccc')).toHaveFocus();
+    act(() => item('bbbb').focus());
+    fireEvent.keyDown(item('bbbb'), { key: 'Enter' });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    // With no status nothing changes: a repeat runs the action.
+    await userEvent.click(more());
+    act(() => item('cccc').focus());
+    fireEvent.keyDown(item('cccc'), { key: 'Enter', repeat: true });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['', '  '])('in the menu, a reason of "%s" is none: the action is pending', async (disabledReason) => {
+    const onSelect = vi.fn();
+    render(<Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { onSelect, disabledReason, actionStatus: 'pending' }), action('cccc')]} />);
+    await userEvent.click(more());
+    expect(item('bbbb')).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(item('bbbb'));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['disabled', { disabled: true }],
+    ['disabled with a reason', { disabled: true, disabledReason: 'Why' }],
+  ])('on the line, an outcome is drawn on an action that is %s', (_, unavailable) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const success = drawn('success');
+    render(<Bar actions={[action('aaaa', { icon, actionStatus: 'success', ...unavailable })]} />);
+    expect(shape(screen.getByRole('button', { name: 'aaaa' }))).toBe(success);
+  });
+
+  it.each([
+    ['disabled', { disabled: true }],
+    ['a reason', { disabledReason: 'Why' }],
+  ])('in the menu, %s wins over pending, and an outcome is still drawn', async (_, unavailable) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [idle, , success] = STATUSES.map(drawn);
+    const bar = (actionStatus: AsyncActionStatus) => <Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { icon, actionStatus, ...unavailable }), action('cccc')]} />;
+    const { rerender } = render(bar('pending'));
+    await userEvent.click(more());
+    const row = () => screen.getByRole('menuitem', { name: 'bbbb' });
+    expect(shape(row())).toBe(idle);
+    expect(row()).not.toHaveAttribute('aria-busy');
+    expect(row()).toHaveAttribute('aria-disabled', 'true');
+    rerender(bar('success'));
+    expect(shape(row())).toBe(success);
+    expect(row()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('in the menu, an item without an icon keeps an empty space, and a destructive one its bin', async () => {
+    const danger = (id: string, rest: Partial<ActionBarAction>) => action(id, { tone: 'danger', ...rest });
+    render(<Bar actions={[action('aaaa'), action('bbbb', { overflow: 'always' }), action('cccc', { overflow: 'always', actionStatus: 'idle' }), danger('dddd', { actionStatus: 'pending' }), danger('eeee', { actionStatus: 'pending', icon }), danger('ffff', { actionStatus: 'idle', icon: <span /> }), action('gggg', { overflow: 'always', actionStatus: 'loading' as never })]} />);
+    await userEvent.click(more());
+    expect(item('bbbb').querySelector('svg')).toBeNull();
+    // A value that is no status is none.
+    expect(item('gggg').querySelector('svg')).toBeNull();
+    expect(shape(item('cccc'))).toBe('');
+    // The bin is hidden by an `svg` without the mark (Menu).
+    const unmarked = (name: string) => item(name).querySelectorAll('svg:not([data-rop-menu-danger])').length;
+    // An `icon` that draws no svg is no icon of its own.
+    expect([unmarked('dddd'), unmarked('eeee'), unmarked('ffff')]).toEqual([0, 1, 0]);
   });
 });
