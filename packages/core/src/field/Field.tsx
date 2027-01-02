@@ -191,7 +191,7 @@ export function Field(props: FieldProps) {
     children,
     className,
     style,
-    onFocus,
+    onFocusCapture,
     onBlur,
     ...rest
   } = props;
@@ -266,9 +266,11 @@ export function Field(props: FieldProps) {
           className,
         )}
         style={{ ...SCROLL_MARGIN, ...style }}
-        onFocus={(event) => {
-          setFocused(true);
-          onFocus?.(event);
+        // In the capture phase: the focus that comes back from the sheet of the control is kept from the application
+        // (`keepFromField`), and the Field still has to know. In the sheet itself, which is elsewhere in the page, it is not here.
+        onFocusCapture={(event) => {
+          if (event.currentTarget.contains(event.target)) setFocused(true);
+          onFocusCapture?.(event);
         }}
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);

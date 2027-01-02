@@ -49,7 +49,8 @@ import {
 } from './date-math';
 import { createCalendarFormatters, getWeekStartsOn, resolveLocale } from './locale';
 import { FOCUS_RING_INSET } from '../internal/focus-ring';
-import { CalendarPanel, useIsomorphicLayoutEffect, type ChoiceClick, type PanelItem } from './CalendarPanel';
+import { isSecondTap, type Tap } from '../internal/double-tap';
+import { CalendarPanel, useIsomorphicLayoutEffect, type PanelItem } from './CalendarPanel';
 
 export type { IsoDate, IsoMonth, Weekday } from './date-math';
 
@@ -224,14 +225,6 @@ const ROOT_DISABLED =
 const DAY_SELECTED_DISABLED = 'bg-rop-disabled-surface font-[600] text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
 const DAY_TODAY_UNSELECTED_DISABLED =
   'border-rop-disabled-content text-rop-disabled-content forced-colors:border-[GrayText] forced-colors:text-[GrayText]';
-
-/**
- * Two taps closer than this (ms) are a double tap, the usual double-click time of the systems. Only for touch and pen, where
- * Firefox and Safari count each tap as a single click (`detail` 1); for a mouse, `detail` tells.
- */
-const DOUBLE_TAP_MS = 500;
-/** ... and at most this far apart on each axis (CSS px): a tap farther away is a tap of its own, on the day under it. */
-const DOUBLE_TAP_PX = 24;
 
 const ARROWS = { month: 'M10 3 5 8l5 5', year: 'M8 3 3 8l5 5m5-10L8 8l5 5' };
 
@@ -523,17 +516,15 @@ export const Calendar = /* @__PURE__ */ forwardRef<HTMLDivElement, CalendarProps
   const monthInYear = (value: number) => clampMonth(formatIsoMonth(value, monthNumber), limits);
   // A double click on a month or a year is one choice, but its second click falls on the day that has come under the
   // pointer: it neither selects it nor takes the focus. `chosenBy` is the click that chose, until the next click of its own.
-  const chosenBy = useRef<ChoiceClick | null>(null);
+  const chosenBy = useRef<Tap | null>(null);
   const timed = useRef(false);
-  const isEndOfChoice = ({ detail, timeStamp, clientX: x, clientY: y }: MouseEvent) => {
+  const isEndOfChoice = (event: MouseEvent) => {
     const first = chosenBy.current;
     if (!first) return false;
-    if (!timed.current) return detail > 1;
-    // A click without coordinates (0, 0) is made by a script or an assistive technology, not by a second tap.
-    const tap = detail > 0 && !!(x || y) && timeStamp - first.timeStamp < DOUBLE_TAP_MS;
-    return tap && Math.max(Math.abs(x - first.clientX), Math.abs(y - first.clientY)) <= DOUBLE_TAP_PX;
+    // Firefox and Safari count each tap of a touch or a pen as a single click (`detail` 1); for a mouse, `detail` tells.
+    return timed.current ? event.detail > 0 && isSecondTap(first, event) : event.detail > 1;
   };
-  const choose = (value: number, click: ChoiceClick | null) => {
+  const choose = (value: number, click: Tap | null) => {
     chosenBy.current = click;
     setView('days');
     goToMonth(view === 'months' ? formatIsoMonth(year, value) : monthInYear(value));

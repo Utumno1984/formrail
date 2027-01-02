@@ -1,6 +1,6 @@
 // The Combobox with its options in the sheet of a phone (#802). What needs a layout is in `e2e/combobox-sheet.spec.ts`.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { StrictMode, useState, type ComponentProps, type ReactNode } from 'react';
+import { Activity, StrictMode, useState, type ComponentProps, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Field } from '../field/Field';
 import type * as PickerParts from '../internal/picker-parts';
@@ -104,6 +104,8 @@ describe('Combobox in the sheet', () => {
           }}
           onInput={hear}
           onBeforeInput={hear}
+          onCompositionUpdate={hear}
+          onCut={hear}
           onKeyDown={hear}
           onKeyUp={hear}
           onCompositionStart={hear}
@@ -122,8 +124,12 @@ describe('Combobox in the sheet', () => {
     fireEvent.change(search(), { target: { value: 'p' } });
     fireEvent.keyUp(search(), { key: 'p' });
     fireEvent.compositionStart(search());
+    fireEvent.compositionUpdate(search());
     fireEvent.compositionEnd(search());
     fireEvent.paste(search());
+    fireEvent.cut(search());
+    // React makes its `onBeforeInput` from this one.
+    fireEvent(search(), Object.assign(new Event('textInput', { bubbles: true }), { data: 'p' }));
     expect(screen.getAllByRole('option')).toHaveLength(3);
     expect(container.querySelector('form')).toHaveAttribute('data-dirty', 'false');
     expect(heard).toEqual([]);
@@ -272,8 +278,8 @@ describe('Combobox in the sheet', () => {
   it('a text that no key announced goes to the search, once; a deletion and a space do nothing, and no form hears', () => {
     const onChange = vi.fn();
     render(
-      <form onChange={onChange}>
-        <Carrier initial="alpine" />
+      <form onChange={onChange} onInput={onChange}>
+        <Carrier initial="alpine" onInput={onChange} />
       </form>,
     );
     act(() => field().focus());
@@ -292,6 +298,79 @@ describe('Combobox in the sheet', () => {
     fireEvent.input(field(), { target: { value: 'Alpine Freightp' }, data: 'p' });
     expect(search()).toHaveValue('po');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('the list next to the field: its text is heard as before', () => {
+    const onInput = vi.fn();
+    render(
+      <form onInput={onInput}>
+        <Carrier presentation="popover" onInput={onInput} />
+      </form>,
+    );
+    fireEvent.input(field(), { target: { value: 'p' } });
+    expect(onInput).toHaveBeenCalledTimes(2);
+  });
+
+  it('a handler of the application that prevents the default keeps it closed: a key, a click', () => {
+    const prevent = (event: { preventDefault: () => void }) => event.preventDefault();
+    render(<Carrier onKeyDown={prevent} onClick={prevent} />);
+    act(() => field().focus());
+    press(field(), 'p');
+    press(field(), 'ArrowDown');
+    expect(sheet()).toBeNull();
+    fireEvent.click(field());
+    expect(sheet()).toBeNull();
+  });
+
+  it('what is pressed in the sheet is no press of a card around the field', () => {
+    const onPress = vi.fn();
+    render(
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- it stands for a card that is pressed as a whole
+      <div onClick={onPress} onMouseDown={onPress} onPointerDown={onPress}>
+        <Carrier clearOnEmpty initial="alpine" />
+      </div>,
+    );
+    open();
+    expect(onPress).toHaveBeenCalledTimes(1);
+    onPress.mockClear();
+    for (const el of [search(), screen.getByRole('option', { name: 'Danube Shipping' }), screen.getByRole('button', { name: 'Close: Carrier' })]) {
+      fireEvent.pointerDown(el);
+      fireEvent.mouseDown(el);
+      fireEvent.click(el);
+    }
+    expect(sheet()).toBeNull();
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  it('the list of another search starts from its first row', () => {
+    render(<Carrier />);
+    open();
+    const scroller = within(screen.getByRole('dialog')).getByRole('listbox').parentElement!;
+    scroller.scrollTop = 80;
+    type('l');
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it('the active row is the one of the search: the field, behind the sheet, names none', () => {
+    render(<Carrier />);
+    open();
+    press(search(), 'ArrowDown');
+    expect(search()).toHaveAttribute('aria-activedescendant');
+    expect(field()).not.toHaveAttribute('aria-activedescendant');
+  });
+
+  it('a text emptied in the list next to the field, then the sheet: Enter in the empty search clears nothing', () => {
+    const onValueChange = vi.fn();
+    const props = { initial: 'alpine', clearOnEmpty: true, onValueChange };
+    const { rerender } = render(<Carrier {...props} presentation="popover" />);
+    open();
+    fireEvent.change(field(), { target: { value: '' } });
+    press(field(), 'Escape');
+    rerender(<Carrier {...props} presentation="sheet" />);
+    fireEvent.click(field());
+    press(search(), 'Enter');
+    expect(sheet()).not.toBeNull();
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   it('asks for no keyboard on the field, unless the field cannot open: then it is as it was', () => {
@@ -424,6 +503,8 @@ describe('Combobox in the sheet', () => {
     expect(region).toBeEmptyDOMElement();
     type('zz');
     expect(region).toHaveTextContent('No carriers');
+    // Not by the one of the page too.
+    expect(screen.getAllByRole('status', { hidden: true }).filter((el) => el.textContent)).toEqual([region]);
     expect(options()).toEqual([]);
     expect(within(screen.getByRole('dialog')).getByRole('status')).toBe(region);
     fireEvent.click(screen.getAllByRole('button', { name: 'Clear search' }).at(-1)!);
@@ -526,6 +607,13 @@ describe('Combobox in the sheet', () => {
       rerender(<Carrier />);
       expect(sheet()).toBeNull();
     });
+
+    it('disabled by its own prop with the list next to the field open: that one is as it was before the sheet', () => {
+      const { rerender } = render(<Carrier presentation="popover" />);
+      open();
+      rerender(<Carrier presentation="popover" disabled />);
+      expect(field()).toHaveAttribute('aria-expanded', 'true');
+    });
   });
 
   describe('the focus that the page hears', () => {
@@ -591,6 +679,53 @@ describe('Combobox in the sheet', () => {
       await end();
       expect(field()).toHaveFocus();
       expect(take()).toEqual(FOCUS);
+    });
+
+    it('hidden by `<Activity>` while the sheet leaves: shown again, the next focus is heard', async () => {
+      const { end } = withExit();
+      const shown = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{page()}</Activity>;
+      const { rerender } = render(shown('visible'));
+      open();
+      press(search(), 'Escape');
+      rerender(shown('hidden'));
+      await end();
+      act(() => (document.activeElement as HTMLElement).blur());
+      take();
+      rerender(shown('visible'));
+      await settle();
+      act(() => field().focus());
+      expect(take()).toEqual(FOCUS);
+    });
+
+    it('the Field knows that it has the focus again, and keeps clear of a keyboard, also when one came with the sheet', async () => {
+      const target = new EventTarget();
+      const view = Object.assign(target, { height: 768, width: 400, offsetTop: 0, scale: 1 });
+      vi.stubGlobal('visualViewport', view);
+      vi.stubGlobal('innerHeight', 768);
+      const keyboard = (height: number) => {
+        view.height = 768 - height;
+        act(() => void target.dispatchEvent(new Event('resize')));
+      };
+      const inset = () => document.documentElement.style.getPropertyValue('--rop-keyboard-inset');
+      const onFocusCapture = vi.fn();
+      render(
+        <Field label="Carrier" onFocusCapture={onFocusCapture}>
+          <Carrier />
+        </Field>,
+      );
+      open();
+      expect(onFocusCapture).toHaveBeenCalled();
+      keyboard(300);
+      // In the sheet it is not the Field's.
+      act(() => screen.getByRole('button', { name: 'Close: Carrier' }).focus());
+      expect(inset()).toBe('');
+      press(search(), 'Escape');
+      await settle();
+      expect(field()).toHaveFocus();
+      keyboard(200);
+      expect(inset()).toBe('200px');
+      act(() => field().blur());
+      expect(inset()).toBe('');
     });
 
     it('disabled while open, the field does not get the focus back: the next one is heard', async () => {

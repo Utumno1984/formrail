@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react';
+import type { Tap } from '../internal/double-tap';
 import { cn } from '../utils/cn';
 import { isGridNavigationKey, type GridNavigationKey } from './date-math';
 
@@ -16,9 +17,6 @@ export interface PanelItem {
   small?: boolean;
 }
 
-/** Of the click that chose: when and where it was, to tell the second tap of a double tap. */
-export type ChoiceClick = Pick<MouseEvent, 'timeStamp' | 'clientX' | 'clientY'>;
-
 interface CalendarPanelProps {
   columns: number;
   /** In order, row by row; `null` = an empty cell. */
@@ -33,8 +31,8 @@ interface CalendarPanelProps {
   opener: RefObject<HTMLButtonElement | null>;
   /** Where a key moves the focus (the owner may turn the page), or the same value. */
   onMove: (from: number, index: number, key: GridNavigationKey, rtl: boolean, columns: number) => number;
-  /** `click`: the click that chose, `null` when chosen with a key. */
-  onChoose: (value: number, click: ChoiceClick | null) => void;
+  /** With the click that chose, for the second tap of a double tap; `null` for a key. */
+  onChoose: (value: number, click: Tap | null) => void;
   classes: { cell: string; face: string; available: string; underPointer: string; unavailable: string; current: string };
 }
 
@@ -83,7 +81,7 @@ export function CalendarPanel(props: CalendarPanelProps) {
     const cell = (target as HTMLElement).closest<HTMLElement>('[data-value]');
     return cell ? Number(cell.dataset.value) : null;
   };
-  const choose = (value: number | null, click: ChoiceClick | null) => {
+  const choose = (value: number | null, click: Tap | null) => {
     if (value !== null && !disabled && !find(value)?.unavailable) onChoose(value, click);
   };
   const handleKeyDown = (event: KeyboardEvent) => {

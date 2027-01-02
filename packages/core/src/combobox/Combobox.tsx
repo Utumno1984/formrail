@@ -377,24 +377,26 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
         if (blocked || event.defaultPrevented || !(typed || LIST_KEYS.has(event.key))) return;
         // A character goes to the search, which has the focus by the time it is written.
         if (!typed) event.preventDefault();
-        openInGesture(openSheet, searchRef, fieldRef);
+        openInGesture(event, openSheet, searchRef, fieldRef);
         return;
       }
       if (shown ? isNavigationKey(event.key) : LIST_OPENING_KEYS.has(event.key)) setKeyActive(true);
     },
+    // A text written on the field is for the search (below): no event of the field, nor of a form around it.
+    onInput: inSheet ? keepFromField : rest.onInput,
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
       if (!inSheet) return;
       keepFromField(event);
       // A text that no key announced (some Android keyboards say only "229", a paste): it is for the search too.
       const { data } = event.nativeEvent as InputEvent;
       if (isOpen || !data?.trim()) return;
-      openInGesture(openSheet, searchRef, fieldRef);
+      openInGesture(event, openSheet, searchRef, fieldRef);
       combobox.getSearchProps().onValueChange(data);
     },
     onClick: (event: MouseEvent<HTMLInputElement>) => {
       rest.onClick?.(event);
       if (event.defaultPrevented || blocked) return;
-      if (inSheet) openInGesture(openSheet, searchRef, fieldRef);
+      if (inSheet) openInGesture(event, openSheet, searchRef, fieldRef);
       else combobox.open();
     },
   });

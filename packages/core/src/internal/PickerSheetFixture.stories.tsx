@@ -160,9 +160,9 @@ function Picker(args: FixtureArgs) {
           value={value.join(', ')}
           onChange={() => undefined}
           data-form={presentation}
-          onClick={() => openInGesture(show, first, fieldRef)}
+          onClick={(event) => openInGesture(event, show, first, fieldRef)}
           onKeyDown={(event: KeyboardEvent) => {
-            if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) openInGesture(show, searchRef, fieldRef);
+            if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) openInGesture(event, show, searchRef, fieldRef);
           }}
         />
         <PickerSheet

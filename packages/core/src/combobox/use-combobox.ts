@@ -124,7 +124,9 @@ export interface ComboboxState<T> extends UseComboboxReturn<T> {
  *   "no results".
  */
 export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxReturn<T> {
-  return useComboboxCore(options);
+  const { getInputProps, getListboxProps, getOptionProps, isOpen, activeIndex, filteredItems, selectedItem, inputValue, open, close, reset } =
+    useComboboxCore(options);
+  return { getInputProps, getListboxProps, getOptionProps, isOpen, activeIndex, filteredItems, selectedItem, inputValue, open, close, reset };
 }
 
 /**
@@ -294,7 +296,8 @@ function useComboboxCore<T>(
         if (!isOpen) break;
         event.preventDefault();
         if (activeIndex >= 0) selectItem(filteredItems[activeIndex]!);
-        else if (typedText !== null && inputValue === '') {
+        // (Not from a search of its own: what was typed in the input before is not what Enter is about there.)
+        else if (query === undefined && typedText !== null && inputValue === '') {
           // Emptied text with no option to pick: clears the selection (`clearOnEmpty`) or restores it.
           revertText();
           close();
@@ -445,7 +448,7 @@ function useComboboxCore<T>(
     open,
     close,
     reset,
-    // Not in the public type: for `useComboboxState`.
+    // Not public: for `useComboboxState`.
     inputRef,
     composing,
     onKeyDown,
