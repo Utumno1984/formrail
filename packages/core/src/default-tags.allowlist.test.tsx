@@ -374,7 +374,7 @@ const PROBES: Record<string, Probe> = {
     file: 'object-page/ObjectPageFooter.tsx',
     prop: 'toneLabel',
     check: (tag) => {
-      const observed = (['error', 'success', 'info'] as const).map((tone) => {
+      const observed = (['error', 'success', 'info', 'warning'] as const).map((tone) => {
         const { unmount } = render(
           <ObjectPage>
             <ObjectPageFooter visible message="m" messageTone={tone} />

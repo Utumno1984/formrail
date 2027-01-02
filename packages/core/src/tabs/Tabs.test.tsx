@@ -1,6 +1,7 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetRtlScrollType, rtlScrollType, type RtlScrollType } from '../internal/rtl-scroll';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -1003,5 +1004,55 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     rerender(<Demo tabs={['a', 'c', 'd']} />);
     await act(async () => {});
     expect(calls).toEqual(['unobserve Tab b']);
+  });
+});
+
+describe('TabsTrigger: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the tab works', async ({ value }) => {
+    const onValueChange = vi.fn();
+    const tabs = (props: { disabledReason?: string | false | null | undefined }) => (
+      <Tabs defaultValue="a" onValueChange={onValueChange}>
+        <TabsList aria-label="Parts">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" {...props}>
+            B
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">First</TabsContent>
+        <TabsContent value="b">Second</TabsContent>
+      </Tabs>
+    );
+    render(tabs({}));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(tabs({ disabledReason: value }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    await userEvent.click(screen.getByRole('tab', { name: 'B' }));
+    expect(onValueChange).toHaveBeenCalledWith('b');
+  });
+});
+
+describe('TabsTrigger: a reason that comes and goes', () => {
+  it('keeps the same node and the focus', () => {
+    const tabs = (disabledReason: string | undefined) => (
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Parts">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" disabledReason={disabledReason}>
+            B
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">First</TabsContent>
+        <TabsContent value="b">Second</TabsContent>
+      </Tabs>
+    );
+    const { rerender } = render(tabs(undefined));
+    const tab = screen.getByRole('tab', { name: 'B' });
+    act(() => tab.focus());
+    for (const reason of ['Not yet', undefined]) {
+      rerender(tabs(reason));
+      expect(screen.getByRole('tab', { name: 'B' })).toBe(tab);
+      expect(tab).toHaveFocus();
+    }
   });
 });

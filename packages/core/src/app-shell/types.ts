@@ -23,8 +23,11 @@ export interface AppDescriptor {
   href?: string;
   /** The app is visible but cannot be opened. It stays focusable, so that `disabledReason` can be read. */
   disabled?: boolean;
-  /** Why the app cannot be opened: shown on the tile and linked to it with `aria-describedby`. */
-  disabledReason?: string;
+  /**
+   * Why the app cannot be opened: shown on the tile and linked to it with `aria-describedby`.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   */
+  disabledReason?: string | false | null | undefined;
 }
 
 /**

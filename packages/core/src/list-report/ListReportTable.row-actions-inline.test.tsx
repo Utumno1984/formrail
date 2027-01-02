@@ -1,3 +1,4 @@
+import { NO_REASONS } from '../../test/helpers/no-reason';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type Dispatch, type SetStateAction } from 'react';
@@ -678,5 +679,19 @@ describe('ListReportTable rowActions - disabledReason', () => {
       const names = [root, ...root.querySelectorAll('*')].flatMap((n) => n.getAttributeNames().map((a) => a.toLowerCase()));
       expect(names).not.toContain('disabledreason');
     }
+  });
+});
+
+describe('inline row actions: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name leaves the button available, and it works', async ({ value }) => {
+    const onSelect = vi.fn();
+    render(
+      <Host rows={ROWS.slice(0, 1)} rowActionsInline={1} rowActions={() => [{ id: 'edit', label: 'Edit', icon: pencil, onSelect, disabledReason: value }]} />,
+    );
+    const button = inlineButton('REC-0001', 'Edit');
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).not.toHaveAttribute('aria-describedby');
+    await userEvent.click(button);
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

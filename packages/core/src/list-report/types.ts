@@ -324,9 +324,10 @@ export interface ListReportRowAction {
    * - the menu item stays reachable with the arrow keys (it explains itself), is `aria-disabled`, shows the reason as
    *   secondary text and is described by it (see `MenuItem` `disabledReason`).
    *
-   * Plain text only. `undefined`, a non-string and a blank string count as no reason.
+   * Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /** `danger`: a destructive action (the item's danger tone). Default `'default'`. */
   tone?: 'default' | 'danger';
 }

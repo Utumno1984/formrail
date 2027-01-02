@@ -450,6 +450,8 @@ test.describe('Object Page footer: actions that do not fit', () => {
       [768, 'five', '3+invalid+fields', 'error', true],
       [768, 'five', LONG_MESSAGE, 'error', true],
       [768, 'five', LONG_MESSAGE, 'info', true],
+      [768, 'three', LONG_MESSAGE, 'warning', false],
+      [768, 'five', LONG_MESSAGE, 'warning', true],
       [667, 'longer', LONG_MESSAGE, 'error', true],
     ] as const) {
       await open(page, width, 700, `actions:${set};messageTone:${tone};message:${message}`);
@@ -560,13 +562,31 @@ test.describe('Object Page footer: actions that do not fit', () => {
     const { actions } = await measure(page);
     // The padding of the bar, the actions with their gaps and the gap to the message: what is left is its room.
     const taken = 48 + actions.reduce((sum, a) => sum + a.width, 0) + 8 * (actions.length - 1) + 16;
-    for (const tone of ['info', 'error']) {
+    for (const tone of ['info', 'warning', 'error']) {
       for (const [room, above] of [[268, true], [276, false]] as const) {
         const width = Math.round(taken + room);
         await open(page, width, 700, `actions:five;messageTone:${tone};message:${LONG_MESSAGE}`);
         const m = await measure(page);
         expect(m.text!.bottom <= Math.min(...m.actions.map((a) => a.top)), `${tone}, ${room}px of room`).toBe(above);
       }
+    }
+  });
+
+  // One line in every tone but `error`: the tone changes no height. Below 640px a message gives its row a height
+  // (without one the row has none), from 640px the bar is the same with no message too.
+  test('no message, info, success and warning, short and long: one height of the bar @engines', async ({ page }) => {
+    for (const width of [375, 768, 1280]) {
+      await open(page, width, 700, 'actions:two');
+      const resting = (await measure(page)).bar.height;
+      const heights = new Set<number>();
+      for (const tone of ['info', 'success', 'warning']) {
+        for (const message of ['Saved', LONG_MESSAGE]) {
+          await open(page, width, 700, `actions:two;messageTone:${tone};message:${message}`);
+          heights.add((await measure(page)).bar.height);
+        }
+      }
+      expect(heights.size, `${width}px: ${[...heights]}`).toBe(1);
+      if (width >= 640) expect([...heights], `${width}px`).toEqual([resting]);
     }
   });
 
