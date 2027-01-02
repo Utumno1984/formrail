@@ -116,7 +116,19 @@ test.describe('labelDisplay: the compact form', () => {
         const s = getComputedStyle(el);
         return [s.backgroundColor, s.color, s.borderTopColor, s.borderTopWidth, s.borderTopLeftRadius, s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset];
       });
-    for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
+    const variants = ['primary', 'secondary', 'ghost', 'danger'];
+    // The keyboard before any press: after one, WebKit and Firefox no longer take the next focus for the keyboard's.
+    for (const variant of variants) {
+      const looks: string[][] = [];
+      for (const form of ['plain', 'auto']) {
+        await keyboardFocus(page, page.getByTestId(`${form}-${variant}`));
+        looks.push(await look(page.getByTestId(`${form}-${variant}`)));
+      }
+      expect(looks[1], `${variant}, focused`).toEqual(looks[0]);
+      expect(looks[1]![5], `${variant}: a focus line`).not.toBe('none');
+    }
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    for (const variant of variants) {
       const seen: string[][][] = [];
       for (const form of ['plain', 'auto']) {
         const button = page.getByTestId(`${form}-${variant}`);
@@ -127,12 +139,10 @@ test.describe('labelDisplay: the compact form', () => {
         looks.push(await look(button));
         await page.mouse.up();
         await page.mouse.move(0, 0);
-        await keyboardFocus(page, button);
-        looks.push(await look(button));
         seen.push(looks);
       }
       expect(seen[1], variant).toEqual(seen[0]);
-      expect(seen[1]![3]![5], `${variant}: a focus line`).not.toBe('none');
+      expect(seen[1]![1], `${variant}: the hover is seen`).not.toEqual(seen[1]![0]);
     }
   });
 
