@@ -4,6 +4,7 @@ import controlsCss from '../styles/controls.css?raw';
 import buttonSource from './Button.tsx?raw';
 import checkboxSource from '../checkbox/Checkbox.tsx?raw';
 import listStylesSource from '../list-report/list-report-table-styles.ts?raw';
+import scrollEdgesSource from '../internal/scroll-edges.tsx?raw';
 import objectPageStylesSource from '../object-page/object-page-styles.ts?raw';
 
 // The component classes of Button and Checkbox (#1112, part 6b) hold, through `@apply`, exactly the state and variant
@@ -204,6 +205,14 @@ const expected: Record<string, string> = {
     'sm:flex-auto sm:[&:has(>button)]:basis-68 ' +
     'sm:[&:not(:has(>button))>*]:min-w-full sm:[&:not(:has(>button))>*]:max-w-68',
   'rop-op-section-title': 'max-sm:[&:is(h2)]:text-rop-title-sm',
+  // A list that scrolls sideways, of Tabs and of the Anchor Bar (#1188): its line and its edge indicators.
+  'rop-scroll-edges':
+    'relative isolate flex min-w-0 shrink-0 flex-col ' +
+    'before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:border-b-2 before:border-rop-border-subtle forced-colors:before:border-[CanvasText]!',
+  'rop-scroll-edge':
+    'absolute top-0 bottom-0.5 z-rop-sticky flex w-[48px] cursor-pointer select-none items-center text-rop-text-muted ' +
+    'from-rop-surface from-50% to-transparent ' +
+    'forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden',
 };
 
 describe('the component classes of Button and Checkbox (styles/controls.css)', () => {
@@ -223,6 +232,7 @@ describe('the component classes of Button and Checkbox (styles/controls.css)', (
       // Its code only: a comment that names a class is not a use of it.
       ...[...listStylesSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
       ...[...objectPageStylesSource.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-op-[\w-]*)/g)].map((m) => m[1]!),
+      ...[...scrollEdgesSource.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-scroll-edge[\w-]*)/g)].map((m) => m[1]!),
     ]);
     expect([...used].sort()).toEqual(Object.keys(expected).sort());
   });
