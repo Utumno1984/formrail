@@ -117,7 +117,7 @@ const expected: Record<string, string> = {
     'max-sm:[&:has(+*_[data-rop-overflow-more]:only-child)>:first-child]:max-w-[max(8rem,(16rem-100cqi)*9999)] ' +
     'sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
-    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)]:min-w-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask)-1px)*9999,100cqi)] ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)]:min-w-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask)-0.1px)*9999,100cqi)] ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:min-w-full ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:max-w-[calc(min(var(--rop-object-page-title-ask),max(1px,(var(--rop-object-page-header-row,99rem)-2rem-16px)*9999))-var(--rop-object-page-title-pad,0px))]! ' +
     'sm:[&:has(>*>.rop-op-header-lead)]:basis-88 sm:[&:has(+*_.rop-op-actions)]:basis-[content]! ' +
@@ -137,7 +137,7 @@ const expected: Record<string, string> = {
     'print:before:hidden! not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask,0px)-1px)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
+    'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask,0px)-0.1px)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +

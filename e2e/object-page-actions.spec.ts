@@ -307,6 +307,21 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     }
   }
 
+  test('no label wraps beside the title for a fraction of a pixel, at any width about the one where the title leaves the row @engines', async ({ page }) => {
+    await size(page, 364, 667);
+    await gotoStory(page, DATA, 'back:!true;title:Record REC-0042');
+    await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', 'Approve and pay!', 'Delete~'] });
+    const forms = new Set<boolean>();
+    for (let width = 364; width <= 386; width += 1) {
+      await size(page, width, 667);
+      await condense(page);
+      const seen = await row(page);
+      expect(seen.lines, `${width}px`).toBe(1);
+      forms.add(seen.own);
+    }
+    expect(forms.size, 'precondition: both forms').toBe(2);
+  });
+
   test('the one row gives the actions more than half of it before a label wraps @engines', async ({ page }) => {
     await size(page, 412, 830);
     await gotoStory(page, DATA);
