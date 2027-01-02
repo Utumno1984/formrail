@@ -632,13 +632,14 @@ describe('PickerSheet', () => {
         /** Options as they are: no button, and nothing that takes the focus. */
         const withOptions = (init?: PointerEventInit) => {
           const parts = pressed(init);
-          const [first, second] = ['First', 'Second'].map((text) => {
+          const add = (text: string) => {
             const option = document.createElement('div');
             option.setAttribute('role', 'option');
             option.innerHTML = `<b>${text}</b><i></i>`;
             parts.list.append(option);
             return option;
-          }) as [HTMLElement, HTMLElement];
+          };
+          const [first, second] = [add('First'), add('Second')];
           const down = (el: Element, pointerId: number, isPrimary = true) => fireEvent.pointerDown(el, { pointerId, isPrimary });
           const up = (el: Element, pointerId: number) => fireEvent.pointerUp(el, { pointerId });
           return { ...parts, first, second, down, up };
@@ -670,6 +671,17 @@ describe('PickerSheet', () => {
           down(first.querySelector('b')!, 3);
           up(first, 3);
           expect(clickOn(first.querySelector('i')!)).toBe(true);
+        });
+
+        it('two buttons are two controls, and the search is another', () => {
+          const { row, done, close, down, up } = withOptions();
+          up(row, 1);
+          clickOn(row);
+          for (const [from, to] of [[close, done], [done, close], [searchBox(), done]] as const) {
+            down(from, 2);
+            up(to, 2);
+            expect(clickOn(to)).toBe(false);
+          }
         });
 
         it('what an earlier press was on does not count', () => {
