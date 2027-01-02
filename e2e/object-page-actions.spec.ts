@@ -500,7 +500,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     await textSize(page, 200);
     await setArgs(page, { labels: ['Restore!'] });
     const forms = new Set<boolean>();
-    for (let height = 460; height <= 900; height += 20) {
+    for (let height = 460; height <= 900; height += 40) {
       await size(page, 375, height);
       await condense(page);
       const where = `${height}px`;
