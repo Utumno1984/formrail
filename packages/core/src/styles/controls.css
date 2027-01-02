@@ -52,6 +52,16 @@
   @apply rop-toggled:bg-rop-error-active;
 }
 
+/* Button with `labelDisplay="auto"`, in the compact form: a square as high as one line of its text, whose label takes no room
+ * but stays in the accessible name. The height weighs nothing, so a consumer height sets the side; the rest is written twice
+ * (`&&`) to win over the width, padding and flex utilities of a consumer in the same layer, and no maximum is set, so an inline
+ * width wins; `flex` is written four times, over the rule of the Object Page that makes its actions share a phone's line. The label stays in the flow (1px
+ * that its margin takes back): placed out of it, it would need a positioned button, and could add to a scroll area.
+ * `--rop-label-hidden` tells the hint (internal/reason-hint.tsx) which form this is. */
+@utility rop-btn-auto {
+  @apply rop-compact:[--rop-label-hidden:1] rop-compact:[:where(&)]:h-[calc(max(--spacing(5),var(--text-rop-label--line-height))+var(--rop-btn-pad))] rop-compact:[&&]:aspect-square rop-compact:[&&]:w-min rop-compact:[&&]:min-w-0 rop-compact:[&&&&]:flex-none rop-compact:[&&]:justify-center rop-compact:[&&]:gap-0 rop-compact:[&&]:p-0 rop-compact:[&&>span]:me-[-1px] rop-compact:[&&>span]:size-px rop-compact:[&&>span]:min-h-0 rop-compact:[&&>span]:overflow-hidden rop-compact:[&&>span]:whitespace-nowrap rop-compact:[&&>span]:[clip-path:inset(50%)] rop-compact:[&&>span~*]:hidden;
+}
+
 /* Button: a ghost `inline` button pressed. */
 @utility rop-btn-ghost-inline-pressed {
   @apply not-disabled:not-aria-disabled:active:bg-rop-surface-pressed not-disabled:not-aria-disabled:active:text-rop-primary-text-active;

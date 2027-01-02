@@ -51,6 +51,16 @@
   }
 }
 
+/* Every pointer is precise and can hover: no touch screen, not even as a second input. A finger cannot open the hint that
+   names a button whose label is hidden. Not in print. */
+@custom-variant rop-compact {
+  @media screen and (hover: hover) and (pointer: fine) {
+    @media not all and (any-pointer: coarse) {
+      @slot;
+    }
+  }
+}
+
 @theme static {
   /* Semantic colors */
   --color-rop-text: #1d2d3e;
