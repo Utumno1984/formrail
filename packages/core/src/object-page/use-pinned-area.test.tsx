@@ -712,6 +712,25 @@ describe('usePinnedArea', () => {
         expect([top, written]).toEqual([300, [300]]);
       });
 
+      it('the same when the window grows and the header, condensed until then, fits', () => {
+        phone = false;
+        clientHeight = 300;
+        render(<Page />);
+        watchers[0]!.report(false);
+        expect(isCondensed()).toBe(true);
+        let top = 300;
+        const written: number[] = [];
+        Object.defineProperty(scrollerElement(), 'scrollTop', { configurable: true, get: () => top, set: (value: number) => written.push((top = value)) });
+        const remove = Element.prototype.removeAttribute;
+        vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, name) {
+          if (name === 'data-object-page-condensed' && this.getAttribute(name) === '') top += 104;
+          remove.call(this, name);
+        });
+        clientHeight = 600;
+        resize();
+        expect([isCondensed(), top, written]).toEqual([false, 300, [300]]);
+      });
+
       it('a header as short as the row stays natural, and nobody watches it', () => {
         render(<Page actions={false} />);
         expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });

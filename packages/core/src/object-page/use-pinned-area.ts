@@ -184,6 +184,13 @@ export function usePinnedArea(
     };
     /** How far the end of the content is: a condensed header that takes another height must not move it. */
     const end = () => scroller.scrollHeight - scroller.scrollTop;
+    // Puts the page back at that distance from its end. Nothing is written when it is there already: a write would end a smooth
+    // scroll. The header is as tall in all its forms, so a change of form moves nothing; WebKit takes it for content that moved
+    // when the header is a size container (actions given as data), and scrolls a page that is near its end.
+    const keep = (from: number) => {
+      const moved = end() - from;
+      if (moved) scroller.scrollTop += moved;
+    };
     const isCondensed = () => header?.hasAttribute(CONDENSED_ATTR);
     /** Where the row of actions was when the focused action was last brought into view. */
     let left = 0;
@@ -278,7 +285,9 @@ export function usePinnedArea(
         away = tall - inset - headerHeight;
         // It seems to fit: measured in its natural form, which it is about to take.
         if (!row && !fresh) {
+          held = end();
           header.removeAttribute(CONDENSED_ATTR);
+          keep(held);
           return measure(false, before);
         }
         set(RESERVED_VAR, row && reserved, header);
@@ -291,10 +300,7 @@ export function usePinnedArea(
           header.setAttribute(CONDENSED_ATTR, '');
         } else header.removeAttribute(CONDENSED_ATTR);
         placed ||= place;
-        // The header is as tall in both forms, so the instant in the other one moves nothing. WebKit takes it for content that moved
-        // when the header is a size container (actions given as data), and goes to the end of a page that is near it.
-        held &&= end() - held;
-        if (held) scroller.scrollTop += held;
+        if (held) keep(held);
       }
       set(HEADER_AWAY_VAR, away);
       const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
@@ -309,8 +315,7 @@ export function usePinnedArea(
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
       // A browser with scroll anchoring does it by itself, and a write would end a smooth scroll. At the top of the page
       // nobody does: the title is whole there.
-      const moved = before && end() - before;
-      if (moved && scroller.scrollTop && !('overflowAnchor' in scroller.style)) scroller.scrollTop += moved;
+      if (before && scroller.scrollTop && !('overflowAnchor' in scroller.style)) keep(before);
       reveal(place);
       // Condensed by the position read above, which may still be corrected (here, or by the browser): the old observer has
       // already told that the header is in view and would not tell it again. A new one does.
