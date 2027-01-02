@@ -4,6 +4,7 @@ import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
 import { hasContent, textOf } from '../internal/react-nodes';
+import { CLOSE_TOUCH_AREA } from '../internal/touch-area';
 import { cn } from '../utils/cn';
 
 export type MessageStripTone = 'info' | 'success' | 'warning' | 'error';
@@ -94,7 +95,7 @@ export const MessageStrip = /* @__PURE__ */ forwardRef<HTMLDivElement, MessageSt
         {hasContent(children) ? <div>{children}</div> : null}
       </div>
       {onDismiss ? (
-        <Button size="icon-xs" variant="ghost" aria-label={closeName} onClick={onDismiss} className="-my-0.5 -mr-1">
+        <Button size="icon-xs" variant="ghost" aria-label={closeName} onClick={onDismiss} className={`-my-0.5 -mr-1 ${CLOSE_TOUCH_AREA}`}>
           {internalIcons.close}
         </Button>
       ) : null}

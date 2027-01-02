@@ -2,6 +2,7 @@ import {
   forwardRef,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -160,7 +161,8 @@ export interface NumberInputProps extends Omit<
    * Classes for the input, merged with its own: a conflicting class wins. Margin and placement utilities go on the root
    * instead, the row around the input and its steppers, so the margin is around the whole control and the place in the
    * parent is the control's. Width utilities (`w-*`, `min-w-*`, `max-w-*`) stay on the input, and the steppers stay on
-   * its end edge. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the
+   * its end edge. The end padding is the component's under a coarse pointer, where the steppers are wider: a `pe-*` has no
+   * effect there. A margin set in another way (`style`, a class of your own) has no effect. A variant that reads the
    * state of the input (`focus:`, `disabled:`) reads the root instead, so it never matches and its negation always
    * does.
    */
@@ -173,10 +175,12 @@ export interface NumberInputProps extends Omit<
 // Full width by default (#1076): in the row below nothing stretches it, so the width is that same stretch size (not
 // `100%`, which would let a table cell squeeze it to its padding); a consumer width class replaces it in `cn()`. The end
 // padding is at least 60px, as the steppers are at least 24px wide whatever the root font size. `m-0!`: a margin set in
-// another way than a class (#1099) would move the input away from its steppers.
+// another way than a class (#1099) would move the input away from its steppers. Under a coarse pointer the end padding is
+// the two steppers, at their width there (see `ROOT`), and 3px: a consumer `pe-*` does not replace it, as the text would
+// go under them.
 const INPUT = /* @__PURE__ */ (() =>
   'block w-[var(--rop-fill-max-w,100%)] max-w-[var(--rop-fill-max-w,100%)] supports-[max-width:-webkit-fill-available]:[--rop-fill-max-w:-webkit-fill-available] supports-[max-width:-moz-available]:[--rop-fill-max-w:-moz-available] supports-[max-width:stretch]:[--rop-fill-max-w:stretch] ' +
-  'm-0! min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
+  'm-0! min-w-0 rounded-rop-md border border-rop-border bg-rop-surface ps-3 pe-[max(3.75rem,60px)] pointer-coarse:pe-[calc(2*var(--rop-stepper)+3px)] font-rop-sans text-rop-control-responsive text-rop-text ' +
   'placeholder:text-rop-text-muted ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INVALID + ' ' +
   'read-only:bg-rop-readonly-surface read-only:not-disabled:border-dashed ' +
   'disabled:cursor-not-allowed disabled:border-rop-disabled-content disabled:bg-rop-disabled-surface disabled:text-rop-disabled-content disabled:placeholder:text-rop-disabled-content forced-colors:disabled:text-[GrayText] forced-colors:disabled:border-[GrayText]')();
@@ -189,17 +193,29 @@ const SIZE_CLASS: Record<NumberInputSize, string> = {
 // classes go on this row instead (#1099): on the input a margin would move it away from the steppers. As tall as the
 // input, also in a taller stretched cell. Positioned, so the whole field paints after the in-flow content next to it (a
 // help text under it), not only its steppers.
-const ROOT = 'relative flex h-fit min-w-0 max-w-full';
+// The width of a stepper under a coarse pointer (#725): 44px, the touch target of WCAG 2.5.5, where the field keeps room for
+// five digits next to the two of them (153px and up at the default text size); in a narrower field what is left, never
+// under 24px. Every digit in sight stays out of them: a tap on the text puts the caret there. The other terms are the start
+// padding, the two borders and the 3px after the text. The width of the field is measured (see `WIDTH`).
+const WIDTH = '--rop-number-input-width';
+const ROOT =
+  'relative flex h-fit min-w-0 max-w-full ' +
+  'pointer-coarse:[--rop-stepper:clamp(24px,calc((var(--rop-number-input-width,999px)-0.75rem-5px-3*var(--text-rop-control-touch))/2),44px)]';
 // Never shorter than a 24px stepper and its 3px above and below, which makes the row, and so the input, as tall (#1076):
 // only a root font size under 16px gets there (the smaller field, `sm`, is 32px tall at 16px).
 const STEPPERS_EDGE = 'relative min-h-[30px] w-0';
 // 3px in from the top, bottom and end of the box (#1047): the focus line covers its outer 2px (the 1px border and
 // 1px inside it), and the steppers keep 1px of room from that line. Each is 24px wide and 30px (md) or 26px (sm) tall, and
 // never under 24px (WCAG 2.5.8), also where the host app sets a smaller root font size.
-const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex';
+// Under a coarse pointer they end with the field, and are 44px tall: in a field of 36px (md) or 32px (sm) they pass its
+// top and bottom by 4px or 6px, unseen (they have no background), and the field is not taller. The group is the one that
+// passes, not each button, so a disabled stepper takes the tap too and does not leave it to what is behind.
+const STEPPERS = 'absolute inset-y-[3px] end-[3px] flex pointer-coarse:inset-y-[min(0px,calc((100%-44px)/2))] pointer-coarse:end-0';
 const STEPPER =
-  'm-0 inline-flex w-6 min-w-[24px] cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
+  'm-0 inline-flex w-6 min-w-[24px] pointer-coarse:w-(--rop-stepper) cursor-pointer items-center justify-center rounded-rop-sm border-0 bg-transparent p-0 text-rop-text-muted ' +
   'not-disabled:rop-hover:text-rop-text disabled:pointer-events-none disabled:text-rop-disabled-content forced-colors:disabled:text-[GrayText]';
+
+const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 const warn = (message: string) => {
   if (process.env.NODE_ENV !== 'production') console.warn(`[formrail] <NumberInput> ${message}`);
@@ -239,7 +255,8 @@ const warn = (message: string) => {
  *   no floating-point noise. During an IME composition Enter and the arrows do nothing.
  * - The stepper buttons are out of the tab order, keep the focus where it is and are disabled when
  *   the value a step starts from is at (or past) their limit, updated while typing. They do not
- *   repeat while held.
+ *   repeat while held. Under a coarse pointer (a finger) each answers in 44 x 44 px: the field keeps its height, and below
+ *   about 153px of width the steppers get narrower, down to 24px, to leave room for five digits.
  * - The mouse wheel never changes the value.
  * - `forced`/`locked` (or `readOnly`): focusable, and no channel (typing, paste, keys, steppers)
  *   changes the value; a draft pending when the Field becomes blocked is dropped at once (see below).
@@ -333,6 +350,16 @@ export const NumberInput = /* @__PURE__ */ forwardRef<HTMLInputElement, NumberIn
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const composedRef = useMemo(() => composeRefs(inputRef, ref), [ref]);
+
+  // The width of the input, whoever sets it (`className`, `style`, a column), for the steppers under a coarse pointer. Not
+  // read at the mount: the observer calls back after the layout and before the paint. No state, so no render.
+  useIsomorphicLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => input.parentElement?.style.setProperty(WIDTH, `${input.offsetWidth}px`));
+    observer.observe(input, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
 
   const resolvedLocale = resolveLocale(locale);
   const numberLocale = useMemo(() => createNumberLocale(resolvedLocale), [resolvedLocale]);
