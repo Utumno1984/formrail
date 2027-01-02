@@ -17,7 +17,11 @@ beforeAll(() => {
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // No press goes on into the next test.
+  for (const key of ['Enter', ' ']) fireEvent.keyUp(window, { key });
+});
 
 const trigger = () => screen.getByRole('button', { name: 'Actions', hidden: true });
 const item = (name: string) => screen.getByRole('menuitem', { name });
@@ -180,6 +184,12 @@ describe('Menu, the keys that are not held back', () => {
     await settled();
     await repeat('ArrowDown', 2);
     expect(item('Three')).toHaveFocus();
+    // Also when the press began before the trigger had the focus.
+    keyDown('Escape');
+    await settled();
+    expect(trigger()).toHaveFocus();
+    await repeat('ArrowDown', 1);
+    expect(item('One')).toHaveFocus();
   });
 
   it('typing finds an item whose text has a space', async () => {
@@ -270,6 +280,8 @@ describe('Menu, an item that opens a dialog', () => {
     expect(keyDown(key, true)).toBe(false);
     expect(keyDown(key, true)).toBe(false);
     keyUp(key);
+    // Over with the release itself, not only with the next press.
+    expect(keyDown(key, true)).toBe(true);
     expect(keyDown(key)).toBe(true);
     expect(keyDown(key, true)).toBe(true);
   });
