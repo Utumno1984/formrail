@@ -1,6 +1,6 @@
 {
-  "scenario": "repeat",
-  "ref": "b7397ef893c9d041f63f10ba296702678575d745",
+  "scenario": "picker",
+  "ref": "dcddf7cb0eba2c54252d1ef64bee23b31a62316e",
   "story": "internal-comboboxsheetfixture--manual",
   "args": "clearOnEmpty:!true;above:300",
   "devices": [
