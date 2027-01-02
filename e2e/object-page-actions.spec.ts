@@ -471,13 +471,14 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   }
 
   test('in a header narrower than 16rem "⋯" alone goes under a long title, as any action @engines', async ({ page }) => {
-    await size(page, 375, 667);
+    // 11rem of room: 8 of the title and "⋯" would fit in it.
+    await size(page, 412, 667);
     await gotoStory(page, DATA, 'back:!true');
     await setArgs(page, { labels: ['Delete~', 'Erase~'] });
     await textSize(page, 200);
     const [title, dots] = [(await page.locator('.rop-op-header h1').boundingBox())!, (await more(page).boundingBox())!];
     // 0.25rem on each side of the title, for its focus line.
-    expect(title.width - 16).toBeCloseTo(375 - 64, 0);
+    expect(title.width - 16).toBeCloseTo(412 - 64, 0);
     expect(dots.y).toBeGreaterThan(title.y + title.height - 8);
   });
 
@@ -498,9 +499,11 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         const buttons = [...document.querySelectorAll('[role="toolbar"] > button')].map((el) => el.getBoundingClientRect());
         const y = text.top + 2;
         const under = y < actions.bottom && y > 0;
-        // Between the two buttons, where nothing but an opaque layer hides the text.
-        const x = (buttons[0]!.right + buttons[1]!.left) / 2;
-        return { under, text: under && document.elementsFromPoint(x, y)[0] === document.querySelector('[data-object-page-subtitle]'), button: document.elementFromPoint(buttons[1]!.left + 8, actions.top + 8)?.closest('button')?.textContent };
+        // Between the two buttons only the layer of the title row, which has a background, hides the text: it is over it.
+        const stack = document.elementsFromPoint((buttons[0]!.right + buttons[1]!.left) / 2, y);
+        const layer = stack.indexOf(document.querySelector('.rop-op-header-row')!);
+        const at = stack.indexOf(document.querySelector('[data-object-page-subtitle]')!);
+        return { under, text: under && at >= 0 && (layer < 0 || layer > at), button: document.elementFromPoint(buttons[1]!.left + 8, actions.top + 8)?.closest('button')?.textContent };
       });
       expect(seen.text, `scrolled by ${top}`).toBe(false);
       expect(seen.button, `scrolled by ${top}`).toBe('Approve');
