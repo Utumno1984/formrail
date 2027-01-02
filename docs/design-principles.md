@@ -82,11 +82,17 @@ change. The logic is the same as Cumulative Layout Shift: content the user summo
 open, may push what is below it; content that arrives on its own, such as data, a validation message or a status,
 may not.
 
+The element the user interacts with keeps its footprint across its own states (rest, pressed, pending, outcome,
+error): a state changes its icon, fill or colour, never its size, and so never moves its neighbours.
+
 ### Why
 
 A shift moves the target between the moment the user aims and the moment they click or tap, so they hit the
 wrong row or the wrong button. It loses the reading position, and it makes geometry and visual regression tests
 flaky. On data-entry screens that are used for hours, small jumps add up to fatigue and to errors.
+
+A control that grows when it is pressed moves away from under the pointer that is about to press it again. Cumulative
+Layout Shift does not report it: [shifts within 500 ms of a click or a tap are left out](https://web.dev/articles/cls).
 
 ### Mandatory rules
 
@@ -113,6 +119,21 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
   dynamic states: active filters, single and multiple selection, contextual actions shown, error. A state change
   causes no layout shift, does not truncate a label that fitted before, and does not move the visual axis (the line
   on which titles and actions are aligned stays where it was).
+- **Replace, don't add.** A status (spinner, check, cross) takes the place of the leading icon; it is never added next
+  to the label. An action that can show a status and has no icon reserves the slot in every state.
+- **A label that must change has the room of the longest one**: both labels in one grid cell, the inactive one with
+  `visibility: hidden`. Otherwise the state moves to the icon. A toggle with a fixed label (see
+  [principle 8](#8-contextual-actions-and-action-hierarchy)) does not need it.
+- **Figures that update** (amounts, totals, quantities, counts) use tabular figures
+  (`font-variant-numeric: tabular-nums`).
+- **A new scroller reserves its scrollbar**, so its content does not reflow when the scrollbar appears:
+  [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scrollbar-gutter),
+  or `overflow-y: scroll` when the content can also be wider than the scroller. `scrollbar-gutter` is not Baseline Widely
+  available yet: it goes behind `@supports`, as the
+  [progressive-enhancement rule](planning/design-system-spec.md#1136-progressive-enhancement-rule) asks. No effect with
+  scrollbars drawn over the content, which take no room.
+- **Selected or hovered text keeps its weight**, unless the width of the heavier weight is reserved, or the box has a
+  set size with room for it (a day of `Calendar`).
 
 ### How to verify
 
@@ -125,6 +146,13 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
 - Dynamic states: capture the boxes of a header or toolbar in each state (no filter, an active filter, one row
   selected, several rows selected, error) and compare them; every label that was not truncated before still has
   `scrollWidth <= clientWidth`.
+- The interacted control: after `document.fonts.ready`, record the boxes of the control and of its neighbours. Click or
+  tap it, wait for every state it goes through (pressed, pending, outcome), then click or tap it again. Every box is
+  unchanged within 0.5 px (stricter than the 1 px above: the control is pressed again in place), at 375, 768 and
+  1280 px, also with the longest translation available. When a story shows the
+  states side by side, compare the width and the height of the same control across them. Precedents:
+  [`e2e/button-action-status.spec.ts`](../e2e/button-action-status.spec.ts) and
+  [`e2e/button-pressed.spec.ts`](../e2e/button-pressed.spec.ts).
 - Precedents: [`e2e/list-report-table-states.spec.ts`](../e2e/list-report-table-states.spec.ts) (one footprint
   across loading, empty, error and data), [`e2e/object-page-focus-not-obscured.spec.ts`](../e2e/object-page-focus-not-obscured.spec.ts),
   [`e2e/list-report-focus-scroll-padding.spec.ts`](../e2e/list-report-focus-scroll-padding.spec.ts),
@@ -138,6 +166,10 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
   user caused the change and expects it.
 - A layout chosen from the viewport or the container size, at mount or at a breakpoint, is a layout and not a
   shift (see [1 vs 2](#precedence-when-principles-conflict)).
+- A control whose form follows the input capability, such as an adaptive label, is a layout too (see
+  [1 vs 6](#precedence-when-principles-conflict)).
+- A control that opens content below itself (an accordion trigger) keeps its own box; the content it opens may push what
+  follows.
 - A message longer than its reservation grows its component (see the rule on reserved space above).
 - A component whose slot only exists after mount cannot reserve its room in the server-rendered HTML. This is
   declared as a known limit of the component, as the save bar does below.
@@ -158,6 +190,26 @@ flaky. On data-entry screens that are used for hours, small jumps add up to fati
   the List Report keeps one footprint across loading, empty, error and data.
 - [`packages/core/src/object-page/use-focus-not-obscured.ts`](../packages/core/src/object-page/use-focus-not-obscured.ts):
   `useFocusNotObscured` keeps a focused field clear of the anchor bar and of the save bar.
+- [`packages/core/src/button/Button.tsx`](../packages/core/src/button/Button.tsx): `actionStatus` draws the status in
+  the place of `leadingIcon`, or in an empty slot kept for it
+  ([#844](https://github.com/Utumno1984/formrail/issues/844)); `pressed` changes the fill and, with `pressedIcon`, the
+  icon, never the label or the box ([#1116](https://github.com/Utumno1984/formrail/issues/1116)).
+- Tabular figures: the end-aligned columns of the List Report
+  ([#1119](https://github.com/Utumno1984/formrail/issues/1119)), `numberCell`, `Calendar`, `Pagination`, `PageInfo`
+  and the summary of `DescriptionList`.
+- [`packages/core/src/list-report/ListReportTable.tsx`](../packages/core/src/list-report/ListReportTable.tsx):
+  `scrollbarGutter="stable"` keeps the room of the vertical scrollbar
+  ([#1120](https://github.com/Utumno1984/formrail/issues/1120)). It is opt-in: the default is `auto`.
+- [`packages/core/src/internal/picker-parts.tsx`](../packages/core/src/internal/picker-parts.tsx): a chosen option turns
+  bold in the room of an unseen bold copy of its label (internal, not used by a public component
+  yet). `Tabs` has one weight in every state.
+- The rule on a label that changes binds new components: no component of the library reserves the room of a second
+  label yet.
+- Known deviations: `ConfirmDialog` adds a spinner next to its label while pending, until
+  [#849](https://github.com/Utumno1984/formrail/issues/849); the current link of `ObjectPageAnchorBar` is heavier than
+  the others with no width reserved, until [#727](https://github.com/Utumno1984/formrail/issues/727); so are the
+  current link of `AppShellNav` and the current application of `AppSwitcher`, and the row count and the selection count
+  of the List Report have no tabular figures, until [#1268](https://github.com/Utumno1984/formrail/issues/1268).
 
 ### Related rules
 
@@ -473,6 +525,23 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - Parity does not mean identical behaviour: a long press on touch is fine when a keyboard equivalent exists, and a
   gesture such as dragging a sheet closed is fine when a button does the same.
 - The focus is visible and never covered, by a sticky bar, a toast or the on-screen keyboard.
+- **The name of an icon-only control is never hover-only.** Where every pointer is precise and can hover, `(hover:
+  hover) and (pointer: fine) and (not (any-pointer: coarse))`, an icon-only control has a tooltip that opens on hover
+  and on keyboard focus (the standard icons of the next rule excepted). Everywhere else, and by default, the control
+  shows its label next to the icon, so a laptop that also has a touch screen shows icon and text. CSS makes the choice
+  before the first paint, on the input capability and never on the viewport width. The accessible name is the label in
+  both forms. Showing the keyboard shortcut in the tooltip, when there is one, is recommended.
+- **Standard icons may stay icon-only on every device, and their tooltip is optional**: their place says what they do.
+  The list is closed: close, back, more ("⋯"), search, previous and next, the navigation menu in an application bar,
+  the calendar inside a date field, plus and minus inside a number field, and the cross that clears the field it
+  sits in, clears the selection next to its count, or removes the entry it belongs to. They keep their accessible
+  name, and a 44 px touch area where the component provides one (the others: planned in
+  [#725](https://github.com/Utumno1984/formrail/issues/725) and
+  [#914](https://github.com/Utumno1984/formrail/issues/914)). Every other icon-only command shows its label under the
+  rule above, with `labelDisplay="auto"` or as a text button.
+- **Always with a visible label, on every device**: the primary action of a block, and an action that has no icon in
+  common use.
+- **A tooltip that only shows the name** of its control uses `relationship="label"`, so the name is read once.
 - **The focus ring** is a 2px line drawn inside the contour of the control, concentric with its radius (8, then 6, then
   4 px as the box nests), written as `outline` only (never a shadow utility; on a pseudo-element only where corners would
   bend a border of the control: a tab, a table cell) and only under
@@ -534,6 +603,11 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - A phone device profile with the precondition asserted
   ([`e2e/interaction-affordance-touch.spec.ts`](../e2e/interaction-affordance-touch.spec.ts)): every function is
   reachable with taps.
+- An icon-only control outside the list of standard icons, in a desktop project: hover opens a tooltip with its name,
+  Tab focus opens it too, and Escape closes it. In a project with a phone device profile, the precondition asserted:
+  its label is visible, and a tap opens no tooltip. The accessible name is the same in both. Precedents:
+  [`e2e/button-label-display.spec.ts`](../e2e/button-label-display.spec.ts) (also a mouse together with a touch
+  screen) and [`e2e/tooltip.spec.ts`](../e2e/tooltip.spec.ts). A standard icon: its accessible name, in both projects.
 - Where motion is involved, the same tests run with `reducedMotion: 'reduce'`: the final state appears with no
   transition.
 - Precedents: [`e2e/interaction-affordance-touch.spec.ts`](../e2e/interaction-affordance-touch.spec.ts),
@@ -547,7 +621,8 @@ its existence (a long press and Shift+Space can select the same range). The grey
 that keeps the focus is not an exception to the constraint: the line is there, and its colour follows the scoped rule
 "The line of a disabled control that keeps the focus" above. A limit of the platform is documented as a
 limit, not granted as an exception: for example, a hybrid device whose primary pointer is a mouse may keep a hover
-style after a tap, because media queries describe the primary input only (see the `rop-hover` variant below).
+style after a tap, because `hover` and `pointer` describe the primary input only (see the `rop-hover` variant below).
+In the same way, a browser that reports no coarse pointer on a device with a touch screen gets the icon-only form.
 
 ### Already implemented in
 
@@ -560,6 +635,13 @@ style after a tap, because media queries describe the primary input only (see th
   hover feedback only with a precise pointer that can really hover, so a tap never leaves a stuck hover state.
 - [`packages/core/src/tooltip/Tooltip.tsx`](../packages/core/src/tooltip/Tooltip.tsx): the tooltip opens on hover
   and on keyboard focus; left uncontrolled, it never opens at mount.
+  `relationship="label"` adds no description, so the name of an icon-only control is read once ([#1118](https://github.com/Utumno1984/formrail/issues/1118)).
+- [`packages/core/src/button/Button.tsx`](../packages/core/src/button/Button.tsx): `labelDisplay="auto"` is the rule
+  on icon-only controls, with the label in a hint where it is hidden
+  ([#1117](https://github.com/Utumno1984/formrail/issues/1117)).
+- Known deviation: the inline row actions of the List Report (`rowActionsInline`) are icon-only by the width of the
+  container, not by the input, so a wide touch tablet shows icons without a label
+  ([#1267](https://github.com/Utumno1984/formrail/issues/1267)).
 - [`packages/core/src/internal/modal.tsx`](../packages/core/src/internal/modal.tsx): the Sheet close button is a
   44 × 44 px touch target under a coarse pointer.
 
@@ -704,6 +786,22 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   Button the ink is `--color-rop-control-ink` (the text mixed 80% with the surface, 7.39:1 on the surface), the border
   is `currentColor` and 1px goes with a 400 label (maintainer decision, 2026-12-07); disabled, all of them are
   `--color-rop-disabled-content`.
+- **A two-state button says its state once.** A button that turns something on or off has either a fixed label with
+  `aria-pressed`, or a label that changes and no `aria-pressed`; never both
+  ([WAI-ARIA APG, Button](https://www.w3.org/WAI/ARIA/apg/patterns/button/)). The rule is not about a `Switch` or a
+  checkbox, which have a checked state of their own, nor about a button that opens content, which has `aria-expanded`
+  ([principle 7](#7-progressive-disclosure)).
+- **The icon says what the label says.** With a fixed label the icon shows the current state; with a label that
+  changes it shows the action ([state-switch controls](https://www.nngroup.com/articles/state-switch-buttons/)). The
+  icons of the two states have the same size and slot.
+- **The pressed state does not rely on colour alone** (WCAG 1.4.1) and its fill reaches 3:1 against its surroundings
+  ([WCAG 1.4.11](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html)): a fill plus a change of icon,
+  distinct from the focus state. The fill is the ink, `--color-rop-control-ink`, not the primary, so a toggle never
+  looks like the primary action; `primary` and `danger` are not used for toggles.
+- **Switch or toggle button.** A `Switch` is for a setting in a form or a list; a two-state command in a header or a
+  toolbar is a toggle `Button` (`pressed`).
+- A toggle goes next to an `ActionBar`, not among its actions: in its overflow menu it would have to be a
+  `menuitemcheckbox`, which is not available yet.
 
 ### How to verify
 
@@ -731,6 +829,10 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   control joins the check with a cell in the story `Internal/ControlInk` and one entry in the list. The contrast of the
   ink on every background a secondary is drawn on (at least 4.5:1) is pinned in
   [`packages/core/src/styles/tokens.contrast.test.ts`](../packages/core/src/styles/tokens.contrast.test.ts).
+- Two-state buttons: press the button twice. Either its accessible name is the same and `aria-pressed` changes, or
+  the name changes and there is no `aria-pressed`. The icon changes in the same box, and the fill of the pressed
+  button is at least 3:1 on the colour behind it. Precedent:
+  [`e2e/button-pressed.spec.ts`](../e2e/button-pressed.spec.ts).
 - Automatic checks: development warnings with the `[formrail] design:` prefix (planned in
   [#776](https://github.com/Utumno1984/formrail/issues/776)) and the story guard
   (planned in [#777](https://github.com/Utumno1984/formrail/issues/777)).
@@ -776,6 +878,10 @@ Each needs a stated reason in the ticket.
   follows; the AppShell skip link
   ([`packages/core/src/app-shell/app-shell-styles.ts`](../packages/core/src/app-shell/app-shell-styles.ts),
   `skipLinkClass`) is the precedent for the colour of a framed link.
+- The same `Button`: `pressed` renders `aria-pressed` and the ink fill, and `pressedIcon` the icon of the pressed
+  state ([#1116](https://github.com/Utumno1984/formrail/issues/1116),
+  [#1038](https://github.com/Utumno1984/formrail/issues/1038)). In development it warns when the label changes
+  together with `pressed`, and when a `primary` or `danger` button has `pressed`.
 
 ### Related rules
 
@@ -938,7 +1044,8 @@ Each rule lists the issues that implement it; an entry moves from "planned" to "
 - Specification: real responsive support and the virtual keyboard
   ([§1.10](planning/design-system-spec.md#110-real-responsive-on-tabletmobile-not-a-blocking-gate--difficulty-medium-high-product-decision)).
 - Principle [6](#6-mouse-keyboard-and-touch-parity) (mouse, keyboard and touch parity), which this principle
-  specialises for phones and never relaxes.
+  specialises for phones and never relaxes. Its rule on the label of an icon-only control follows the input
+  capability, so it holds at every width.
 
 ## Precedence when principles conflict
 
@@ -957,6 +1064,9 @@ principle gives way, where, and why. Typical cases and their resolution:
   fixed desktop height.
 - **1 vs 6: overlap vs focus not obscured.** An overlap that could cover the focused element needs `scroll-padding`
   or reserved space. Focus wins.
+- **1 vs 6: adaptive label vs stability.** The form of an adaptive label (icon alone, or icon and text) depends on the
+  input capability: it is a layout and not a shift, also when a touch screen or a mouse is connected while the page is
+  open.
 - **3 vs 2: truncation affordance vs density.** Compacting columns or controls keeps the truncation affordance: a
   "+N columns" hint, a count on the trigger.
 - **4 vs 1: indicator vs stability.** An indicator that appears (a marker, a badge, a count) must not shift its

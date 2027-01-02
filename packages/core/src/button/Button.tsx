@@ -281,6 +281,8 @@ interface ButtonBaseProps
    *
    * Keep the same label in both states ("Mute", never "Mute" then "Unmute"): a screen reader already says the state. A label
    * that changes together with `pressed` logs a development warning.
+   * A `Switch` is for a setting in a form or a list; a two-state command in a header or a toolbar is
+   * a toggle `Button` (`pressed`).
    * - `secondary` and `ghost` only: a `primary` or `danger` button is the action of its block (a development warning).
    * - The plate has the colour of the text, so a text colour in `className` becomes the colour of the plate.
    * - The label is plain text: a badge inside it does not take the colours of the plate.
