@@ -295,6 +295,54 @@ describe('ReasonHint closeOnPress: a control that acts when pressed', () => {
     fireEvent.click(control());
     expect(hint()).not.toBeNull();
   });
+
+  it.each([false, undefined])('closeOnPress=%s: the delay runs from the entry, and a move does not start it again', (closeOnPress) => {
+    vi.useFakeTimers();
+    render(
+      <ReasonHint reason="Select at least one record" {...(closeOnPress === undefined ? {} : { closeOnPress })}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    arrive();
+    wait(300);
+    move();
+    wait(HINT_DELAY - 301);
+    expect(hint()).toBeNull();
+    wait(1);
+    expect(hint()).toHaveTextContent('Select at least one record');
+  });
+
+  it.each([true, false])('closeOnPress=%s: the handlers of the consumer for the entry and the exit are called', (closeOnPress) => {
+    const handlers = { onPointerEnter: vi.fn(), onPointerLeave: vi.fn() };
+    render(
+      <ReasonHint reason="Hide values" closeOnPress={closeOnPress} {...handlers}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    arrive();
+    expect(handlers.onPointerEnter).toHaveBeenCalledTimes(1);
+    leave();
+    expect(handlers.onPointerLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reason that arrives after the entry shows nothing until the pointer comes back', () => {
+    vi.useFakeTimers();
+    const unavailable = (reason?: string) => (
+      <ReasonHint reason={reason}>
+        <button type="button">Hide</button>
+      </ReasonHint>
+    );
+    const { rerender } = render(unavailable());
+    arrive();
+    wait(200);
+    rerender(unavailable('Select at least one record'));
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+    leave();
+    arrive();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Select at least one record');
+  });
 });
 
 describe('ReasonHint', () => {
