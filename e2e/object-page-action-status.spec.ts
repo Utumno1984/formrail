@@ -24,10 +24,10 @@ const boxes = (page: Page, selector: string) =>
     }),
   );
 
-test('the header is the same in every status, in both forms: the same actions in view, no box changes @engines', async ({ page }) => {
-  await gotoStory(page, FIXTURE);
-  for (const [width, height] of [[320, 667], [375, 667], [412, 830], [667, 375], [768, 1024], [1280, 800]] as const) {
+for (const [width, height] of [[320, 667], [375, 667], [412, 830], [667, 375], [768, 1024], [1280, 800]] as const) {
+  test(`the header is the same in every status, in both forms: the same actions in view, no box changes (${width}x${height}) @engines`, async ({ page }) => {
     await page.setViewportSize({ width, height });
+    await gotoStory(page, FIXTURE);
     for (const top of [0, 1_000_000]) {
       await page.locator('[data-object-page-scroller]').evaluate((el, y) => (el.scrollTop = y), top);
       await setStatus(page, 'idle');
@@ -37,11 +37,11 @@ test('the header is the same in every status, in both forms: the same actions in
       expect(rest.length).toBeGreaterThanOrEqual(3);
       for (const status of STATUSES) {
         await setStatus(page, status);
-        expect(await boxes(page, selector), `${width}x${height}, scrolled to ${top}, ${status}`).toEqual(rest);
+        expect(await boxes(page, selector), `scrolled to ${top}, ${status}`).toEqual(rest);
       }
     }
-  }
-});
+  });
+}
 
 for (const width of [375, 768]) {
   test(`the open menu follows the status: no box changes, the focus stays, pending runs nothing (${width}px) @engines`, async ({ page }) => {
