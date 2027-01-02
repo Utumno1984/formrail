@@ -113,6 +113,9 @@ const TEXT = 'min-w-0 py-0.5 pe-1 [overflow-wrap:anywhere]';
  * `aria-required`, `aria-readonly`, `disabled` and `data-rop-name` from it; the accessible name is
  * the Field's label followed by the inline label.
  *
+ * A `Switch` is for a setting in a form or a list; a two-state command in a header
+ * or a toolbar is a toggle `Button` (`pressed`).
+ *
  * Native `readOnly` does not stop a checkbox, so `forced`/`locked` (`interactionBlocked`) cancel the
  * `click` event instead: that covers the track, the Field's label, the inline label and Space. The
  * control stays focusable and keeps its value. `onCheckedChange` is called only from the user's
