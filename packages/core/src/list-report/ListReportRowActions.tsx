@@ -20,7 +20,7 @@ import { isLaidOut } from '../internal/focus';
 import { moreIcon } from '../internal/icons';
 import { followsKeyboardNavigation, isKeyboardNavigating, now, trackKeyboardNavigation } from '../internal/keyboard-navigation';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
-import { ReasonHint } from '../internal/reason-hint';
+import { labelWithReason, ReasonHint } from '../internal/reason-hint';
 import { TooltipInternal } from '../tooltip/Tooltip';
 import { cn } from '../utils/cn';
 import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
@@ -221,15 +221,6 @@ function RowActionsMenu({
 function focusOnPress(event: SyntheticEvent<HTMLElement>) {
   const press = event as PointerEvent<HTMLElement>;
   if (press.button === 0 && !press.ctrlKey) press.currentTarget.focus({ preventScroll: true });
-}
-
-/**
- * The text of the reason's hint: "<label>: <reason>". A trailing ellipsis of the label ("Delete…", "Export...": the
- * action asks for more before it runs) is left out there, where it would run into the colon; the button's name
- * keeps it.
- */
-function labelWithReason(label: string, reason: string): string {
-  return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
 }
 
 /** The cell of the row actions around a control: the reason's hint goes beside it. */
