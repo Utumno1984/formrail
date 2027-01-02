@@ -468,6 +468,9 @@ test.describe('"no results" announcement', () => {
 
 // Keyboard-safe list (spec §1.10). Same stand-in as `e2e/field.spec.ts`: `__setKeyboard(px)`
 // shrinks the visual viewport from the bottom and fires `resize`.
+// The list next to the field on a phone, where it is no longer the default (#802: `combobox-sheet.spec.ts`).
+const ANCHORED = 'presentation:popover';
+
 test.describe('virtual keyboard', () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
@@ -496,7 +499,7 @@ test.describe('virtual keyboard', () => {
   });
 
   test('the input stays in the visible viewport and the list never ends under the keyboard', async ({ page }) => {
-    await gotoStory(page, STORY('keyboard-safe'));
+    await gotoStory(page, STORY('keyboard-safe'), ANCHORED);
     const box = input(page);
     const keyboard = Math.round(667 * 0.45);
     await box.focus();
@@ -529,7 +532,7 @@ test.describe('virtual keyboard', () => {
   test('with room under the input, the list opens below it and uses that room (the keyboard is not counted twice)', async ({
     page,
   }) => {
-    await gotoStory(page, STORY('keyboard-safe'));
+    await gotoStory(page, STORY('keyboard-safe'), ANCHORED);
     const box = input(page);
     // The browser brings a focused field up the screen: put it 100px from the top.
     await box.evaluate((el) => {
@@ -556,7 +559,7 @@ test.describe('virtual keyboard', () => {
   });
 
   test('reopening with an arrow brings a deep selected option into view', async ({ page }) => {
-    await gotoStory(page, STORY('long-list'));
+    await gotoStory(page, STORY('long-list'), ANCHORED);
     const box = input(page, 'Customer');
     await box.click();
     await page.keyboard.type('150');

@@ -1,0 +1,700 @@
+// The Combobox with its options in the sheet of a phone (#802), as an application uses it: a fixture with a form and what
+// can change from outside, and a record page of the showcase. What the sheet does by itself is in `picker-sheet.spec.ts`.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
+import { stubKeyboard } from './helpers/keyboard';
+import { waitForOutsidePressArmed } from './helpers/overlay';
+import { expectPlayToPass, gotoStory } from './helpers/story';
+
+const PHONE = { width: 375, height: 667 };
+const PHONES = [
+  { width: 320, height: 568 },
+  { width: 360, height: 640 },
+  PHONE,
+  { width: 412, height: 830 },
+  { width: 412, height: 915 },
+  { width: 667, height: 375 },
+];
+
+const fieldOf = (page: Page) => page.getByTestId('carrier');
+const sheetOf = (page: Page) => page.locator('[role="dialog"][data-presentation="sheet"]');
+const searchOf = (page: Page) => sheetOf(page).getByRole('searchbox', { name: 'Search' });
+const rowOf = (page: Page, name: string) => sheetOf(page).getByRole('option', { name, exact: true });
+const clearOf = (page: Page) => sheetOf(page).getByRole('button', { name: 'Clear', exact: true });
+/** The part of the sheet that scrolls. */
+const listOf = (page: Page) => sheetOf(page).getByRole('listbox', { includeHidden: true }).locator('..');
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+const frames = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const textSize = (page: Page, percent: number) => page.addStyleTag({ content: `html { font-size: ${percent}%; }` });
+/** What the application was told since the last time: changes of the value, focus and blur of the Combobox, change and blur of the form. */
+const takeLog = (page: Page) =>
+  page.getByTestId('log').evaluate((log) => {
+    const heard = log.textContent!.split(';').filter(Boolean);
+    log.textContent = '';
+    return heard;
+  });
+/** A button of the page, which the sheet covers: the application does it by itself. */
+const fromOutside = async (page: Page, name: string) => {
+  await page.getByRole('button', { name, exact: true, includeHidden: true }).evaluate((button: HTMLElement) => button.click());
+  await frames(page);
+};
+
+const goto = (page: Page, args?: string) => gotoStory(page, 'internal-comboboxsheetfixture--manual', args);
+
+async function opened(page: Page) {
+  await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+  await settleMotion(page);
+  await waitForOutsidePressArmed(page, sheetOf(page));
+  return sheetOf(page);
+}
+
+async function open(page: Page) {
+  await fieldOf(page).click();
+  return opened(page);
+}
+
+async function closed(page: Page) {
+  await expect(page.locator('[data-presentation="sheet"]')).toHaveCount(0);
+  await expect(fieldOf(page)).toBeFocused();
+}
+
+const rect = (locator: Locator) =>
+  locator.evaluate((el) => {
+    const { top, bottom, left, right, height, width } = el.getBoundingClientRect();
+    return { top, bottom, left, right, height, width };
+  });
+
+function expectNear(actual: number, expected: number, what = '') {
+  expect(Math.abs(actual - expected), `${what} ${actual} instead of ${expected}`).toBeLessThanOrEqual(1);
+}
+
+/** All of it can be seen and pressed: in the sheet, above the keyboard, under nothing. */
+async function expectWhole(page: Page, locator: Locator, visibleBottom?: number) {
+  const { box, hit, top, bottom } = await locator.evaluate((el) => {
+    const { top, bottom, left, right } = el.getBoundingClientRect();
+    const panel = el.closest('[role="dialog"]')!.getBoundingClientRect();
+    const hit = [top + 3, (top + bottom) / 2, bottom - 3].every((y) => el.contains(document.elementFromPoint((left + right) / 2, y)));
+    return { box: { top, bottom }, hit, top: panel.top, bottom: Math.min(panel.bottom, innerHeight) };
+  });
+  const end = Math.min(bottom, visibleBottom ?? bottom);
+  expect(box.top, 'top').toBeGreaterThanOrEqual(top - 1);
+  expect(box.bottom, 'bottom').toBeLessThanOrEqual(end + 1);
+  expect(hit, 'nothing over it').toBe(true);
+}
+
+test.describe('the form of the list', () => {
+  for (const size of PHONES) {
+    test(`${size.width}x${size.height}: a press opens the sheet, with the name of the field, the search and the chosen option @engines`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await goto(page);
+      const before = await scrollY(page);
+      const sheet = await open(page);
+      await expect(sheet).toHaveAccessibleName('Carrier');
+      await expect(page.locator('[data-radix-popper-content-wrapper]')).toHaveCount(0);
+      await expect(searchOf(page)).toBeFocused();
+      await expect(searchOf(page)).toHaveValue('');
+      await expect(sheet.getByRole('option')).toHaveCount(16);
+      await expect(sheet.getByRole('option', { selected: true })).toHaveText('Meridian Haulage');
+      await expectWhole(page, rowOf(page, 'Meridian Haulage'));
+      const box = await rect(sheet);
+      expectNear(box.bottom, size.height, 'the bottom of the sheet');
+      expectNear(box.width, size.width, 'its width');
+      expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      for (const row of await sheet.getByRole('option').all()) expect((await rect(row)).height).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press('Escape');
+      await closed(page);
+      expect(await scrollY(page)).toBe(before);
+      expect(await takeLog(page)).toEqual(['focus']);
+    });
+  }
+
+  for (const size of [{ width: 768, height: 1024 }, { width: 1280, height: 800 }]) {
+    test(`${size.width}x${size.height}: the list next to the field, as before @engines`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await goto(page);
+      await expect(fieldOf(page)).not.toHaveAttribute('inputmode');
+      await fieldOf(page).click();
+      const list = page.getByRole('listbox');
+      await expect(list).toBeVisible();
+      await expect(sheetOf(page)).toHaveCount(0);
+      await expect(fieldOf(page)).toBeFocused();
+      await settleMotion(page);
+      expect(Math.abs((await rect(list)).left - (await rect(fieldOf(page))).left)).toBeLessThanOrEqual(6);
+      await fieldOf(page).fill('mar');
+      await page.keyboard.press('Enter');
+      await expect(fieldOf(page)).toHaveValue('Marina Express');
+    });
+  }
+
+  test('a page that resets the box model changes no size @engines', async ({ page }) => {
+    await page.setViewportSize(PHONE);
+    await goto(page, 'clearOnEmpty:!true');
+    const sizes = async () => {
+      await open(page);
+      const all = await Promise.all([sheetOf(page), searchOf(page), rowOf(page, 'Meridian Haulage'), clearOf(page)].map(rect));
+      await page.keyboard.press('Escape');
+      await closed(page);
+      return all.map(({ height, width }) => [height, width]);
+    };
+    const before = await sizes();
+    await page.addStyleTag({ content: '*, *::before, *::after { box-sizing: border-box; }' });
+    expect(await sizes()).toEqual(before);
+  });
+
+  test('a phone turned with the sheet open keeps it, with its rows; the next opening is the list @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 412, height: 830 });
+    await goto(page);
+    await open(page);
+    await searchOf(page).fill('li');
+    await sheetOf(page).evaluate((el) => Object.assign(el, { mark: true }));
+    await page.setViewportSize({ width: 830, height: 412 });
+    await frames(page);
+    expect(await sheetOf(page).evaluate((el) => (el as unknown as { mark?: boolean }).mark)).toBe(true);
+    await expect(searchOf(page)).toHaveValue('li');
+    await expect(sheetOf(page).getByRole('option')).toHaveText(['Baltic Lines', 'Polar Line']);
+    await rowOf(page, 'Polar Line').click();
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue('Polar Line');
+    await fieldOf(page).click();
+    await expect(page.getByRole('listbox')).toBeVisible();
+    await expect(sheetOf(page)).toHaveCount(0);
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: PHONE });
+
+  test('the stories play', async ({ page }) => {
+    for (const story of ['playground', 'base', 'no-results', 'with-error', 'long-list', 'long-labels', 'focus-state', 'inside-dialog', 'inside-sheet', 'adaptive-presentation', 'headless-hook']) {
+      await expectPlayToPass(page, `forms-combobox--${story}`);
+    }
+  });
+
+  test('choosing is one call, the same again none; both close @engines', async ({ page }) => {
+    await goto(page);
+    await open(page);
+    await rowOf(page, 'Marina Express').click();
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue('Marina Express');
+    expect(await takeLog(page)).toEqual(['focus', 'value marina express']);
+    await open(page);
+    await rowOf(page, 'Marina Express').click();
+    await closed(page);
+    expect(await takeLog(page)).toEqual([]);
+  });
+
+  for (const [way, close] of [
+    ['Escape', (page: Page) => page.keyboard.press('Escape')],
+    ['the close button', (page: Page) => sheetOf(page).getByRole('button', { name: 'Close: Carrier' }).click()],
+    ['the page above it', (page: Page) => page.mouse.click(180, 10)],
+  ] as const) {
+    test(`closed with ${way}, nothing is chosen, and the next opening has an empty search @engines`, async ({ page }) => {
+      await goto(page);
+      await open(page);
+      await searchOf(page).fill('pol');
+      await expect(sheetOf(page).getByRole('option')).toHaveCount(1);
+      await close(page);
+      await closed(page);
+      await expect(fieldOf(page)).toHaveValue('Meridian Haulage');
+      await open(page);
+      await expect(searchOf(page)).toHaveValue('');
+      await expect(sheetOf(page).getByRole('option')).toHaveCount(16);
+      expect(await takeLog(page)).toEqual(['focus']);
+    });
+  }
+
+  test('"Clear" clears once and closes; an emptied search does not; without a value it is not there @engines', async ({ page }) => {
+    await goto(page, 'clearOnEmpty:!true');
+    await open(page);
+    await searchOf(page).fill('p');
+    await searchOf(page).fill('');
+    await page.keyboard.press('Enter');
+    expect(await takeLog(page)).toEqual(['focus']);
+    await expectWhole(page, clearOf(page));
+    await clearOf(page).click();
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue('');
+    expect(await takeLog(page)).toEqual(['value undefined']);
+    await open(page);
+    await expect(clearOf(page)).toHaveCount(0);
+  });
+
+  test('with the keys: the arrows start from the chosen option, and each one is in view; Tab stays in the sheet @engines', async ({ page }) => {
+    await goto(page);
+    await fieldOf(page).focus();
+    await page.keyboard.press('ArrowDown');
+    await opened(page);
+    await page.keyboard.press('Enter');
+    await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+    for (const name of ['Meridian Haulage', 'Northway Couriers', 'Polar Line', 'Rapid Post', 'Swift Parcel']) {
+      await page.keyboard.press('ArrowDown');
+      await expect(searchOf(page)).toHaveAttribute('aria-activedescendant', (await rowOf(page, name).getAttribute('id'))!);
+      await expectWhole(page, rowOf(page, name));
+    }
+    await page.keyboard.press('Home');
+    await expectWhole(page, rowOf(page, 'Alpine Freight'));
+    await expect(searchOf(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(sheetOf(page).getByRole('button', { name: 'Close: Carrier' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(searchOf(page)).toBeFocused();
+    await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+    await page.keyboard.press('Enter');
+    await closed(page);
+    expect(await takeLog(page)).toEqual(['focus', 'value alpine freight']);
+  });
+
+  test('a character typed on the field is the first of the search, and so is a text that no key announced @engines', async ({ page }) => {
+    await goto(page);
+    await fieldOf(page).focus();
+    await page.keyboard.press('p');
+    await opened(page);
+    await page.keyboard.type('o');
+    await expect(searchOf(page)).toHaveValue('po');
+    await page.keyboard.press('Escape');
+    await closed(page);
+    // No `keydown`, as with the Android keyboards that say only "229".
+    await page.keyboard.insertText('s');
+    await opened(page);
+    await expect(searchOf(page)).toBeFocused();
+    await expect(searchOf(page)).toHaveValue('s');
+    await expect(fieldOf(page)).toHaveValue('Meridian Haulage');
+    await page.keyboard.type('w');
+    await expect(sheetOf(page).getByRole('option')).toHaveText(['Swift Parcel']);
+    // The form heard nothing of what was written.
+    expect(await takeLog(page)).toEqual(['focus']);
+  });
+
+  test('a composition is confirmed with Enter and cancelled with Escape: nothing is chosen and nothing closes', async ({ page }) => {
+    await goto(page);
+    await open(page);
+    await page.keyboard.press('ArrowDown');
+    const ime = await page.context().newCDPSession(page);
+    await ime.send('Input.imeSetComposition', { text: 'p', selectionStart: 1, selectionEnd: 1 });
+    await expect(searchOf(page)).toHaveValue('p');
+    await page.keyboard.press('ArrowDown');
+    for (const key of ['Enter', 'Escape']) {
+      await searchOf(page).evaluate((el, which) => {
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: which, isComposing: true, bubbles: true, cancelable: true }));
+      }, key);
+    }
+    await frames(page);
+    await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+    await ime.send('Input.insertText', { text: 'po' });
+    await expect(searchOf(page)).toHaveValue('po');
+    expect(await takeLog(page)).toEqual(['focus']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await closed(page);
+    expect(await takeLog(page)).toEqual(['value polar line']);
+  });
+
+  test('a press on the label opens it; a focus moved by code does not @engines', async ({ page }) => {
+    await goto(page);
+    await fieldOf(page).focus();
+    await frames(page);
+    await expect(sheetOf(page)).toHaveCount(0);
+    await fieldOf(page).blur();
+    await page.locator('label', { hasText: 'Carrier' }).click();
+    await opened(page);
+    await expect(searchOf(page)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await closed(page);
+  });
+
+  test('a form that validates on blur says nothing for the sheet, and once when the field is left @engines', async ({ page }) => {
+    await goto(page, 'chosen:-1');
+    const error = page.getByText('Choose a carrier');
+    for (let opening = 0; opening < 2; opening += 1) {
+      await open(page);
+      await sheetOf(page).getByRole('button', { name: 'Close: Carrier' }).focus();
+      await page.keyboard.press('Escape');
+      await closed(page);
+    }
+    await expect(error).toHaveCount(0);
+    expect(await takeLog(page)).toEqual(['focus']);
+    await page.keyboard.press('Tab');
+    await expect(error).toBeVisible();
+    expect(await takeLog(page)).toEqual(['blur', 'form blur']);
+  });
+
+  test('another field pressed while the sheet leaves keeps the focus, and the form hears that this one was left @engines', async ({ page }) => {
+    // Long enough to press during it.
+    await page.addStyleTag({ content: '[role="dialog"][data-state="closed"], :has(> [role="dialog"][data-state="closed"]) { animation-duration: 1.5s !important; }' });
+    await goto(page, 'chosen:-1');
+    await page.addStyleTag({ content: '[role="dialog"][data-state="closed"], :has(> [role="dialog"][data-state="closed"]) { animation-duration: 1.5s !important; }' });
+    await open(page);
+    await takeLog(page);
+    await page.keyboard.press('Escape');
+    const other = page.getByRole('textbox', { name: 'Customer reference' });
+    const { left, top, height } = await rect(other);
+    await page.mouse.click(left + 20, top + height / 2);
+    await expect(other).toBeFocused();
+    expect(await takeLog(page)).toEqual(['blur', 'form blur']);
+    await expect(sheetOf(page)).toHaveCount(0);
+    await frames(page);
+    await expect(other).toBeFocused();
+    await fieldOf(page).focus();
+    expect((await takeLog(page)).filter((heard) => heard === 'focus')).toHaveLength(1);
+  });
+
+  test('under StrictMode, and with no motion: the same at the second opening @engines', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await goto(page, 'strict:!true');
+    for (let opening = 0; opening < 2; opening += 1) {
+      const moving = await fieldOf(page).evaluate((field: HTMLElement) => {
+        field.focus();
+        field.click();
+        const isThere = document.activeElement?.getAttribute('type') === 'search';
+        return [isThere, document.getAnimations().length];
+      });
+      expect(moving).toEqual([true, 0]);
+      await opened(page);
+      await expect(searchOf(page)).toHaveValue('');
+      await page.keyboard.type('pol');
+      await expect(sheetOf(page).getByRole('option')).toHaveCount(1);
+      await page.keyboard.press('Escape');
+      await closed(page);
+    }
+    expect(await takeLog(page)).toEqual(['focus']);
+  });
+
+  test('no id is there twice, closed, open or leaving, and the field and the search control a list @engines', async ({ page }) => {
+    await goto(page);
+    const check = () =>
+      page.evaluate(() => {
+        const ids = [...document.querySelectorAll('#storybook-root [id], [role="dialog"] [id]')].map((el) => el.id);
+        const controllers = [...document.querySelectorAll('[data-testid="carrier"], [type="search"]')];
+        return {
+          twice: ids.filter((id, i) => ids.indexOf(id) !== i),
+          spaces: ids.filter((id) => /\s/.test(id)),
+          lists: controllers.map((el) => document.getElementById(el.getAttribute('aria-controls')!)?.getAttribute('role')),
+          leaving: !!document.querySelector('[role="dialog"][data-state="closed"]'),
+        };
+      });
+    expect(await check()).toEqual({ twice: [], spaces: [], lists: ['listbox'], leaving: false });
+    await open(page);
+    expect(await check()).toEqual({ twice: [], spaces: [], lists: ['listbox', 'listbox'], leaving: false });
+    await searchOf(page).evaluate((el) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+    expect(await check()).toEqual({ twice: [], spaces: [], lists: ['listbox', 'listbox'], leaving: true });
+    await closed(page);
+  });
+
+  test('no results: the message is said once, with a way back, and the sheet keeps its height; so it does with few options @engines', async ({ page }) => {
+    await goto(page);
+    await open(page);
+    const before = await rect(sheetOf(page));
+    const region = sheetOf(page).getByRole('status');
+    await expect(region).toBeEmpty();
+    await region.evaluate((el) => {
+      const said: string[] = [];
+      Object.assign(window, { said });
+      new MutationObserver(() => said.push(el.textContent!)).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    await page.keyboard.type('zzz');
+    await expect(region).toHaveText('No results');
+    expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['No results']);
+    expect(await rect(sheetOf(page))).toEqual(before);
+    await expectNoA11yViolations(page);
+    await sheetOf(page).getByRole('button', { name: 'Clear search' }).last().click();
+    await expect(sheetOf(page).getByRole('option')).toHaveCount(16);
+    await expect(searchOf(page)).toBeFocused();
+    await expectNoA11yViolations(page);
+    await goto(page, 'data:few;chosen:0');
+    await open(page);
+    expect(await rect(sheetOf(page))).toEqual(before);
+  });
+
+  test.describe('changed from outside while it is open', () => {
+    test('the value: the check moves, the search stays, and nothing is called @engines', async ({ page }) => {
+      await goto(page);
+      await open(page);
+      await searchOf(page).fill('e');
+      await fromOutside(page, 'Set value');
+      await expect(sheetOf(page).getByRole('option', { selected: true })).toHaveText('Alpine Freight');
+      await expect(searchOf(page)).toHaveValue('e');
+      await fromOutside(page, 'Unknown value');
+      await expect(sheetOf(page).getByRole('option', { selected: true })).toHaveCount(0);
+      await expect(fieldOf(page)).toHaveValue('retired carrier');
+      expect(await takeLog(page)).toEqual(['focus']);
+    });
+
+    test('the options: the list follows, and the active one stays as long as it is there @engines', async ({ page }) => {
+      await goto(page, 'chosen:-1');
+      await open(page);
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      const active = () => searchOf(page).getAttribute('aria-activedescendant');
+      const second = await active();
+      await fromOutside(page, 'Drop first option');
+      await expect(sheetOf(page).getByRole('option')).toHaveCount(15);
+      expect(await active()).toBe(second);
+      await fromOutside(page, 'Drop first option');
+      expect(await active()).toBeNull();
+      await page.keyboard.press('Enter');
+      expect(await takeLog(page)).toEqual(['focus']);
+    });
+
+    for (const state of ['Lock', 'Disable']) {
+      test(`${state}: it closes, and does not come back with "Unblock" @engines`, async ({ page }) => {
+        await goto(page);
+        await open(page);
+        await fromOutside(page, state);
+        await expect(sheetOf(page)).toHaveCount(0);
+        if (state === 'Lock') await expect(fieldOf(page)).toBeFocused();
+        await fieldOf(page).click({ force: true });
+        await page.keyboard.press('p');
+        await frames(page);
+        await expect(sheetOf(page)).toHaveCount(0);
+        await fromOutside(page, 'Unblock');
+        await expect(sheetOf(page)).toHaveCount(0);
+        await open(page);
+      });
+    }
+
+    test('the field is gone: the sheet goes with it, and the page is free @engines', async ({ page }) => {
+      await goto(page);
+      await open(page);
+      await fromOutside(page, 'Remove');
+      await expect(sheetOf(page)).toHaveCount(0);
+      await page.getByRole('textbox', { name: 'Tracking number' }).click();
+      await expect(page.getByRole('textbox', { name: 'Tracking number' })).toBeFocused();
+    });
+
+    for (const [size, percent, focus] of [
+      [PHONE, 100, 'search'],
+      [{ width: 320, height: 568 }, 200, 'search'],
+      [{ width: 320, height: 568 }, 200, 'close'],
+      [{ width: 667, height: 375 }, 200, 'search'],
+      [{ width: 667, height: 375 }, 200, 'close'],
+    ] as const) {
+      test(`"Clear" comes with a value: whole, and the last option can be read; ${size.width}x${size.height}, text at ${percent}%, focus on the ${focus} @engines`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await goto(page, 'chosen:-1;clearOnEmpty:!true');
+        await textSize(page, percent);
+        await open(page);
+        if (focus === 'close') await sheetOf(page).getByRole('button', { name: 'Close: Carrier' }).focus();
+        await frames(page);
+        await fromOutside(page, 'Set value');
+        await frames(page);
+        await expectWhole(page, clearOf(page));
+        await listOf(page).evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await frames(page);
+        await expectWhole(page, rowOf(page, 'Swift Parcel'));
+        await expectWhole(page, clearOf(page));
+      });
+    }
+  });
+
+  test.describe('with the on-screen keyboard', () => {
+    for (const size of [{ width: 320, height: 568 }, PHONE, { width: 412, height: 830 }]) {
+      test(`${size.width}x${size.height}: the sheet and its search stay, the chosen option is in view again, and "Clear" yields @engines`, async ({ page }) => {
+        await page.setViewportSize(size);
+        const setKeyboard = await stubKeyboard(page);
+        await goto(page, 'clearOnEmpty:!true');
+        await open(page);
+        const [sheet, search] = [await rect(sheetOf(page)), await rect(searchOf(page))];
+        const keyboard = Math.round(size.height * 0.45);
+        await setKeyboard(keyboard);
+        await frames(page);
+        await frames(page);
+        expectNear((await rect(sheetOf(page))).top, sheet.top, 'top');
+        expectNear((await rect(sheetOf(page))).bottom, size.height - keyboard, 'bottom');
+        expectNear((await rect(searchOf(page))).top, search.top, 'search');
+        await expect(clearOf(page)).toBeHidden();
+        await expectWhole(page, rowOf(page, 'Meridian Haulage'), size.height - keyboard);
+        await setKeyboard(0);
+        await expect(clearOf(page)).toBeVisible();
+        expectNear((await rect(sheetOf(page))).bottom, size.height, 'bottom');
+      });
+    }
+
+    test('one that is still up at the close does not move the page @engines', async ({ page }) => {
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, 'above:420');
+      await page.evaluate(() => window.scrollTo(0, 60));
+      await open(page);
+      const before = await scrollY(page);
+      await setKeyboard(300);
+      await page.keyboard.press('Escape');
+      await closed(page);
+      for (const keyboard of [300, 150, 0]) {
+        await setKeyboard(keyboard);
+        await frames(page);
+        expectNear(await scrollY(page), before, 'scroll');
+      }
+    });
+
+    for (const fromBottom of [40, 50, 60]) {
+      test(`the first press opens it, ${fromBottom}px from the bottom @engines`, async ({ page }) => {
+        await stubKeyboard(page);
+        await goto(page, 'above:600');
+        const { top, height } = await rect(fieldOf(page));
+        await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), top + height / 2 - (PHONE.height - fromBottom));
+        await page.mouse.move(180, PHONE.height - fromBottom);
+        await page.mouse.down();
+        await frames(page);
+        await page.mouse.up();
+        await opened(page);
+      });
+    }
+
+    test('a phone on its side, text at 200%: the option the arrows are on is in view @engines', async ({ page }) => {
+      await page.setViewportSize({ width: 667, height: 375 });
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page);
+      await textSize(page, 200);
+      await open(page);
+      await setKeyboard(206);
+      await frames(page);
+      await frames(page);
+      for (const key of ['ArrowDown', 'ArrowDown', 'Home', 'ArrowDown', 'End', 'ArrowUp']) {
+        await page.keyboard.press(key);
+        await frames(page);
+        const id = (await searchOf(page).getAttribute('aria-activedescendant'))!;
+        await expectWhole(page, page.locator(`[id="${id}"]`), 169);
+      }
+    });
+  });
+
+  for (const around of ['dialog', 'sheet']) {
+    test(`inside a ${around}: above it, and only the sheet of the options closes @engines`, async ({ page }) => {
+      await goto(page, `inside:${around};chosen:-1`);
+      await page.getByRole('button', { name: 'Edit delivery' }).click();
+      const outer = page.getByRole('dialog', { name: 'Edit delivery', includeHidden: true });
+      await expect(outer).toBeVisible();
+      await settleMotion(page);
+      await open(page);
+      await expectWhole(page, rowOf(page, 'Alpine Freight'));
+      await page.keyboard.press('Escape');
+      await closed(page);
+      await expect(outer).toHaveAttribute('data-state', 'open');
+      await open(page);
+      await page.mouse.click(180, 10);
+      await closed(page);
+      await expect(outer).toHaveAttribute('data-state', 'open');
+      expect(await takeLog(page)).toEqual(['focus']);
+      await open(page);
+      await rowOf(page, 'Polar Line').click();
+      await closed(page);
+      await expect(outer).toHaveAttribute('data-state', 'open');
+      expect(await takeLog(page)).toEqual(['value polar line']);
+      // The page under the two is still locked.
+      expect(await page.evaluate(() => getComputedStyle(document.body).pointerEvents)).toBe('none');
+      await page.keyboard.press('Escape');
+      await expect(outer).toHaveCount(0);
+    });
+  }
+
+  test('in an Object Page with unsaved changes the save bar does not move, and a search is no change @engines', async ({ page }) => {
+    await gotoStory(page, 'showcase-record-editing--customer-record-page-manual', 'loadDelayMs:0;saveDelayMs:0;recordId:cus-1');
+    const bar = page.getByRole('region', { name: 'Save actions', includeHidden: true });
+    const manager = page.locator('input[role="combobox"]');
+    await manager.click();
+    await opened(page);
+    await expect(sheetOf(page)).toHaveAccessibleName('Account manager');
+    await page.keyboard.type('a');
+    await page.keyboard.press('Escape');
+    await expect(sheetOf(page)).toHaveCount(0);
+    await expect(bar).toBeHidden();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Another name');
+    await expect(bar).toBeVisible();
+    await manager.scrollIntoViewIfNeeded();
+    await settleMotion(page);
+    const before = [await rect(bar), await rect(manager)];
+    await manager.click();
+    await opened(page);
+    expect(await rect(bar)).toEqual(before[0]);
+    await sheetOf(page).getByRole('option', { selected: false }).first().click();
+    await expect(sheetOf(page)).toHaveCount(0);
+    await expect(manager).toBeFocused();
+    expect([await rect(bar), await rect(manager)]).toEqual(before);
+  });
+
+  test.describe('large text, and the other direction', () => {
+    for (const [size, percent] of [
+      [{ width: 320, height: 568 }, 150],
+      [{ width: 320, height: 568 }, 200],
+      [{ width: 412, height: 915 }, 200],
+      [{ width: 667, height: 375 }, 200],
+    ] as const) {
+      test(`${size.width}x${size.height}, text at ${percent}%: long labels wrap and nothing is cut at the side @engines`, async ({ page }) => {
+        await page.setViewportSize(size);
+        await goto(page, 'data:long;chosen:1;clearOnEmpty:!true;label:Carrier for the replacement parts of this order');
+        await textSize(page, percent);
+        await open(page);
+        const sheet = sheetOf(page);
+        expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+        for (const row of await sheet.getByRole('option').all()) {
+          const cut = await row.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const [text, box] = [range.getBoundingClientRect(), el.getBoundingClientRect()];
+            return Math.max(box.left - text.left, text.right - box.right, box.top - text.top, text.bottom - box.bottom);
+          });
+          expect(cut).toBeLessThanOrEqual(0.5);
+        }
+        await expectWhole(page, clearOf(page));
+        await expectWhole(page, searchOf(page));
+      });
+    }
+
+    test('right to left: the close button and the check are at the left @engines', async ({ page }) => {
+      await goto(page);
+      await page.evaluate(() => document.documentElement.setAttribute('dir', 'rtl'));
+      await open(page);
+      const close = await rect(sheetOf(page).getByRole('button', { name: 'Close: Carrier' }));
+      expect(close.right).toBeLessThan(PHONE.width / 4);
+      expect((await rect(rowOf(page, 'Meridian Haulage').locator('svg'))).right).toBeLessThan(PHONE.width / 4);
+      expect(await sheetOf(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    });
+  });
+
+  test('with forced colours the chosen option and the one the arrows are on are told apart', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await goto(page);
+    await open(page);
+    await expect(rowOf(page, 'Meridian Haulage').locator('svg')).toBeVisible();
+    await expect(rowOf(page, 'Polar Line').locator('svg')).toBeHidden();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    const line = (name: string) => rowOf(page, name).evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(await line('Northway Couriers')).toBe('solid');
+    expect(await line('Meridian Haulage')).not.toBe('solid');
+  });
+});
+
+test.describe('with a finger @touch', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+
+  test('a tap opens, another chooses, and a tap on the page above closes', async ({ page }) => {
+    await goto(page);
+    await fieldOf(page).tap();
+    await opened(page);
+    await expect(searchOf(page)).toBeFocused();
+    await rowOf(page, 'Marina Express').tap();
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue('Marina Express');
+    await fieldOf(page).tap();
+    await opened(page);
+    await page.touchscreen.tap(180, 10);
+    await closed(page);
+    expect(await takeLog(page)).toEqual(['focus', 'value marina express']);
+  });
+
+  test('a tap on "Clear", and one on the edge of it that the browser gives to it, clear', async ({ page }) => {
+    await goto(page, 'clearOnEmpty:!true');
+    await fieldOf(page).tap();
+    await opened(page);
+    // Safari on a phone: the press is on the footer, the click on the button that is nearest.
+    await clearOf(page).evaluate((button) => {
+      const beside = button.parentElement!;
+      const init = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'touch' };
+      beside.dispatchEvent(new PointerEvent('pointerdown', init));
+      beside.dispatchEvent(new PointerEvent('pointerup', init));
+      button.dispatchEvent(new PointerEvent('click', { ...init, detail: 1 }));
+    });
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue('');
+  });
+});

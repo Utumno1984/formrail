@@ -124,11 +124,14 @@ export interface ComboboxState<T> extends UseComboboxReturn<T> {
  *   "no results".
  */
 export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxReturn<T> {
-  return useComboboxState(options, 'popover');
+  return useComboboxCore(options);
 }
 
-/** The one place of the state of the Combobox, whichever form its list has. */
-export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: OverlayPresentationPreference): ComboboxState<T> {
+/**
+ * The state of both. `query` is the text of a search of its own, for a list that is always in view: it filters in place of
+ * the text of the input, and the arrows start from the chosen option.
+ */
+function useComboboxCore<T>(options: UseComboboxOptions<T>, query?: string, openState?: [boolean, (isOpen: boolean) => void]) {
   const {
     items,
     itemToString,
@@ -143,21 +146,14 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
 
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
-  const sheetListboxId = `${listboxId}-sheet`;
   const optionId = (item: T) => `${baseId}-option-${escapeKey(itemToKey(item))}`;
 
-  const [isOpen, setIsOpen] = useState(false);
+  const ownOpenState = useState(false);
+  const [isOpen, setIsOpen] = openState ?? ownOpenState;
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // What the user typed; `null` = not typing, the text derives from the selection.
   const [typedText, setTypedText] = useState<string | null>(null);
   const [internalSelected, setInternalSelected] = useState<T | null>(defaultSelectedItem ?? null);
-  // The search of the sheet. Kept after the close, so the rows do not change while the sheet goes; emptied by the next opening.
-  const [query, setQuery] = useState('');
-  const presentation = useOverlayPresentation(preference, isOpen);
-  const inSheet = presentation === 'sheet';
-  // The focus is in the sheet, or on its way back from it: for the application the field still has it, and a form that
-  // validates on blur has nothing to validate yet.
-  const away = useRef(false);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const duplicatesWarned = useRef(false);
@@ -171,8 +167,8 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
   const selectedText = selectedItem === null ? '' : itemToString(selectedItem);
   const inputValue = options.inputValue ?? typedText ?? selectedText;
 
-  const filterText = inSheet ? query : inputValue;
-  const showingSelection = inSheet ? query === '' : typedText === null && selectedItem !== null && inputValue === selectedText;
+  const filterText = query ?? inputValue;
+  const showingSelection = query === '' || (query === undefined && typedText === null && selectedItem !== null && inputValue === selectedText);
   const applyFilter = (text: string): readonly T[] =>
     filter ? filter(items, text) : defaultComboboxFilter(items, text, itemToString);
   const filteredItems = useMemo(
@@ -201,38 +197,12 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     }
   }, [items, itemToKey]);
 
-  useEffect(() => {
-    // Disabled, the field has lost the focus for good, and no event says so.
-    if (inputRef.current?.disabled) away.current = false;
-  });
-  // Hidden by `<Activity>`, it keeps its refs.
-  useEffect(
-    () => () => {
-      away.current = false;
-    },
-    [],
-  );
-  useEffect(() => {
-    if (isOpen || !away.current) return undefined;
-    // The sheet is leaving, and the user goes to something else than the field: that is when the field is left.
-    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
-      const input = inputRef.current;
-      // A Dialog around the field takes the focus for a moment when the sheet is gone.
-      if (!away.current || !input || (target as Node).contains(input)) return;
-      away.current = false;
-      input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: target }));
-    };
-    document.addEventListener('focusin', onFocusIn);
-    return () => document.removeEventListener('focusin', onFocusIn);
-  }, [isOpen]);
+  const indexOfSelected = () => filteredItems.findIndex((item) => itemToKey(item) === selectedKey);
 
   const setActive = (list: readonly T[], index: number) =>
     setActiveKey(index >= 0 && index < list.length ? itemToKey(list[index]!) : null);
 
-  const open = () => {
-    setQuery('');
-    setIsOpen(true);
-  };
+  const open = () => setIsOpen(true);
   const close = () => {
     setIsOpen(false);
     setActiveKey(null);
@@ -244,30 +214,24 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     if (text !== inputValue) onInputValueChange?.(text);
   };
 
-  const selectItem = (item: T) => {
-    if (disabled(item)) return;
-    if (selectedKey !== itemToKey(item)) {
-      if (!selectedControlled) setInternalSelected(item);
-      onSelectedItemChange?.(item);
-    }
-    commitText(itemToString(item));
-    close();
+  const select = (item: T | null) => {
+    if (selectedKey === (item === null ? null : itemToKey(item))) return;
+    if (!selectedControlled) setInternalSelected(item);
+    onSelectedItemChange?.(item);
   };
 
-  const clear = () => {
-    if (selectedItem !== null) {
-      if (!selectedControlled) setInternalSelected(null);
-      onSelectedItemChange?.(null);
-    }
-    commitText('');
+  /** `null` clears. */
+  const selectItem = (item: T | null) => {
+    if (item !== null && disabled(item)) return;
+    select(item);
+    commitText(item === null ? '' : itemToString(item));
     close();
   };
 
   /** Leaving the field: the text goes back to the selection (or the selection is cleared). */
   const revertText = () => {
     if (clearOnEmpty && typedText !== null && inputValue === '' && selectedItem !== null) {
-      if (!selectedControlled) setInternalSelected(null);
-      onSelectedItemChange?.(null);
+      select(null);
       commitText('');
       return;
     }
@@ -285,8 +249,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     const enabled = filteredItems.map((item, i) => (disabled(item) ? -1 : i)).filter((i) => i >= 0);
     if (enabled.length === 0) return;
     let next: number;
-    // The sheet opens on the chosen row: the arrows start there.
-    const selectedAt = inSheet && rawIndex < 0 ? filteredItems.findIndex((item) => itemToKey(item) === selectedKey) : -1;
+    const selectedAt = query !== undefined && rawIndex < 0 ? indexOfSelected() : -1;
     if (enabled.includes(selectedAt)) next = selectedAt;
     else if (rawIndex < 0) next = direction === 1 ? enabled[0]! : enabled[enabled.length - 1]!;
     else if (direction === 1) next = enabled.find((i) => i > rawIndex) ?? rawIndex;
@@ -305,7 +268,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
         const down = event.key === 'ArrowDown';
         if (!isOpen) {
           setIsOpen(true);
-          const selectedAt = filteredItems.findIndex((item) => itemToKey(item) === selectedKey);
+          const selectedAt = indexOfSelected();
           const at =
             selectedAt >= 0 && !disabled(filteredItems[selectedAt]!)
               ? selectedAt
@@ -345,8 +308,8 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
         }
         break;
       case 'Tab':
-        // In the sheet it goes to the other controls there.
-        if (inSheet) break;
+        // A list that is always in view has other controls around the search.
+        if (query !== undefined) break;
         // No preventDefault: the focus moves on; the blur reverts the text.
         close();
         break;
@@ -356,8 +319,6 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
   };
 
   const onChange = (event: ChangeEvent<HTMLInputElement>) => {
-    // With the sheet the input on the page is only what opens it.
-    if (inSheet) return;
     const text = event.target.value;
     setTypedText(text);
     onInputValueChange?.(text);
@@ -376,32 +337,11 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     if (typedText !== null) revertText();
   };
 
-  const activeId = isOpen && activeIndex >= 0 ? optionId(filteredItems[activeIndex]!) : undefined;
-
-  const getSearchProps: ComboboxState<T>['getSearchProps'] = () => ({
-    value: query,
-    onValueChange: (text) => {
-      setQuery(text);
-      // No row is active until an arrow says which: a phone has an Enter key too, and it would choose a row nobody marked.
-      setActiveKey(null);
-    },
-    onKeyDown,
-    onCompositionStart: () => {
-      composing.current = true;
-    },
-    onCompositionEnd: () => {
-      composing.current = false;
-    },
-    'aria-controls': sheetListboxId,
-    'aria-activedescendant': activeId,
-  });
-
   const getInputProps: UseComboboxReturn<T>['getInputProps'] = (props = {}) => {
     const {
       ref,
       onKeyDown: userKeyDown,
       onChange: userChange,
-      onFocus: userFocus,
       onBlur: userBlur,
       onCompositionStart,
       onCompositionEnd,
@@ -419,10 +359,9 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
       role: 'combobox',
       value: inputValue,
       'aria-expanded': isOpen,
-      'aria-haspopup': inSheet ? 'dialog' : undefined,
-      'aria-controls': inSheet && isOpen ? sheetListboxId : listboxId,
+      'aria-controls': listboxId,
       'aria-autocomplete': 'list',
-      'aria-activedescendant': inSheet ? undefined : activeId,
+      'aria-activedescendant': isOpen && activeIndex >= 0 ? optionId(filteredItems[activeIndex]!) : undefined,
       onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
         userKeyDown?.(event);
         if (!event.defaultPrevented) onKeyDown(event);
@@ -431,22 +370,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
         userChange?.(event);
         if (!event.defaultPrevented) onChange(event);
       },
-      onFocus: (event: FocusEvent<HTMLInputElement>) => {
-        if (away.current) {
-          away.current = false;
-          keepFromField(event);
-          return;
-        }
-        userFocus?.(event);
-      },
       onBlur: (event: FocusEvent<HTMLInputElement>) => {
-        if (inSheet && isOpen) {
-          away.current = true;
-          // A composition begun on the field ends with its focus, and not every engine says so.
-          composing.current = false;
-          keepFromField(event);
-          return;
-        }
         userBlur?.(event);
         if (!event.defaultPrevented) onBlur(event);
       },
@@ -496,12 +420,12 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
         onClick?.(event);
         if (event.defaultPrevented) return;
         selectItem(item);
-        if (!inSheet && inputRef.current && document.activeElement !== inputRef.current) inputRef.current.focus();
+        if (inputRef.current && document.activeElement !== inputRef.current) inputRef.current.focus();
       },
       onMouseMove: (event: MouseEvent<E>) => {
         onMouseMove?.(event);
         // By key, so a consumer that renders the options in groups (relative index) still works.
-        if (!event.defaultPrevented && !inSheet && !isDisabled && key !== activeKey) setActiveKey(key);
+        if (!event.defaultPrevented && !isDisabled && key !== activeKey) setActiveKey(key);
       },
     };
   }
@@ -518,11 +442,117 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     open,
     close,
     reset,
-    presentation,
-    getSearchProps,
-    sheetListboxId,
+    // Not in the public type: for `useComboboxState`.
+    inputRef,
+    composing,
+    onKeyDown,
+    listboxId,
     optionId,
+    setActiveKey,
     selectItem,
-    clear,
+  };
+}
+
+/** The one place of the state of the Combobox, whichever form its list has: what the sheet adds to the hook. */
+export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: OverlayPresentationPreference): ComboboxState<T> {
+  const openState = useState(false);
+  const [isOpen] = openState;
+  const presentation = useOverlayPresentation(preference, isOpen);
+  const inSheet = presentation === 'sheet';
+  // Kept after the close, so the rows do not change while the sheet goes; emptied by the next opening.
+  const [query, setQuery] = useState('');
+  const core = useComboboxCore(options, inSheet ? query : undefined, openState);
+  const { inputRef, composing, setActiveKey, selectItem } = core;
+  // The focus is in the sheet, or on its way back from it: for the application the field still has it, and a form that
+  // validates on blur has nothing to validate yet.
+  const away = useRef(false);
+
+  useEffect(() => {
+    // Disabled, the field has lost the focus for good, and no event says so.
+    if (inputRef.current?.disabled) away.current = false;
+  });
+  // Hidden by `<Activity>`, it keeps its refs.
+  useEffect(
+    () => () => {
+      away.current = false;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (isOpen || !away.current) return undefined;
+    // The sheet is leaving, and the user goes to something else than the field: that is when the field is left.
+    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
+      const input = inputRef.current;
+      // A Dialog around the field takes the focus for a moment when the sheet is gone.
+      if (!away.current || !input || (target as Node).contains(input)) return;
+      away.current = false;
+      input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: target }));
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [isOpen, inputRef]);
+
+  const sheetListboxId = `${core.listboxId}-sheet`;
+
+  const getInputProps: ComboboxState<T>['getInputProps'] = (props = {}) => {
+    const input = core.getInputProps({
+      ...props,
+      onChange: (event) => {
+        props.onChange?.(event);
+        // With the sheet the input on the page is only what opens it.
+        if (inSheet) event.preventDefault();
+      },
+      onFocus: (event) => {
+        if (away.current) {
+          away.current = false;
+          keepFromField(event);
+        } else props.onFocus?.(event);
+      },
+      onBlur: (event) => {
+        if (inSheet && isOpen) {
+          away.current = true;
+          // A composition begun on the field ends with its focus, and not every engine says so.
+          composing.current = false;
+          keepFromField(event);
+          event.preventDefault();
+        } else props.onBlur?.(event);
+      },
+    });
+    if (!inSheet) return input;
+    return {
+      ...input,
+      'aria-haspopup': 'dialog',
+      'aria-controls': isOpen ? sheetListboxId : input['aria-controls'],
+      'aria-activedescendant': undefined,
+    };
+  };
+
+  return {
+    ...core,
+    open: () => {
+      setQuery('');
+      core.open();
+    },
+    presentation,
+    getInputProps,
+    getSearchProps: () => ({
+      value: query,
+      onValueChange: (text) => {
+        setQuery(text);
+        // No row is active until an arrow says which: a phone has an Enter key too, and it would choose a row nobody marked.
+        setActiveKey(null);
+      },
+      onKeyDown: core.onKeyDown,
+      onCompositionStart: () => {
+        composing.current = true;
+      },
+      onCompositionEnd: () => {
+        composing.current = false;
+      },
+      'aria-controls': sheetListboxId,
+      'aria-activedescendant': core.activeIndex >= 0 ? core.optionId(core.filteredItems[core.activeIndex]!) : undefined,
+    }),
+    sheetListboxId,
+    clear: () => selectItem(null),
   };
 }
