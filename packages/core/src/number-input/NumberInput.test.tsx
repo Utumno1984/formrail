@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode, Suspense, startTransition, useLayoutEffect, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Profiler, StrictMode, Suspense, startTransition, useLayoutEffect, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Field, type FieldStateProps } from '../field/Field';
 import { FOCUS_RING_INSET, FOCUS_RING_INVALID, FOCUS_RING_OUTSET } from '../internal/focus-ring';
 import { NumberInput, type NumberInputProps } from './NumberInput';
@@ -1211,6 +1211,60 @@ describe('NumberInput: the wheel, refs, classes and leaks', () => {
   it('by default the input is as wide as its container, whatever its className', () => {
     render(<NumberInput aria-label="Quantity" className="text-end" />);
     expect(spin()).toHaveClass('w-[var(--rop-fill-max-w,100%)]');
+  });
+
+  describe('the width of the field, for the steppers under a finger (#725)', () => {
+    const observers: { callback: () => void; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
+    beforeEach(() => {
+      observers.length = 0;
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          observe = vi.fn();
+          disconnect = vi.fn();
+          constructor(readonly callback: () => void) {
+            observers.push(this);
+          }
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    const widthOf = (input: HTMLElement) => input.parentElement!.style.getPropertyValue('--rop-number-input-width');
+
+    it('is the border box of the input, followed without a render, and no longer after the unmount', () => {
+      const onRender = vi.fn();
+      const { unmount } = render(
+        <Profiler id="field" onRender={onRender}>
+          <NumberInput aria-label="Quantity" style={{ width: 96 }} />
+        </Profiler>,
+      );
+      expect(observers).toHaveLength(1);
+      const [observer] = observers;
+      expect(observer!.observe).toHaveBeenCalledExactlyOnceWith(spin(), { box: 'border-box' });
+      // Nothing is measured at the mount: the steppers have their full width until the observer calls back.
+      expect(widthOf(spin())).toBe('');
+      const width = vi.spyOn(spin(), 'offsetWidth', 'get').mockReturnValue(96);
+      observer!.callback();
+      expect(widthOf(spin())).toBe('96px');
+      width.mockReturnValue(160);
+      observer!.callback();
+      expect(widthOf(spin())).toBe('160px');
+      // On the row, which the steppers read too, and not among the styles of the consumer's input.
+      expect(spin().getAttribute('style')).toBe('width: 96px;');
+      expect(onRender).toHaveBeenCalledTimes(1);
+      expect(observer!.disconnect).not.toHaveBeenCalled();
+      unmount();
+      expect(observer!.disconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it('without ResizeObserver nothing is measured and the field works', () => {
+      vi.stubGlobal('ResizeObserver', undefined);
+      render(<NumberInput aria-label="Quantity" defaultValue={1} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Increase' }));
+      expect(spin()).toHaveAttribute('aria-valuenow', '2');
+      expect(widthOf(spin())).toBe('');
+    });
   });
 
   it.each(['sm', 'md'] as const)('%s: 24px steppers, a 30px row and a 60px end padding, in px so that no root font size shrinks them (#1076)', (size) => {

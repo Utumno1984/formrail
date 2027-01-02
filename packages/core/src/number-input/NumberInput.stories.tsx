@@ -75,7 +75,7 @@ function Controlled({
   initial,
   onValueChange,
   ...rest
-}: { initial?: number } & Pick<NumberInputProps, 'onBlur' | 'onKeyDown'> & Omit<DemoArgs, 'fieldState' | 'invalid' | 'required'>) {
+}: { initial?: number } & Pick<NumberInputProps, 'onBlur' | 'onKeyDown' | 'style'> & Omit<DemoArgs, 'fieldState' | 'invalid' | 'required'>) {
   const [value, setValue] = useState<number | undefined>(initial);
   return (
     <NumberInput
@@ -308,6 +308,59 @@ const LOOKS = [
   { id: 'at-max', label: 'At max', props: { defaultValue: 100 } },
   { id: 'at-min', label: 'At min', props: { defaultValue: 0 } },
 ] as const;
+
+const LINES = [
+  { item: 'Hex bolt M8', width: 96, quantity: 12 },
+  { item: 'Steel plate', width: 120, quantity: 1250 },
+  { item: 'Copper wire', width: 160, quantity: 300 },
+];
+
+/**
+ * Three widths of the same column of an order. With a mouse the steppers are 24px wide in each. Under a finger (a phone, or
+ * the device toolbar of the browser) they are 44px tall, and as wide as the field allows with room for five digits: 44px at
+ * 160px, 24px at 96px. The rows keep their height, and a tap on the digits always puts the caret in the field.
+ */
+export const NarrowColumn: Story = {
+  name: 'In a narrow column',
+  tags: ['!visual'],
+  args: { min: 0, max: 9999 },
+  argTypes: { fieldState: { control: false }, invalid: { control: false }, required: { control: false } },
+  render: ({ fieldState: _state, invalid: _invalid, required: _required, ...args }) => (
+    <table className="font-rop-sans text-rop-body text-rop-text">
+      <thead>
+        <tr>
+          <th scope="col" className="p-1 text-start">
+            Item
+          </th>
+          <th scope="col" className="p-1 text-start">
+            Quantity
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {LINES.map(({ item, width, quantity }) => (
+          <tr key={item}>
+            <td className="p-1">{item}</td>
+            <td className="p-1">
+              <Controlled {...args} initial={quantity} aria-label={`Quantity of ${item}`} style={{ width }} />
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByRole('spinbutton', { name: 'Quantity of Steel plate' });
+    const row = within(field.closest('tr')!);
+    if (args.step !== 1 || args.max < 1251 || args.min > 1250) return;
+    await userEvent.click(row.getByRole('button', { name: 'Increase' }));
+    await expect(field).toHaveAttribute('aria-valuenow', '1251');
+    await userEvent.click(row.getByRole('button', { name: 'Decrease' }));
+    await expect(field).toHaveAttribute('aria-valuenow', '1250');
+    await expect(args.onValueChange).toHaveBeenCalledTimes(2);
+  },
+};
 
 /**
  * The visual matrix: empty, with a value, at max / at min (one stepper disabled), every Field state

@@ -18,6 +18,7 @@ import { Icon } from '../icon/Icon';
 import { CapIconSlot } from '../internal/CapIconSlot';
 import { internalIcons } from '../internal/icons';
 import { hasContent, textOf } from '../internal/react-nodes';
+import { CLOSE_TOUCH_AREA } from '../internal/touch-area';
 import { overlayLayer } from '../overlay/layers';
 import { cn } from '../utils/cn';
 import {
@@ -182,13 +183,14 @@ function ToastView({ item, open, labels, nodeRef, onUserDismiss, onAction, onExi
         <div>{description}</div>
         {action ? (
           <div className="mt-2">
-            <Button size="sm" variant="secondary" onClick={onAction}>
+            {/* Over the touch area of the close button, whose corner reaches a full-width action under a one-line text. */}
+            <Button size="sm" variant="secondary" onClick={onAction} className="pointer-coarse:relative pointer-coarse:z-1">
               {action.label}
             </Button>
           </div>
         ) : null}
       </div>
-      <Button size="icon-xs" variant="ghost" aria-label={closeName} onClick={onUserDismiss} className="-my-0.5 -mr-1">
+      <Button size="icon-xs" variant="ghost" aria-label={closeName} onClick={onUserDismiss} className={`-my-0.5 -mr-1 ${CLOSE_TOUCH_AREA}`}>
         {internalIcons.close}
       </Button>
     </div>
