@@ -1,12 +1,15 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { useLayoutEffect, useRef } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFocusHeir, useReturnFocus } from './use-return-focus';
 
 // jsdom focuses an element inside an `inert` part, a browser does not (e2e/object-page-footer-decisions.spec.ts): here
 // an opener that is not skipped takes the focus, there the focus stays on `body`.
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 /** Waits for the animation frame in which the hook returns the focus. */
 const nextFrame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
@@ -64,7 +67,7 @@ function Host({ open = false, inert = [], fieldsetDisabled, withFallback = true,
 async function closeWith(opener: string, closed: HostProps, always: HostProps = {}) {
   const view = render(<Host {...always} />);
   const get = (id: string) => view.getByTestId(id);
-  if (closed.part === false) setFocusHeir(get('part'), () => [get('heir')]);
+  if (closed.part === false) setFocusHeir(get('part'), () => [get('heir'), { preventScroll: true }]);
   act(() => get(opener).focus());
   expect(document.activeElement).toBe(get(opener));
   view.rerender(<Host {...always} open />);
@@ -111,6 +114,15 @@ describe('useReturnFocus, an opener that cannot take the focus where it is', () 
     expect(await closeWith('in-part', { part: false, inert: ['fallback'] })).toBe('heir');
     cleanup();
     expect(await closeWith('in-part', { part: false, inert: ['fallback', 'heir'] })).toBe('BODY');
+  });
+
+  it('the heir takes the focus as its part says, the fallback as the browser does', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await closeWith('in-part', { part: false, inert: ['fallback'] });
+    expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
+    cleanup();
+    await closeWith('in-part', { part: false });
+    expect(focus.mock.lastCall).toEqual([undefined]);
   });
 
   it('in a disabled fieldset: the fallback; in its first legend, which stays enabled: the opener', async () => {
