@@ -6,6 +6,7 @@ import { flushSync } from 'react-dom';
 import { FieldContext } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { cn } from '../utils/cn';
+import { TABBABLE } from './focus';
 import { useKeyboardOpen } from './keyboard-open';
 
 // No padding on the panel: its sizes below are then the same whether the page resets the box model or not. The room for
@@ -225,9 +226,19 @@ const afterPress = (press: Press, run: () => void) => () => {
   else run();
 };
 
-/** `onTaken`: the list is where the user has it. The finger scrolls, or has chosen a row while something was waiting. */
+/** The row, the button or the field that an event is for, whatever part of it is under the pointer. */
+const controlOf = (event: Event) => (event.target as Element).closest(`[role="option"],${TABBABLE}`);
+
+/**
+ * `onTaken`: the list is where the user has it. The finger scrolls, or has chosen a row while something was waiting.
+ *
+ * What the browser moves is not ours to hold: the footer goes up with a panel that gets lower. A browser gives the click
+ * of a touch to what is under the finger at its end, so "Clear" would take the one of a row. Such a click does nothing.
+ */
 function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   const pointers = new Set<number>();
+  // More than one with a second finger, or a second tap before the click of the first.
+  const pressed = new Set<Element | null>();
   let timer: ReturnType<typeof setTimeout>;
   let isTouch = false;
   const stop = () => {
@@ -246,6 +257,8 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     if (event.isPrimary) pointers.clear();
     pointers.add(event.pointerId);
     isTouch = event.pointerType === 'touch';
+    if (!press.isOn) pressed.clear();
+    pressed.add(controlOf(event));
     press.isOn = true;
   };
   const isLast = (event: PointerEvent) => pointers.delete(event.pointerId) && pointers.size === 0;
@@ -261,7 +274,11 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   const onClick = (event: MouseEvent) => {
     // From the keyboard, with a finger down.
     if (pointers.size > 0) return;
-    if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
+    // `detail` is 0 for a click with no pointer: of a key, of code, of an assistive technology.
+    if (press.isOn && event.detail > 0 && !pressed.has(controlOf(event))) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
     end();
   };
   const onMenu = () => {
@@ -378,6 +395,8 @@ function PanelEnd({
   }, [search, list, footer, press]);
   // A long title then takes one line, and the rows go up: not under a finger either.
   useLayoutEffect(() => afterPress(press, () => setKeyboard(isKeyboardUp))(), [press, isKeyboardUp, setKeyboard]);
+  // The next opening has a keyboard of its own.
+  useLayoutEffect(() => () => setKeyboard(false), [setKeyboard]);
   // The parts take less room with a keyboard, maybe a frame after the panel: what was placed before is not in place.
   useLayoutEffect(() => {
     if (keyboard) onKeyboard.current?.();

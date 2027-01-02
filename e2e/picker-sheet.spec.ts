@@ -535,6 +535,52 @@ test.describe('a press that is on while the keyboard comes', () => {
     await expect(fieldOf(page)).toHaveValue('Madrid');
   });
 
+  for (const name of ['Clear', 'Done']) {
+    test(`a finger held on a row, which the footer covers as the keyboard comes, does not press "${name}" @touch`, async ({ page }) => {
+      const setKeyboard = await start(page, 'multiple:!true;chosen[0]:5');
+      const send = await touch(page);
+      const button = panelOf(page).getByRole('button', { name: new RegExp(`^${name}`) });
+      const centre = async () => {
+        const { top, bottom, left, right } = await rect(button);
+        return [(left + right) / 2, (top + bottom) / 2] as [number, number];
+      };
+      const under = ([x, y]: [number, number], selector: string) =>
+        page.evaluate(([left, top, what]) => document.elementFromPoint(left, top)?.closest(what)?.textContent ?? '', [x, y, selector] as const);
+      // Where the button will be: there is a row there without the keyboard.
+      await setKeyboard(300);
+      await expect(panelOf(page)).toHaveAttribute('data-keyboard');
+      const point = await centre();
+      await setKeyboard(0);
+      await expect(panelOf(page)).not.toHaveAttribute('data-keyboard');
+      await frames(page);
+      expect(await under(point, '[role="option"]')).not.toBe('');
+      // The browser gives the click to the button: without that there would be nothing to stop.
+      await page.evaluate(() => {
+        const clicks: string[] = [];
+        Object.assign(window, { clicks });
+        window.addEventListener('click', (event) => clicks.push((event.target as Element).closest('button')?.textContent ?? ''), true);
+      });
+      const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks);
+      await send('touchStart', point);
+      await setKeyboard(300);
+      await frames(page);
+      expect(await under(point, 'button')).toContain(name);
+      await send('touchEnd');
+      await expect.poll(clicks).toEqual([expect.stringContaining(name)]);
+      await frames(page);
+      await expect(panelOf(page)).toHaveAttribute('data-state', 'open');
+      await expect(fieldOf(page)).toHaveValue('Madrid');
+      // A press of the button itself is one.
+      await expect(panelOf(page)).toHaveAttribute('data-keyboard');
+      await frames(page);
+      const again = await centre();
+      await send('touchStart', again);
+      await send('touchEnd');
+      if (name === 'Clear') await expect(fieldOf(page)).toHaveValue('');
+      else await expect(panelOf(page)).toHaveCount(0);
+    });
+  }
+
   test('with two fingers down, the one that is lifted first moves nothing under the other @touch', async ({ page }) => {
     const setKeyboard = await start(page, 'chosen[0]:5');
     const send = await touch(page);
