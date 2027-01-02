@@ -305,9 +305,9 @@ interface LabelDisplay {
    * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
    * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
    * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
-   * - Sizes `sm`, `md` and `lg`, with a `leadingIcon` and a label in plain text. Without them, or with `asChild`, the text
-   *   stays in view and a development warning says so. A label rendered by a component (a translation component) is not plain
-   *   text: pass the translated string.
+   * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
+   *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
+   *   component (a translation component) is not plain text: pass the translated string.
    * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
    * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
    *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
@@ -319,7 +319,10 @@ interface LabelDisplay {
    */
   labelDisplay?: 'visible' | 'auto' | undefined;
   /**
-   * Height scale: `sm` 32px, `md` 36px, `lg` 44px.
+   * Height scale (`sm` 32px, `md` 36px, `lg` 44px) or `inline` (one text line, for use inside a
+   * paragraph): the text sizes. The square icon-only sizes (`icon-xs` 24px, `icon-sm`
+   * 32px, `icon-md` 36px) are never implied: pass one explicitly, together with `aria-label` or
+   * `aria-labelledby` (there is no visible text).
    * @default 'md'
    */
   size?: Exclude<ButtonTextSize, 'inline'>;
@@ -363,7 +366,6 @@ export type ButtonProps = ButtonBaseProps &
         'aria-label'?: string | undefined;
         /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
         'aria-labelledby'?: string | undefined;
-        /** Not with `inline` or the icon-only sizes: see the sizes `sm`, `md` and `lg`. */
         labelDisplay?: undefined;
       }
     | LabelDisplay
@@ -375,7 +377,6 @@ export type ButtonProps = ButtonBaseProps &
          * `aria-labelledby` (there is no visible text).
          */
         size: ButtonIconSize;
-        /** Not with `inline` or the icon-only sizes: see the sizes `sm`, `md` and `lg`. */
         labelDisplay?: undefined;
       } & AccessibleName)
   );
