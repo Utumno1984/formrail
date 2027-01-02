@@ -1818,6 +1818,30 @@ describe('ActionBar: the status of an action', () => {
     act(() => item('bbbb').focus());
     fireEvent.keyDown(item('bbbb'), { key: 'Enter' });
     expect(onSelect).toHaveBeenCalledTimes(1);
+    // With no status nothing changes: a repeat runs the action.
+    await userEvent.click(more());
+    act(() => item('cccc').focus());
+    fireEvent.keyDown(item('cccc'), { key: 'Enter', repeat: true });
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['', '  '])('in the menu, a reason of "%s" is none: the action is pending', async (disabledReason) => {
+    const onSelect = vi.fn();
+    render(<Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { onSelect, disabledReason, actionStatus: 'pending' }), action('cccc')]} />);
+    await userEvent.click(more());
+    expect(item('bbbb')).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(item('bbbb'));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['disabled', { disabled: true }],
+    ['disabled with a reason', { disabled: true, disabledReason: 'Why' }],
+  ])('on the line, an outcome is drawn on an action that is %s', (_, unavailable) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const success = drawn('success');
+    render(<Bar actions={[action('aaaa', { icon, actionStatus: 'success', ...unavailable })]} />);
+    expect(shape(screen.getByRole('button', { name: 'aaaa' }))).toBe(success);
   });
 
   it.each([
@@ -1840,12 +1864,15 @@ describe('ActionBar: the status of an action', () => {
 
   it('in the menu, an item without an icon keeps an empty space, and a destructive one its bin', async () => {
     const danger = (id: string, rest: Partial<ActionBarAction>) => action(id, { tone: 'danger', ...rest });
-    render(<Bar actions={[action('aaaa'), action('bbbb', { overflow: 'always' }), action('cccc', { overflow: 'always', actionStatus: 'idle' }), danger('dddd', { actionStatus: 'pending' }), danger('eeee', { actionStatus: 'pending', icon })]} />);
+    render(<Bar actions={[action('aaaa'), action('bbbb', { overflow: 'always' }), action('cccc', { overflow: 'always', actionStatus: 'idle' }), danger('dddd', { actionStatus: 'pending' }), danger('eeee', { actionStatus: 'pending', icon }), danger('ffff', { actionStatus: 'idle', icon: <span /> }), action('gggg', { overflow: 'always', actionStatus: 'loading' as never })]} />);
     await userEvent.click(more());
     expect(item('bbbb').querySelector('svg')).toBeNull();
+    // A value that is no status is none.
+    expect(item('gggg').querySelector('svg')).toBeNull();
     expect(shape(item('cccc'))).toBe('');
     // The bin is hidden by an `svg` without the mark (Menu).
     const unmarked = (name: string) => item(name).querySelectorAll('svg:not([data-rop-menu-danger])').length;
-    expect([unmarked('dddd'), unmarked('eeee')]).toEqual([0, 1]);
+    // An `icon` that draws no svg is no icon of its own.
+    expect([unmarked('dddd'), unmarked('eeee'), unmarked('ffff')]).toEqual([0, 1, 0]);
   });
 });
