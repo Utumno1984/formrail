@@ -1,6 +1,7 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { resetRtlScrollType, rtlScrollType, type RtlScrollType } from '../internal/rtl-scroll';
 import { Tabs, TabsContent, TabsList, TabsTrigger, type TabsProps } from './Tabs';
@@ -735,14 +736,14 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     }
   });
 
-  it('the scroll step follows the rendered width of the indicator (text zoom), not a fixed 48px', async () => {
+  it('the scroll step follows the rendered width of the indicator (a consumer style), not a fixed 48px', async () => {
     const user = userEvent.setup();
     const scrollBy = vi.fn();
     render(<Demo />);
     const list = screen.getByRole('tablist');
     Object.defineProperty(list, 'scrollBy', { configurable: true, value: scrollBy });
     setGeometry(list, { scrollWidth: 900, clientWidth: 300, scrollLeft: 150 });
-    // `w-12` at a 20px root font size (text zoom): 60px, not 48.
+    // Restyled to 60px, not 48.
     for (const side of ['start', 'end'] as const) Object.defineProperty(edge(side)!, 'offsetWidth', { configurable: true, value: 60 });
     await user.click(edge('end')!);
     await user.click(edge('start')!);
@@ -891,6 +892,8 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     expect(list.parentElement?.className).toBe('contents');
     expect(list).toHaveClass('ms-4', 'mt-2');
     expect(list).not.toHaveClass('m-0!');
+    // Its native scrollbar stays: there are no indicators in its place.
+    expect(list).not.toHaveClass('[scrollbar-width:none]');
   });
 
   it('switching orientation keeps the same tablist node and the focus on the tab', () => {
@@ -1003,5 +1006,55 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     rerender(<Demo tabs={['a', 'c', 'd']} />);
     await act(async () => {});
     expect(calls).toEqual(['unobserve Tab b']);
+  });
+});
+
+describe('TabsTrigger: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the tab works', async ({ value }) => {
+    const onValueChange = vi.fn();
+    const tabs = (props: { disabledReason?: string | false | null | undefined }) => (
+      <Tabs defaultValue="a" onValueChange={onValueChange}>
+        <TabsList aria-label="Parts">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" {...props}>
+            B
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">First</TabsContent>
+        <TabsContent value="b">Second</TabsContent>
+      </Tabs>
+    );
+    render(tabs({}));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(tabs({ disabledReason: value }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    await userEvent.click(screen.getByRole('tab', { name: 'B' }));
+    expect(onValueChange).toHaveBeenCalledWith('b');
+  });
+});
+
+describe('TabsTrigger: a reason that comes and goes', () => {
+  it('keeps the same node and the focus', () => {
+    const tabs = (disabledReason: string | undefined) => (
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Parts">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" disabledReason={disabledReason}>
+            B
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">First</TabsContent>
+        <TabsContent value="b">Second</TabsContent>
+      </Tabs>
+    );
+    const { rerender } = render(tabs(undefined));
+    const tab = screen.getByRole('tab', { name: 'B' });
+    act(() => tab.focus());
+    for (const reason of ['Not yet', undefined]) {
+      rerender(tabs(reason));
+      expect(screen.getByRole('tab', { name: 'B' })).toBe(tab);
+      expect(tab).toHaveFocus();
+    }
   });
 });

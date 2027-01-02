@@ -20,7 +20,8 @@
 // and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
 // stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when a scroll moves
 // the control (see `movedBy`; a move with no scroll is followed instead). No motion: it appears and goes at once, like
-// the public `Tooltip`. The control describes itself with the same text (`aria-describedby` on a permanent hidden
+// the public `Tooltip`. On a control that acts when pressed (`closeOnPress`) the press ends the hint, shown or waiting,
+// a tap opens none, and the hover starts at a move over the control, not at the entry alone. The control describes itself with the same text (`aria-describedby` on a permanent hidden
 // node), so the hint is never referenced.
 import {
   forwardRef,
@@ -165,6 +166,15 @@ export function movedBy(
   return Math.abs(now.top - at.top) > 0.5 || Math.abs(now.left - at.left) > 0.5;
 }
 
+/**
+ * The text of a hint that names the control and says why it is unavailable: "<label>: <reason>". A trailing ellipsis of
+ * the label ("Delete…", "Export...": the action asks for more before it runs) is left out there, where it would run into
+ * the colon; the control's own name keeps it.
+ */
+export function labelWithReason(label: string, reason: string): string {
+  return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
+}
+
 type OpenedBy = 'hover' | 'focus' | 'tap';
 
 export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
@@ -187,6 +197,15 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
    * which judges each focus when it happens: the focus that mounted the hint reaches it afterwards.
    */
   isUserFocus?: (event: FocusEvent<HTMLElement>) => boolean;
+  /**
+   * For a control that acts when pressed, whose hint is only its name: what the press opens must not end up under the
+   * hint. A press, and a click from any source (Enter, Space), closes the hint and cancels one still waiting for its
+   * delay. The hover starts at the first move over the control after the pointer has entered it, never at the entry
+   * alone: after the press it takes leaving and coming back, and closing what the press opened (a menu, a dialog) with
+   * the pointer at rest on the control shows nothing. A tap opens nothing.
+   * Default `false`: an unavailable control does nothing when pressed, so its reason stays, and a tap shows it.
+   */
+  closeOnPress?: boolean;
 }
 
 /**
@@ -200,7 +219,9 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     preferredSide = 'block',
     sideAnchor,
     isUserFocus,
+    closeOnPress = false,
     onPointerEnter,
+    onPointerMove,
     onPointerLeave,
     onPointerDown,
     onClick,
@@ -238,6 +259,24 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     later(HINT_CLOSE_GRACE, (current) => (current === 'hover' ? null : current));
   };
   const stay = () => clearTimeout(timer.current);
+  const hover = (event: PointerEvent<HTMLElement>) => {
+    // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
+    if (!hasReason || event.pointerType === 'touch') return;
+    // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
+    if (opensAtOnce()) {
+      clearTimeout(timer.current);
+      setOpenedBy((current) => current ?? 'hover');
+    } else later(HINT_DELAY, (current) => current ?? 'hover');
+  };
+  // With `closeOnPress` an entry only arms the hover, and the first move over the control starts it: what the press
+  // opened covers the control, and closing it gives the control an entry under a pointer that has not moved.
+  const armed = useRef(false);
+  // Closes the hint shown and cancels the one waiting for its delay.
+  const dismiss = () => {
+    armed.current = false;
+    clearTimeout(timer.current);
+    setOpenedBy(null);
+  };
 
   // The side options of the latest render, for the placements run by the listeners (set while shown, see below).
   const sideOptions = useRef({ preferredSide, sideAnchor });
@@ -364,29 +403,35 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
         ref={composed}
         onPointerEnter={(event: PointerEvent<HTMLElement>) => {
           onPointerEnter?.(event);
-          // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
-          if (!hasReason || event.pointerType === 'touch') return;
-          // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
-          if (opensAtOnce()) {
-            clearTimeout(timer.current);
-            setOpenedBy((current) => current ?? 'hover');
-          } else later(HINT_DELAY, (current) => current ?? 'hover');
+          if (closeOnPress) armed.current = true;
+          else hover(event);
+        }}
+        onPointerMove={(event: PointerEvent<HTMLElement>) => {
+          onPointerMove?.(event);
+          if (!armed.current) return;
+          armed.current = false;
+          hover(event);
         }}
         onPointerLeave={(event: PointerEvent<HTMLElement>) => {
           onPointerLeave?.(event);
+          armed.current = false;
           leave(event);
         }}
         onPointerDown={(event: PointerEvent<HTMLElement>) => {
           onPointerDown?.(event);
           // The pointer type is the press's: a click carries none in every engine.
           pressedBy.current = event.pointerType;
+          if (closeOnPress) dismiss();
         }}
         onClick={(event: MouseEvent<HTMLElement>) => {
           onClick?.(event);
           const tapped = pressedBy.current === 'touch';
           pressedBy.current = null;
+          // The click too: Enter and Space have no press, and a pointer dragged out and back in before its release has
+          // started the delay again.
+          if (closeOnPress) dismiss();
           // On touch there is no hover and no keyboard focus: the tap shows the reason (the control does nothing).
-          if (tapped && hasReason) {
+          else if (tapped && hasReason) {
             clearTimeout(timer.current);
             setOpenedBy('tap');
           }
@@ -400,8 +445,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
         }}
         onBlur={(event: FocusEvent<HTMLElement>) => {
           onBlur?.(event);
-          clearTimeout(timer.current);
-          setOpenedBy(null);
+          dismiss();
         }}
       >
         {children}

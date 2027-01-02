@@ -4,6 +4,7 @@ import controlsCss from '../styles/controls.css?raw';
 import buttonSource from './Button.tsx?raw';
 import checkboxSource from '../checkbox/Checkbox.tsx?raw';
 import listStylesSource from '../list-report/list-report-table-styles.ts?raw';
+import scrollEdgesSource from '../internal/scroll-edges.tsx?raw';
 import objectPageStylesSource from '../object-page/object-page-styles.ts?raw';
 
 // The component classes of Button and Checkbox (#1112, part 6b) hold, through `@apply`, exactly the state and variant
@@ -33,6 +34,15 @@ const expected: Record<string, string> = {
     'supports-[forced-color-adjust:none]:forced-colors:rop-pressed:forced-color-adjust-none forced-colors:rop-pressed:bg-[ButtonText] forced-colors:rop-pressed:[-webkit-text-fill-color:ButtonFace] ' +
     'forced-colors:rop-pressed:[&_svg]:text-[ButtonFace] forced-colors:rop-pressed:focus-visible:[outline-color:Highlight]! ' +
     'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
+  // A toggle that is on (#1116): the plate in `rop-toggled`, with a hover of its own and the border in forced colours.
+  'rop-btn-toggle':
+    'rop-toggled:bg-current rop-toggled:not-forced-colors:not-aria-disabled:rop-hover:bg-[color-mix(in_srgb,currentColor_80%,var(--color-rop-text))] rop-toggled:not-forced-colors:not-aria-disabled:rop-hover:border-transparent ' +
+    'rop-toggled:[-webkit-text-fill-color:var(--color-rop-surface)] rop-toggled:[&_svg]:text-rop-surface rop-toggled:focus-visible:[outline-color:var(--color-rop-surface)] rop-toggled:focus-visible:no-underline ' +
+    'supports-[forced-color-adjust:none]:forced-colors:rop-toggled:forced-color-adjust-none forced-colors:rop-toggled:border-[ButtonText] forced-colors:rop-toggled:bg-[ButtonText] ' +
+    'forced-colors:rop-toggled:[-webkit-text-fill-color:ButtonFace] forced-colors:rop-toggled:[&_svg]:text-[ButtonFace] forced-colors:rop-toggled:focus-visible:[outline-color:ButtonFace]! ' +
+    'motion-safe:[transition-property:background-color] motion-safe:duration-[var(--motion-rop-feedback-duration)] motion-safe:ease-[var(--motion-rop-feedback-easing)]',
+  'rop-btn-toggle-primary': 'rop-toggled:bg-rop-primary-active',
+  'rop-btn-toggle-danger': 'rop-toggled:bg-rop-error-active',
   'rop-btn-ghost-inline-pressed': `${ACTIVE}:bg-rop-surface-pressed ${ACTIVE}:text-rop-primary-text-active`,
   'rop-btn-unavailable': 'aria-disabled:text-rop-disabled-content forced-colors:aria-disabled:text-[GrayText] forced-colors:aria-disabled:border-[GrayText]',
   'rop-btn-unavailable-fill': 'aria-disabled:bg-rop-disabled-surface',
@@ -70,34 +80,47 @@ const expected: Record<string, string> = {
   'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
   // The Object Page header (#1185): its pinned, condensed and phone rules, and the title of a section.
   'rop-op-header':
-    'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
+    'data-object-page-pinned:sticky ' +
+    'data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
     'data-object-page-pinned:z-rop-sticky print:static! data-object-page-edge:after:absolute ' +
     'data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 data-object-page-edge:after:border-b ' +
     'data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid ' +
     'not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
     'not-print:data-object-page-condensed:items-stretch ' +
-    '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)]',
+    '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)] ' +
+    '[&:has(.rop-op-actions)]:[container:rop-op-header/inline-size] ' +
+    '[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-2rem)] ' +
+    'sm:[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-3rem)] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-header-gap:0.75rem] ' +
+    'sm:[&:has(.rop-op-actions)]:[--rop-object-page-header-gap:1rem] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-title-least:5rem] ' +
+    '[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-least:7rem] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-one-row:max(16rem,var(--rop-overflow-least,0px)+var(--rop-object-page-header-gap)+var(--rop-object-page-title-least)-1rem)] ' +
+    'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:gap-x-0 ' +
+    'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:grid-cols-[minmax(max(min(var(--rop-object-page-title-least),100%-var(--rop-overflow-least,0px)-var(--rop-object-page-header-gap)),min((var(--rop-object-page-one-row)-100%)*9999,100%)),1fr)_auto]',
   'rop-op-header-identity':
-    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
+    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
-    'sm:[&:has(>*>.rop-op-header-lead)]:basis-88',
+    'sm:[&:has(>*>.rop-op-header-lead)]:basis-88 sm:[&:has(+*_.rop-op-actions)]:basis-[content]! ' +
+    'sm:[&:has(+*_.rop-op-actions)>*]:min-w-full ' +
+    'sm:[&:has(+*_.rop-op-actions)>*]:max-w-[max(16rem,(var(--rop-object-page-actions-all,0px)+17rem-100cqi)*9999)] ' +
+    'sm:[&:has(>*>.rop-op-header-lead):has(+*_.rop-op-actions)>*]:box-content! ' +
+    'sm:[&:has(>*>.rop-op-header-lead):has(+*_.rop-op-actions)>*]:min-w-[calc(100%-2rem)] ' +
+    'sm:[&:has(>*>.rop-op-header-lead):has(+*_.rop-op-actions)>*]:max-w-[max(20rem,(var(--rop-object-page-actions-all,0px)+23rem-100cqi)*9999)]',
   'rop-op-header-row':
     'max-sm:pt-(--rop-object-page-header-lead,0px) max-sm:not-print:[&:is([data-object-page-condensed]>*>*)]:pt-0 ' +
-    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:sticky [&:is([data-object-page-pinned]>*>*)]:-top-2 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:absolute ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
+    'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky ' +
+    '[&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
-    'sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
-    'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8',
+    'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
+    'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8 ' +
+    '' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(var(--rop-object-page-one-row,0px)-100cqi)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +
@@ -144,9 +167,8 @@ const expected: Record<string, string> = {
   'rop-op-header-actions':
     'empty:hidden flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
     'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +
-    'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky ' +
-    '[&:is([data-object-page-pinned]>*)]:-top-2 print:static! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! ' +
+    'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 ' +
+    'print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)]! ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 ' +
@@ -157,7 +179,24 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
     'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*)>*]:min-w-min ' +
-    'not-print:[&:is([data-object-page-condensed]_*)>*]:[overflow-wrap:break-word]',
+    'not-print:[&:is([data-object-page-condensed]_*)>*]:[overflow-wrap:break-word] ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:pointer-events-none ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:z-rop-sticky ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:ms-[clamp(-100cqi-0.25rem,(100cqi-var(--rop-object-page-one-row))*9999+var(--rop-object-page-header-gap)-0.25rem,var(--rop-object-page-header-gap)-0.25rem)]',
+  'rop-op-actions':
+    'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end ' +
+    '[&:has(>:nth-child(3))]:flex-wrap! [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
+    '[&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink ' +
+    '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px)-1px)/2+0.875rem,0.875rem)] ' +
+    'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
+    'pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto ' +
+    '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! ' +
+    '[&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] [&>[data-rop-overflow-more]>svg]:size-6 ' +
+    'print:[&>[data-rop-overflow-more]]:hidden ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pt-[clamp(0px,(var(--rop-object-page-one-row)-100cqi)*9999,2rem)] ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
+  'rop-op-header-share':
+    'invisible absolute start-0 top-0 h-0 w-[calc((100%-2rem)*0.4)] sm:w-[calc((100%-3rem)*0.4)]',
   'rop-op-footer-actions':
     'box-content flex min-w-0 flex-wrap items-center gap-2 py-1.5 ' +
     'max-sm:min-h-[calc(var(--rop-object-page-footer-height)-0.75rem)] max-sm:shrink-0 max-sm:[&>*]:min-w-fit max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:flex-1 sm:ms-auto sm:justify-end sm:[&>*]:min-w-0 ' +
@@ -166,6 +205,14 @@ const expected: Record<string, string> = {
     'sm:flex-auto sm:[&:has(>button)]:basis-68 ' +
     'sm:[&:not(:has(>button))>*]:min-w-full sm:[&:not(:has(>button))>*]:max-w-68',
   'rop-op-section-title': 'max-sm:[&:is(h2)]:text-rop-title-sm',
+  // A list that scrolls sideways, of Tabs and of the Anchor Bar (#1188): its line and its edge indicators.
+  'rop-scroll-edges':
+    'relative isolate flex min-w-0 shrink-0 flex-col ' +
+    'before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:border-b-2 before:border-rop-border-subtle forced-colors:before:border-[CanvasText]!',
+  'rop-scroll-edge':
+    'absolute top-0 bottom-0.5 z-rop-sticky flex w-[48px] cursor-pointer select-none items-center text-rop-text-muted ' +
+    'from-rop-surface from-50% to-transparent ' +
+    'forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden',
 };
 
 describe('the component classes of Button and Checkbox (styles/controls.css)', () => {
@@ -185,6 +232,7 @@ describe('the component classes of Button and Checkbox (styles/controls.css)', (
       // Its code only: a comment that names a class is not a use of it.
       ...[...listStylesSource.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-list-(?!report)[\w-]*)/g)].map((m) => m[1]!),
       ...[...objectPageStylesSource.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-op-[\w-]*)/g)].map((m) => m[1]!),
+      ...[...scrollEdgesSource.replace(/\/\/.*$/gm, '').matchAll(/(?<![\w-])(rop-scroll-edge[\w-]*)/g)].map((m) => m[1]!),
     ]);
     expect([...used].sort()).toEqual(Object.keys(expected).sort());
   });

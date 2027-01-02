@@ -73,11 +73,11 @@ for (const width of [320, 375, 768, 1280]) {
       expect(new Set(scrollerHeights).size, `scroller heights ${scrollerHeights}`).toBe(1);
     });
 
-    test('info and success stay on one truncated line, with no details control', async ({ page }) => {
+    test('info, success and warning stay on one truncated line, with no details control', async ({ page }) => {
       test.skip(width < 640, 'below 640px the bar grows with any message: see the phone tests');
       await open(page, MESSAGES.none);
       const resting = await footerHeight(page);
-      for (const tone of ['info', 'success']) {
+      for (const tone of ['info', 'success', 'warning']) {
         await open(page, MESSAGES.veryLong, tone);
         await expect(page.getByRole('button', { name: /details/i })).toHaveCount(0);
         await expect(page.locator(TEXT)).toHaveCount(0);
@@ -513,6 +513,7 @@ test.describe('the focus when the details control goes away (phone)', () => {
     for (const [name, args, target] of [
       ['info', { messageTone: 'info' }, 'truncated text'],
       ['success', { messageTone: 'success', message: 'Saved' }, 'truncated text'],
+      ['warning', { messageTone: 'warning' }, 'truncated text'],
       ['no message', { message: '' }, 'region'],
     ] as const) {
       test(`${expanded ? 'panel open' : 'closed'}: ${name}`, async ({ page }) => {

@@ -681,9 +681,11 @@ export interface MenuItemProps extends Omit<ComponentPropsWithoutRef<typeof Radi
    * would fight the menu for the focus. Opening the menu focuses the first available item, an item with a reason
    * only when no other is available.
    *
-   * Plain text only. `undefined`, a non-string and a blank string count as no reason. It wins over `disabled`.
+   * Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * It wins over `disabled`.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /** The text typeahead matches for this item. Default: the item's text content (set it when the content is not plain text). */
   textValue?: string;
 }
@@ -853,9 +855,11 @@ export interface MenuLinkItemProps
    * Why the destination is unavailable right now (e.g. "Only workspace owners can see billing"). Given, the item has
    * no `href` in the DOM, never navigates nor calls `onNavigate`, and is `aria-disabled`, but it stays reachable with
    * the arrow keys and typeahead; the reason is secondary text inside the item and its accessible description, as on
-   * `MenuItem`. Plain text only; a blank one counts as none. It wins over `disabled`.
+   * `MenuItem`. Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * It wins over `disabled`.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /** The text typeahead matches for this item. Default: the item's text content (set it when the content is not plain text). */
   textValue?: string;
   /** The item's content: its text, which names the link and is what typeahead matches (unless `textValue` is set). */

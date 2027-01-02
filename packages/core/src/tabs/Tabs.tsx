@@ -1,7 +1,6 @@
 import {
   createContext,
   forwardRef,
-  useCallback,
   useContext,
   useEffect,
   useId,
@@ -15,17 +14,15 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
-  type RefObject,
 } from 'react';
 import * as RadixTabs from '@radix-ui/react-tabs';
 import { controlText, designWarn } from '../internal/design-warn';
 import { joinIds, presentReason, ReasonDescription } from '../internal/disabled-reason';
 import { splitHostClasses } from '../internal/margin-classes';
 import { ReasonHint } from '../internal/reason-hint';
-import { scrollFromStart, towardsEndSign } from '../internal/rtl-scroll';
+import { SCROLL_EDGES_BOX, SCROLL_EDGES_LIST, useScrollEdges } from '../internal/scroll-edges';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { useResizeAndMutationEffect } from '../utils/use-resize-and-mutation-effect';
 import { FOCUS_RING_DISABLED_DEEP, FOCUS_RING_INSET, FOCUS_RING_INSET_CLEAR, FOCUS_RING_INSET_DEEP } from '../internal/focus-ring';
 
 const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
@@ -104,9 +101,11 @@ export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'
    * - the reason is its accessible description (`aria-describedby`); its accessible name does not change;
    * - a hint shows the reason on hover, on keyboard focus and on a tap (never at mount); Escape hides it.
    *
-   * Plain text only. `undefined`, a non-string and a blank string count as no reason. It wins over `disabled`.
+   * Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * It wins over `disabled`.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
 }
 
 export interface TabsContentProps extends Omit<ComponentPropsWithoutRef<'div'>, 'value'> {
@@ -132,28 +131,38 @@ const TabsContext = /* @__PURE__ */ createContext<TabsState>({
   dir: undefined,
 });
 
-// Full literals (Tailwind scan). The selected indicator is a transparent-by-default border of the
-// same width in every state, so selecting a tab changes colours only, never the box: no layout shift.
+// Full literals (Tailwind scan). One line of 2px (#1188), the same width in every state: each tab draws its own part, grey
+// or, selected, in the primary colour, so selecting a tab changes colours only, never the box: no layout shift. The rest of
+// the line (after the last tab, in a gap a `className` adds) is drawn on the same 2px: horizontal, by the box around the
+// list, which does not scroll; vertical, by the background of the list. The tabs are positioned to be painted over it,
+// and an unselected one has a transparent line: the grey is painted once (no step at a fractional pixel density).
 const ROOT =
   'flex min-w-0 max-w-full font-rop-sans text-rop-body text-rop-text ' +
-  'data-[orientation=horizontal]:flex-col data-[orientation=vertical]:flex-row';
+  'data-[orientation=horizontal]:flex-col data-[orientation=vertical]:flex-row ' +
+  // The side of the vertical line: the end one, by the `dir` the root always has (Radix). Not `:dir()`, which a CSS
+  // build with older targets rewrites into a list of languages.
+  '[--rop-tabs-line-side:right] [&[dir=rtl]]:[--rop-tabs-line-side:left]';
 const LIST =
-  'flex min-w-0 shrink-0 data-[orientation=horizontal]:flex-row data-[orientation=horizontal]:overflow-x-auto ' +
-  'data-[orientation=horizontal]:border-b data-[orientation=horizontal]:border-rop-border-subtle ' +
-  // Horizontal: the edge indicators replace the native scrollbar (hidden on most platforms anyway,
-  // and a second, inconsistent affordance where it is not). `scroll-padding` keeps a tab brought
-  // into view by the keyboard clear of the indicator that sits over the edge.
-  'data-[orientation=horizontal]:[scrollbar-width:none] data-[orientation=horizontal]:[&::-webkit-scrollbar]:hidden ' +
-  'data-[orientation=horizontal]:scroll-px-12 ' +
+  'flex min-w-0 shrink-0 data-[orientation=horizontal]:flex-row ' +
   'data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
-  'data-[orientation=vertical]:border-e data-[orientation=vertical]:border-rop-border-subtle';
+  // A background, not a pseudo-element, so a gap between the tabs keeps its line. `local`: laid out on the content, as the
+  // tabs are; on the box, a scrollbar that takes room would cover it.
+  'data-[orientation=vertical]:bg-[linear-gradient(var(--color-rop-border-subtle),var(--color-rop-border-subtle))] ' +
+  'data-[orientation=vertical]:bg-size-[2px_100%] data-[orientation=vertical]:bg-position-(--rop-tabs-line-side) data-[orientation=vertical]:bg-no-repeat data-[orientation=vertical]:bg-local ' +
+  'data-[orientation=vertical]:supports-[print-color-adjust:exact]:print:[print-color-adjust:exact] ' +
+  // Forced colours drop a gradient unless the list opts out; its children opt in again. Opted out, the list would keep a
+  // background colour of the consumer under text in system colours: it takes `Canvas`.
+  'forced-colors:data-[orientation=vertical]:bg-[linear-gradient(CanvasText,CanvasText)] ' +
+  'supports-[forced-color-adjust:none]:forced-colors:data-[orientation=vertical]:[forced-color-adjust:none] ' +
+  'supports-[forced-color-adjust:none]:forced-colors:data-[orientation=vertical]:bg-[Canvas]! ' +
+  'supports-[forced-color-adjust:auto]:forced-colors:data-[orientation=vertical]:[&>*]:[forced-color-adjust:auto]';
 const TRIGGER = /* @__PURE__ */ (() =>
-  'inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent ' +
+  'relative inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent bg-clip-padding ' +
   'px-3 py-2 font-rop-sans text-rop-body font-medium text-rop-text-muted ' +
   'data-[orientation=horizontal]:border-b-2 ' +
   'data-[orientation=vertical]:border-e-2 data-[orientation=vertical]:justify-start data-[orientation=vertical]:text-start ' +
   'not-forced-colors:data-[state=active]:border-rop-primary not-forced-colors:not-data-[disabled]:data-[state=active]:text-rop-text ' +
-  'forced-colors:data-[state=active]:border-[Highlight] ' +
+  'forced-colors:border-[CanvasText] forced-colors:data-[state=active]:border-[Highlight] ' +
   // `data-disabled`: a disabled tab, with the `disabled` attribute or, with a reason, `aria-disabled`.
   'not-data-[disabled]:not-data-[state=active]:rop-hover:bg-rop-surface-subtle not-data-[disabled]:not-data-[state=active]:rop-hover:text-rop-text ' +
   // Grey (#876), never an opacity: a tab unavailable with a reason is a focus stop, and its line is grey too.
@@ -166,32 +175,6 @@ const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),' +
   'textarea:not([disabled]),summary,[contenteditable]:not([contenteditable="false"]),[tabindex]:not([tabindex^="-"])';
 const LABEL ='min-w-0 truncate';
-// Horizontal list only: a positioning box around the tablist, so the edge indicators are not
-// children of `role="tablist"` (which may only own tabs).
-// `isolate`: the indicators' sticky-level layer stays local to this box.
-const SCROLL_BOX = 'relative isolate flex min-w-0 shrink-0 flex-col';
-// An edge indicator: a fade towards the hidden tabs ending in a chevron, shown only on the side
-// where tabs are hidden. Pointer affordance (a click scrolls one view towards that side); keyboard
-// users reach every tab with the arrows, so it is `aria-hidden` and never focusable. It stops 1px
-// above the bottom so the list's own border stays continuous under it.
-const EDGE =
-  // The chevron sits at the outer edge, on the opaque half; the inner half fades the hidden tab out.
-  // No padding on the box: the library has no box-sizing reset, so `w-12` must be its full width
-  // (it matches `scroll-px-12`); the chevron's own margin keeps it off the edge.
-  'absolute top-0 bottom-px z-rop-sticky flex w-12 cursor-pointer select-none items-center text-rop-text-muted ' +
-  'from-rop-surface from-50% to-transparent rop-hover:text-rop-text ' +
-  'forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText]';
-// Physical gradient direction, chosen from the computed direction (no `[dir=rtl]` selector).
-const EDGE_TOWARDS_RIGHT = 'bg-linear-to-r';
-const EDGE_TOWARDS_LEFT = 'bg-linear-to-l';
-/**
- * Width of an edge indicator (`w-12`) only where nothing is laid out (jsdom). In a browser the
- * scroll step uses the indicator's rendered width instead, so it follows `w-12` / `scroll-px-12`
- * (rem based) under text zoom or a changed root font size.
- */
-const EDGE_FALLBACK_PX = 48;
-/** Sub-pixel tolerance: a fractional scroll position at either end does not count as hidden content. */
-const EDGE_EPSILON = 1;
 const CONTENT = /* @__PURE__ */ (() =>
   // Clear of the edge: the line would touch the rule of the list.
   'min-w-0 flex-1 data-[state=inactive]:hidden ' + FOCUS_RING_INSET + ' ' + FOCUS_RING_INSET_CLEAR)();
@@ -286,81 +269,6 @@ export const Tabs = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsProps>(functi
   );
 });
 
-interface EdgeState {
-  /** Tabs are hidden past the inline start / end of the list. */
-  start: boolean;
-  end: boolean;
-  rtl: boolean;
-}
-
-const NO_EDGES: EdgeState = { start: false, end: false, rtl: false };
-
-/**
- * Which sides of a horizontally scrolling list hide content. The distance from the inline start is
- * normalised over the engine's RTL `scrollLeft` convention (negative, reverse or default).
- */
-function readEdges(list: HTMLElement): EdgeState {
-  const rtl = getComputedStyle(list).direction === 'rtl';
-  const max = list.scrollWidth - list.clientWidth;
-  if (max <= EDGE_EPSILON) return { start: false, end: false, rtl };
-  const offset = scrollFromStart(list, rtl);
-  return { start: offset > EDGE_EPSILON, end: offset < max - EDGE_EPSILON, rtl };
-}
-
-/**
- * Tracks the hidden sides of the horizontal list: on scroll, on a resize of the list, on a
- * resize, addition or removal of a tab (a late web font or a new tab changes the content width
- * without changing the list's box), and on a change of direction (`dir`: same sizes, mirrored sides).
- */
-function useScrollEdges(
-  list: RefObject<HTMLDivElement | null>,
-  enabled: boolean,
-  dir: 'ltr' | 'rtl' | undefined,
-): [EdgeState, () => void] {
-  const [edges, setEdges] = useState<EdgeState>(NO_EDGES);
-  // Re-reads the edges now, not when the `scroll` event arrives (the next frame): after an instant
-  // `scrollBy` the indicators match the new position before the click that caused it has returned.
-  const refresh = useCallback(() => {
-    const el = list.current;
-    if (!el) return;
-    const next = readEdges(el);
-    setEdges((prev) => (prev.start === next.start && prev.end === next.end && prev.rtl === next.rtl ? prev : next));
-  }, [list]);
-  // `dir` is not read in the body: a change of direction mirrors the sides, so the edges are read again.
-  useResizeAndMutationEffect(() => {
-    const el = list.current;
-    if (!enabled || !el) {
-      setEdges(NO_EDGES);
-      return undefined;
-    }
-    // At most one read per frame, taken in the frame callback: it runs after every `scroll` event
-    // of that frame, so the last position of a burst is always the one read.
-    let frame: number | null = null;
-    const onScroll = () => {
-      if (typeof requestAnimationFrame === 'undefined') {
-        refresh();
-        return;
-      }
-      if (frame !== null) return;
-      frame = requestAnimationFrame(() => {
-        frame = null;
-        refresh();
-      });
-    };
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return {
-      target: el,
-      children: true,
-      update: refresh,
-      cleanup: () => {
-        el.removeEventListener('scroll', onScroll);
-        if (frame !== null) cancelAnimationFrame(frame);
-      },
-    };
-  }, [list, enabled, dir, refresh]);
-  return [edges, refresh];
-}
-
 /**
  * The row (or column, when vertical) of tabs. Scrolls on its own axis when it does not fit; the
  * focused tab is always brought into view, so every tab is reachable with the arrow keys. A
@@ -381,69 +289,13 @@ export const TabsList = /* @__PURE__ */ forwardRef<HTMLDivElement, TabsListProps
   const { host: margin, rest: listClasses } = horizontal ? splitHostClasses(className, ['margin']) : { host: '', rest: className };
   const listEl = useRef<HTMLDivElement>(null);
   const mergedRef = useMemo(() => composeRefs(ref, listEl), [ref]);
-  const [edges, refreshEdges] = useScrollEdges(listEl, horizontal, dir);
-
-  const scrollTowards = (side: 'start' | 'end', indicator: HTMLElement) => {
-    const el = listEl.current;
-    if (!el) return;
-    // The indicator's rendered width (rem based: it grows with text zoom), not a copy of it in JS.
-    const edgeWidth = indicator.offsetWidth || EDGE_FALLBACK_PX;
-    // One view minus both indicators, so the tab half-hidden under the indicator ends up in clear view.
-    const step = Math.max(el.clientWidth - 2 * edgeWidth, edgeWidth);
-    // Towards the inline end is +x in LTR; in RTL it depends on the engine's `scrollLeft` convention.
-    const sign = (side === 'end' ? 1 : -1) * towardsEndSign(edges.rtl);
-    // A `matchMedia` that throws (a restricted embed) must not cost the scroll: smooth, as by default.
-    let reduced = false;
-    try {
-      reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    } catch {
-      reduced = false;
-    }
-    if (typeof el.scrollBy === 'function') el.scrollBy({ left: sign * step, behavior: reduced ? 'auto' : 'smooth' });
-    else el.scrollLeft += sign * step;
-    // An instant scroll has already moved: update the indicators in this same event (React flushes
-    // a discrete event's update synchronously), instead of a frame later with the `scroll` event.
-    // Otherwise the indicator that the scroll has just made pointless (the list reached that end)
-    // stays on screen for a frame and can take a second click that does nothing. A smooth scroll
-    // has barely started: its own `scroll` events update the indicators as it goes.
-    if (reduced || typeof el.scrollBy !== 'function') refreshEdges();
-  };
-  const edge = (side: 'start' | 'end') => {
-    // The start indicator fades towards the inline end, and vice versa.
-    const towardsRight = (side === 'start') !== edges.rtl;
-    return (
-      <div
-        aria-hidden="true"
-        data-rop-tabs-edge={side}
-        // A press must not take the focus from the tab that has it (the div is not focusable, but
-        // a mousedown on it would still move the focus away from that tab).
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={(event) => scrollTowards(side, event.currentTarget)}
-        className={cn(EDGE, side === 'start' ? 'start-0 justify-start' : 'end-0 justify-end', towardsRight ? EDGE_TOWARDS_RIGHT : EDGE_TOWARDS_LEFT)}
-      >
-        <svg
-          viewBox="0 0 16 16"
-          className="mx-1 size-4 shrink-0"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          focusable="false"
-        >
-          {/* Points at the hidden tabs: left for start in LTR, right for end in LTR, mirrored in RTL. */}
-          <path d={towardsRight ? 'M10 3 5 8l5 5' : 'm6 3 5 5-5 5'} />
-        </svg>
-      </div>
-    );
-  };
+  const edges = useScrollEdges(listEl, horizontal, dir);
   return (
     // Always rendered, so switching orientation never remounts the tablist (which would drop the
     // focus); vertical: `contents`, the list stays the flex item of the root as before.
-    <div className={horizontal ? cn(SCROLL_BOX, margin) : 'contents'} data-rop-tabs-scroll="">
-      <RadixTabs.List {...rest} ref={mergedRef} data-orientation={orientation} className={cn(LIST, horizontal && 'm-0!', listClasses)} />
-      {edges.start ? edge('start') : null}
-      {edges.end ? edge('end') : null}
+    <div className={horizontal ? cn(SCROLL_EDGES_BOX, margin) : 'contents'} data-rop-tabs-scroll="">
+      <RadixTabs.List {...rest} ref={mergedRef} data-orientation={orientation} className={cn(LIST, horizontal && SCROLL_EDGES_LIST, horizontal && 'm-0!', listClasses)} />
+      {edges}
     </div>
   );
 });

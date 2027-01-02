@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -83,6 +84,7 @@ const EXPORTS = [
   'MultiSelect',
   'NumberInput',
   'ObjectPage',
+  'ObjectPageActions',
   'ObjectPageFooter',
   'ObjectPageHeader',
   'ObjectPageSection',
@@ -150,4 +152,20 @@ describe('built package consumers (requires a prior `npm run build`)', () => {
   it('an ESM consumer can import the public export from dist', () => {
     expect(run('consumer.mjs')).toEqual(EXPORTS);
   });
+
+  // The fixture holds the accepted forms and, behind `@ts-expect-error`, the rejected ones: a type too narrow or
+  // too wide is a compiler error.
+  it('disabledReason accepts what its documentation recommends', () => {
+    const tsc = join(dirname(createRequire(import.meta.url).resolve('typescript/package.json')), 'bin', 'tsc');
+    const project = join(fixtures, 'disabled-reason-consumer');
+    let output: string;
+    try {
+      output = execFileSync(process.execPath, [tsc, '-p', project, '--listFiles'], { encoding: 'utf8' });
+    } catch (error) {
+      output = (error as { stdout: string }).stdout;
+    }
+    expect(output.split('\n').filter((line) => line.includes('error TS'))).toEqual([]);
+    // The published declarations, not the sources.
+    expect(output).toContain(join('packages', 'core', 'dist', 'index.d.ts'));
+  }, 60_000);
 });

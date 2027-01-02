@@ -101,6 +101,7 @@ export const footerErrorClampClass = 'line-clamp-2';
 export const footerToneIconClass = {
   info: 'text-rop-info',
   success: 'text-rop-success',
+  warning: 'text-rop-warning',
   error: 'text-rop-error',
 } as const;
 
@@ -166,6 +167,9 @@ export const headerSubtitleClass = 'rop-op-header-subtitle min-w-0 text-rop-text
 // anywhere) a long title squeezes "Approve" into "Appro" / "ve" at tablet width. They stay flush right when
 // wrapped below, and never exceed the row (their own wrap handles a very long set).
 export const headerActionsClass = 'rop-op-header-actions flex min-w-0 flex-wrap items-center gap-2';
+// The actions given as data (`ObjectPageActions`): the bar in that group, and the empty element that is as wide as their share.
+export const actionsBarClass = 'rop-op-actions';
+export const headerShareClass = 'rop-op-header-share';
 
 // Sections stop below the pinned area (`use-pinned-area.ts` sets the variable).
 export const sectionClass = 'flex min-w-0 flex-col gap-3';
@@ -191,24 +195,26 @@ export const sectionTitleFocusClass = /* @__PURE__ */ (() => '-m-1 rounded-rop-s
 // `stickyLayer` of the overlay scale (a unit test pins the two together). Opaque, or the content
 // would show through while scrolling under it.
 export const anchorBarClass =
-  'sticky -top-4 -mx-4 -mt-4 min-w-0 border-b border-rop-border bg-rop-surface sm:-mx-6 print:static!';
+  'sticky -top-4 -mx-4 -mt-4 min-w-0 bg-rop-surface sm:-mx-6 print:static!';
 // After the header: right below it (the margin cancels the grid's gap), pinned under the height the header keeps. With
 // a header pinned alone, for lack of room, the bar scrolls away, under it: a grid item keeps its level
 // without a position, so it has one only while it is pinned.
 export const anchorBarFirstClass = 'z-rop-sticky';
 export const anchorBarBelowHeaderClass =
   '-mt-6 top-[calc(var(--rop-object-page-header-height,0px)-1rem)] [&:is([data-object-page-pinned=alone]+*)]:static data-object-page-pinned:z-rop-sticky';
-// The list scrolls horizontally on its own (never the page) and never wraps.
-export const anchorBarListClass =
-  'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-x-auto overflow-y-hidden p-0 px-4 sm:px-6';
+// One line of 2px (#1188), as in `Tabs`: the box around the list draws the grey, and the link of the current section its
+// own part in the primary colour. An idle link does not paint the grey again (a step at a fractional pixel density): its
+// line is transparent and its background stops above it.
+// The list scrolls horizontally on its own (never the page) and never wraps (see `internal/scroll-edges.tsx`).
+export const anchorBarListClass = 'm-0 flex min-w-0 list-none flex-nowrap gap-1 overflow-y-hidden p-0 px-4 sm:px-6';
 export const anchorBarItemClass = 'min-w-0 shrink-0';
-// 46px tall (padding, line and border): a touch target. A long title is cut by the max width, never wrapped.
+// 46px tall (padding, text and the 2px line): a touch target. A long title is cut by the max width, never wrapped.
 export const anchorBarLinkClass = /* @__PURE__ */ (() =>
-  'block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 border-b-2 border-solid ' +
+  'relative block max-w-64 cursor-pointer overflow-hidden text-ellipsis whitespace-nowrap border-0 border-b-2 border-solid ' +
   'px-3 py-3 text-rop-label font-[500] no-underline rop-hover:bg-rop-surface-subtle active:bg-rop-surface-pressed ' +
   FOCUS_RING_INSET_DEEP)();
-export const anchorBarLinkIdleClass = 'border-transparent text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
-export const anchorBarLinkActiveClass = 'border-rop-primary font-[600] text-rop-primary-text';
+export const anchorBarLinkIdleClass = 'border-transparent bg-clip-padding forced-colors:border-[CanvasText] text-rop-text-muted rop-hover:text-rop-text active:text-rop-text';
+export const anchorBarLinkActiveClass = 'border-rop-primary forced-colors:border-[Highlight] font-[600] text-rop-primary-text';
 
 // The panel with the whole message (#789). Popover from 640px: capped by the room around the control and by the visual
 // viewport (style); the text scrolls inside it. Radix Popover, as the other popovers of the system.

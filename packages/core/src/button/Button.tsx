@@ -26,6 +26,7 @@ import { cn } from '../utils/cn';
 import { useActionStatusWarnings } from './action-status-warnings';
 import { useContentContrast } from './content-contrast';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
+import { useToggleWarnings } from './toggle-warnings';
 import {
   FOCUS_FILL_LINK,
   FOCUS_RING_CONTENT,
@@ -74,6 +75,12 @@ const GHOST_INLINE_PRESSED = 'rop-btn-ghost-inline-pressed';
 // takes the surface colour too. Forced colours would remove the plate: it is the system text colour there, with the
 // focus line still in `Highlight`. A component class (styles/controls.css).
 const PLATE = 'rop-btn-plate';
+// On (`pressed`), the same plate for as long as it lasts, `secondary` included. Its colour is the control ink, whatever the
+// variant: a ghost in the primary colour would look like the primary action. A plain utility, so a consumer text colour
+// replaces it, and is then the colour of the plate.
+const TOGGLE = 'rop-btn-toggle';
+const TOGGLE_ON = 'text-rop-control-ink';
+const TOGGLE_FILLED = { primary: 'rop-btn-toggle-primary', danger: 'rop-btn-toggle-danger' };
 const ICON_XS = 'size-6 p-0';
 const ICON_XS_ICON: IconSize = 'sm';
 
@@ -82,9 +89,11 @@ const ICON_XS_ICON: IconSize = 'sm';
  * line inside the fill of `primary` and `danger` (-3px on the 24px `icon-xs`), a line in the colour of the content on
  * transparent (`ghost`) and icon-only buttons, the focus-colour line on light ones. Unavailable with a reason, every
  * variant has the same neutral fill, on which a white line is invisible (#864): it takes the light line. `inline`
- * is a link to the eye, and takes the filled focus of links.
+ * is a link to the eye, and takes the filled focus of links. On a `plate` (a toggle that is on) the line is inside the
+ * fill, as on the filled ones: at the edge, in the surface colour, it would only make the plate look smaller.
  */
-function focusRing(variant: ButtonVariant, size: ButtonSize, unavailable: boolean): string {
+function focusRing(variant: ButtonVariant, size: ButtonSize, unavailable: boolean, plate: boolean): string {
+  if (plate) return size === 'icon-xs' || size === 'inline' ? FOCUS_RING_FILLED_XS : FOCUS_RING_FILLED;
   // Disabled but focusable, the line is grey (FOCUS_RING_DISABLED, joined below); its geometry is the one chosen here.
   if (size === 'inline') return FOCUS_FILL_LINK;
   if (unavailable) return FOCUS_RING_INSET;
@@ -215,15 +224,16 @@ interface ButtonBaseProps
    * - the reason is shown in a hint (a small tooltip) on hover, on keyboard focus and on a tap (never at mount),
    *   and Escape hides it; the tap that opens it runs nothing. Do not also wrap the button in a `Tooltip`.
    *
-   * Plain text only: a hint cannot hold a link or any other interactive content. `undefined`, a non-string and a
-   * blank string count as no reason (the button works as without the prop, so `!selected && reason` can be passed as
-   * is). It wins over `disabled` (the button stays focusable), and passing both logs a development warning. Read at
+   * Plain text only: a hint cannot hold a link or any other interactive content.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * With no reason the button works as without the prop. A reason that counts wins over `disabled` (the button stays
+   * focusable), and passing both logs a development warning. Read at
    * every render: a reason that changes updates the description and an open hint, and a button that becomes
    * unavailable while it has the focus keeps it (the change is not announced: the reason is read on the next focus).
    * For that, keep the prop passed while the reason comes and goes (`disabledReason={busy ? 'Saving…' : undefined}`):
    * adding or removing the prop itself remounts the button.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /**
    * The status of the asynchronous action this button runs. Controlled: you set it. A spinner (`pending`), a circled check
    * (`success`), a circled cross (`error`) or a warning triangle (`partial`) takes the place of `leadingIcon` (of the whole
@@ -254,6 +264,29 @@ interface ButtonBaseProps
    * a development warning says so. Ignored with `asChild`. Your own `aria-busy` is not used while a status is given.
    */
   actionStatus?: AsyncActionStatus | undefined;
+  /**
+   * Makes the button a toggle, and says whether it is on. Controlled: change it in `onClick`. It renders `aria-pressed`, and
+   * an on button is a filled plate, the same for `secondary`, `ghost` and the icon-only sizes; its box never changes.
+   * `undefined` is not a toggle: no `aria-pressed`. An `aria-pressed` of your own has no look, and `pressed` wins over it.
+   *
+   * Keep the same label in both states ("Mute", never "Mute" then "Unmute"): a screen reader already says the state. A label
+   * that changes together with `pressed` logs a development warning.
+   * - `secondary` and `ghost` only: a `primary` or `danger` button is the action of its block (a development warning).
+   * - The plate has the colour of the text, so a text colour in `className` becomes the colour of the plate.
+   * - The label is plain text: a badge inside it does not take the colours of the plate.
+   * - Disabled, or unavailable with a reason, it is grey and keeps `aria-pressed` and its icon; pending, it keeps the plate.
+   * - Disabled, unavailable or printed it has no plate, so without a `pressedIcon` it looks as it does when off: give it one.
+   * - In a list, give the button of each record its own `key`: reused for another record, its label and its state change together.
+   * - Ignored with `asChild` (a link has no pressed state), and not for an action of an `ActionBar`, whose menu has no toggles.
+   */
+  pressed?: boolean | undefined;
+  /**
+   * An `<svg>` that takes the place of `leadingIcon` (of the content, in the icon-only sizes) while `pressed` is true, at the
+   * same size. Decorative. It is what still shows the state where there is no plate: disabled, unavailable, printed. Without an
+   * icon to replace, the width would change, and a development warning says so. Both icons follow the size rules of
+   * `actionStatus`, whose status is drawn instead of either.
+   */
+  pressedIcon?: IconElement | undefined;
 }
 
 type AccessibleName =
@@ -389,7 +422,7 @@ function statusKeyHandlers(
 const ICON_LOOK = /^(--(?!icon-rop-)|color|opacity|fill|stroke|transform|translate|rotate|scale|animation|transition|filter)/;
 
 /**
- * The one owner of the leading slot of a button with an `actionStatus`: the shape of the status, else the icon, else an empty
+ * The one owner of the leading slot of a button with an `actionStatus` or a `pressedIcon`: the shape of the state, else the icon, else an empty
  * `<svg>`. At the size of the button (see `actionStatus` for what of the icon's own box still applies), and never the target of the pointer: a
  * press on a shape that changes before the release is still a click on the button.
  */
@@ -440,6 +473,8 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     disabled,
     disabledReason,
     actionStatus,
+    pressed,
+    pressedIcon,
     type,
     onClick,
     children,
@@ -474,6 +509,9 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   }, [iconOnly, named, size]);
 
   useActionStatusWarnings(props, given, unavailable);
+  const toggle = !asChild && typeof pressed === 'boolean';
+  const on = toggle && pressed;
+  useToggleWarnings(props, toggle, on);
 
   // Filled while focused: a table cell that holds only this control draws no line around it (FOCUS_RING_CELL_LINK).
   const filledFocus = size === 'inline' ? { 'data-rop-focus-fill': '' } : undefined;
@@ -488,16 +526,21 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     VARIANT_CLASS[variant],
     SIZE_CLASS[size],
     labelClass,
-    focusRing(variant, size, unavailable),
-    pressedLook(variant, size),
+    on && !filled && TOGGLE_ON,
+    focusRing(variant, size, unavailable, on && !filled && !unavailable),
+    !on && pressedLook(variant, size),
+    toggle && (filled ? TOGGLE_FILLED[variant] : TOGGLE),
     !busy && filled && UNAVAILABLE_FILLED,
     !busy && UNAVAILABLE_CONTENT,
     !busy && FOCUS_RING_DISABLED,
     className,
   );
   // `disabled` and a reason win over `pending`: the icon. An outcome is drawn whatever the button is.
-  const shape = status && status !== 'idle' && (status !== 'pending' || pending) ? statusIcons[status] : undefined;
-  const drawIcon = (icon: IconElement) => (status ? slotIcon(shape, icon, iconSize) : <Icon size={iconSize}>{icon}</Icon>);
+  const statusShape = status && status !== 'idle' && (status !== 'pending' || pending) ? statusIcons[status] : undefined;
+  // What is drawn in place of the icon: the status, else the icon of a toggle that is on.
+  const shape = statusShape ?? ((on && iconElement(pressedIcon)) || undefined);
+  const slotted = status || (toggle && pressedIcon);
+  const drawIcon = (icon: IconElement) => (slotted ? slotIcon(shape, icon, iconSize) : <Icon size={iconSize}>{icon}</Icon>);
   // Icon-only: the shape replaces the children too, so at rest there is a slot only for an icon that is there.
   const leading = leadingIcon || shape || (status && !iconOnly) ? drawIcon(leadingIcon as IconElement) : null;
   const trailing = trailingIcon ? <Icon size={iconSize}>{trailingIcon}</Icon> : null;
@@ -549,12 +592,12 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   }
 
   // Icon-only: a lone <svg> child is put on the icon scale like leading/trailing icons.
-  // With a status, an icon component is sized as well: an outcome that comes in its place has that size.
+  // With a status or a `pressedIcon`, an icon component is sized as well: an outcome that comes in its place has that size.
   const content = !iconOnly
     ? children
     : shape
       ? null
-      : (status ? iconElement(children) : isValidElement(children) && children.type === 'svg')
+      : (slotted ? iconElement(children) : isValidElement(children) && children.type === 'svg')
         ? drawIcon(children as IconElement)
         : children;
 
@@ -566,6 +609,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
       type={type ?? 'button'}
       disabled={unavailable ? undefined : disabled}
       aria-disabled={unavailable || pending ? true : rest['aria-disabled']}
+      aria-pressed={toggle ? pressed : rest['aria-pressed']}
       aria-busy={status ? pending || undefined : rest['aria-busy']}
       {...(status ? statusKeyHandlers(rest as ActionHandlers, heldKeys.current, pending) : undefined)}
       aria-describedby={describedBy(reasonId)}

@@ -294,8 +294,8 @@ invitation to scroll; a cut that is silent is a wrong reading of the data.
 - [`packages/core/src/list-report/use-overflow-edges.ts`](../packages/core/src/list-report/use-overflow-edges.ts)
   with [`packages/core/src/list-report/ListReportTableEdges.tsx`](../packages/core/src/list-report/ListReportTableEdges.tsx):
   the edge shades of the List Report table, shown on the clipped side only.
-- [`packages/core/src/tabs/Tabs.tsx`](../packages/core/src/tabs/Tabs.tsx): the overflow indicators of a tab list
-  that does not fit.
+- [`packages/core/src/internal/scroll-edges.tsx`](../packages/core/src/internal/scroll-edges.tsx): the overflow
+  indicators of a tab list and of an Anchor Bar that do not fit, in place of the native scrollbar.
 - [`packages/core/src/truncated-text/TruncatedText.tsx`](../packages/core/src/truncated-text/TruncatedText.tsx):
   `TruncatedText`, with a tooltip gated on real hover or focus.
 - See also [#748](https://github.com/Utumno1984/formrail/issues/748) (indicator and "→ N columns" label for columns
@@ -486,7 +486,9 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - **Measures per family.** Light controls and regions: line inside, offset -2px, with 6px corners on a box that has none.
   The item of a menu or of a list, from the keyboard: a fill and a 3px bar at its start, no line. A link: a fill and a 2px
   line under the text. Forced colours draw a line on both. Filled controls: white line
-  (`--color-rop-primary-contrast`) at offset -4px (-3px on the extra-small size), clear of the fill. Transparent and
+  (`--color-rop-primary-contrast`) at offset -4px (-3px on the extra-small size), clear of the fill. A toggle that is on
+  (`pressed`) is such a control, whatever its variant: the line is in the surface colour, at -3px also when `inline`, and in
+  forced colours it is `ButtonFace` on a `ButtonText` plate, where `Highlight` could have the lightness of the plate. Transparent and
   icon-only buttons: a line in the colour of their content (`currentColor`), offset -2px, so it follows their label or
   icon. A trigger whose
   selection indicator is a 2px border: 3px clear of it. An invalid field keeps its red line, which thickens from

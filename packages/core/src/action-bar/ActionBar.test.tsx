@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Activity, createRef, Profiler, StrictMode, Suspense, use, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -1252,8 +1253,120 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onLine()).toEqual(frozen);
     fireEvent.click(pressed);
     await settled();
+    expect(onLine()).toEqual(frozen);
+    await waited(500);
     expect(onLine()).toEqual(fresh);
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  // The second press of a double click comes before the line is split again, and starts the wait again however long it is.
+  it.each(['click', 'press'])('a double click is on the same button: the wait starts again at its second %s', async (at) => {
+    const onSelect = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect })] });
+    const pressed = button('pppp');
+    await press('pppp');
+    fireEvent.pointerUp(pressed);
+    fireEvent.click(pressed);
+    await waited(250);
+    fireEvent.pointerDown(pressed, { button: 0, buttons: 1 });
+    if (at === 'press') await waited(500);
+    expect(onLine()).toEqual(frozen);
+    fireEvent.pointerUp(pressed);
+    fireEvent.click(pressed);
+    await waited(250);
+    expect(onLine()).toEqual(frozen);
+    await waited(250);
+    expect(onLine()).toEqual(fresh);
+    expect(onSelect).toHaveBeenCalledTimes(2);
+  });
+
+  // "Edit" that puts "Save" and "Cancel" in its place: with the pressed button gone there is nothing to wait for.
+  describe('the click puts other actions in the place of these', () => {
+    const replace = async (later = 0) => {
+      const save = vi.fn();
+      const onClickCapture = vi.fn();
+      const next = [action('undo'), action('save', { emphasis: 'primary', onSelect: save })];
+      const Swapped = () => {
+        const [edits, setEdits] = useState(false);
+        const edit = () => (later ? void setTimeout(() => act(() => setEdits(true)), later) : setEdits(true));
+        return <Bar actions={edits ? next : [action('aaaa', { onSelect: edit }), ...three().slice(1), action('pppp', { emphasis: 'primary' })]} onClickCapture={onClickCapture} />;
+      };
+      page.resizeTo(120);
+      render(<Swapped />);
+      await userEvent.click(more());
+      page.resizeTo(1000);
+      await settled();
+      expect(onLine()).toEqual(frozen);
+      await press('aaaa');
+      fireEvent.pointerUp(button('aaaa'));
+      fireEvent.click(button('aaaa'), { detail: 1 });
+      return { save, onClickCapture };
+    };
+
+    it('they are split at once, and the second click of a double one runs none of them', async () => {
+      const { save, onClickCapture } = await replace();
+      expect(onLine()).toEqual(['undo', 'save']);
+      onClickCapture.mockClear();
+      fireEvent.click(button('save'), { detail: 2 });
+      expect(save).not.toHaveBeenCalled();
+      expect(onClickCapture).toHaveBeenCalledTimes(1);
+      // A key is not a double click.
+      fireEvent.click(button('save'), { detail: 0 });
+      expect(save).toHaveBeenCalledTimes(1);
+      await waited(450);
+      fireEvent.click(button('save'), { detail: 1 });
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+
+    it('with no menu open before, the new ones take a click at once, as always', () => {
+      const save = vi.fn();
+      const Swapped = () => {
+        const [edits, setEdits] = useState(false);
+        return <Bar actions={edits ? [action('save', { onSelect: save })] : [action('aaaa', { onSelect: () => setEdits(true) })]} />;
+      };
+      render(<Swapped />);
+      fireEvent.pointerDown(button('aaaa'), { button: 0, buttons: 1 });
+      fireEvent.click(button('aaaa'), { detail: 1 });
+      fireEvent.click(button('save'), { detail: 1 });
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it('also when they come some time after the click', async () => {
+      const { save } = await replace(100);
+      expect(onLine()).toEqual(frozen);
+      await waited(150);
+      expect(onLine()).toEqual(['undo', 'save']);
+      fireEvent.click(button('save'), { detail: 2 });
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
+  // The press is on the drawing of a button, and the click of that press replaces the drawing: the button is still there.
+  it('a press on an icon that its click replaces: the line waits, and the second click of a double one runs the action', async () => {
+    const run = vi.fn();
+    const Idle = () => <svg data-testid="idle" />;
+    const Busy = () => <svg data-testid="busy" />;
+    const Swapped = () => {
+      const [busy, set] = useState(false);
+      const act = () => (run(), set(true));
+      return <Bar actions={[action('aaaa', { icon: busy ? <Busy /> : <Idle />, onSelect: act }), ...three().slice(1), action('pppp', { emphasis: 'primary' })]} />;
+    };
+    page.resizeTo(120);
+    render(<Swapped />);
+    await userEvent.click(more());
+    page.resizeTo(1000);
+    await settled();
+    expect(onLine()).toEqual(frozen);
+    const icon = screen.getByTestId('idle');
+    fireEvent.pointerDown(icon, { button: 0, buttons: 1 });
+    await settled();
+    fireEvent.pointerUp(icon);
+    fireEvent.click(icon, { detail: 1 });
+    expect(icon).not.toBeInTheDocument();
+    expect(screen.getByTestId('busy')).toBeInTheDocument();
+    expect(onLine()).toEqual(frozen);
+    fireEvent.click(button('aaaa'), { detail: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('on the button of the menu too: it stays until its click', async () => {
@@ -1262,7 +1375,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onLine()).toEqual(frozen);
     fireEvent.pointerUp(more());
     fireEvent.click(more());
-    await settled();
+    await waited(500);
     expect(onLine()).toEqual(fresh);
   });
 
@@ -1325,6 +1438,20 @@ describe('ActionBar: a press on the line closes the menu', () => {
     expect(onLine()).toEqual(fresh);
   });
 
+  // The item is gone with the menu: it is not an action of the line that gives its place to another one.
+  it('a press in the menu, then a click on the line at once: its action runs', async () => {
+    const save = vi.fn();
+    await start({ actions: [...three(), action('pppp', { emphasis: 'primary', onSelect: save })] });
+    const item = screen.getByRole('menuitem', { name: 'bbbb' });
+    fireEvent.pointerDown(item, { button: 0, buttons: 1 });
+    fireEvent.pointerUp(item);
+    fireEvent.click(item, { detail: 1 });
+    await settled();
+    expect(onLine()).toEqual(fresh);
+    fireEvent.click(button('pppp'), { detail: 1 });
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('the bar gone during the press: nothing is left listening', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const remove = vi.fn();
@@ -1336,7 +1463,7 @@ describe('ActionBar: a press on the line closes the menu', () => {
     });
     await press('aaaa');
     cleanup();
-    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointermove', 'pointerup']);
+    expect(remove.mock.calls.flat().sort()).toEqual(['click', 'focus', 'pointercancel', 'pointerdown', 'pointermove', 'pointerup']);
     expect(error).not.toHaveBeenCalled();
   });
 });
@@ -1566,5 +1693,24 @@ describe('ActionBar: with a room of its own and a pinned action', () => {
     const box = document.createElement('div');
     box.innerHTML = renderToString(<Header />);
     expect([...box.querySelectorAll('button')].map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['More, 2', 'aaaa']);
+  });
+});
+
+describe('ActionBar: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the action works', ({ value }) => {
+    const onSelect = vi.fn();
+    render(<Bar actions={[action('aaaa', { onSelect })]} />);
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(<Bar actions={[action('aaaa', { onSelect, disabledReason: value })]} />);
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: 'aaaa' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(NO_REASONS)('$name leaves `disabled` in charge: the button is disabled and holds no Tab stop', ({ value }) => {
+    render(<Bar actions={[action('aaaa', { disabled: true, disabledReason: value }), action('bbbb')]} />);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveAttribute('tabindex', '0');
   });
 });

@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useCallback, useEffect, useState } from 'react';
@@ -1166,5 +1167,23 @@ describe('ListReportTable rowActions — machinery mounted when the row is first
     await user.click(await screen.findByRole('menuitem', { name: 'Archive' }));
     expect(archive).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Edit REC-0001' })).toBeNull();
+  });
+});
+
+describe('row actions: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the action works', async ({ value }) => {
+    const onSelect = vi.fn();
+    const table = (extra: { disabledReason?: string | false | null | undefined }) => (
+      <Host rows={ROWS.slice(0, 1)} rowActions={() => [{ id: 'duplicate', label: 'Duplicate', onSelect, ...extra }]} />
+    );
+    render(table({}));
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for / }));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(table({ disabledReason: value }));
+    await userEvent.click(screen.getByRole('button', { name: /^Actions for / }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

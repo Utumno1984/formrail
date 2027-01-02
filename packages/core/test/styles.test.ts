@@ -251,7 +251,7 @@ describe('styles.css (compiled)', () => {
     expect(names).toEqual(
       expect.arrayContaining(['rop-btn', 'rop-checkbox', 'rop-checkbox-dash', 'rop-focus-cell', 'rop-focus-cell-choice', 'rop-focus-content', 'rop-focus-labelled-box', 'rop-focus-inset', 'rop-focus-disabled', 'rop-focus-fill-link', 'rop-list-row-select', 'rop-list-node']),
     );
-    expect(names).toHaveLength(43);
+    expect(names).toHaveLength(50);
     const missing = names.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(utilities));
     expect(missing).toEqual([]);
   });
@@ -279,9 +279,11 @@ describe('styles.css (compiled)', () => {
     expect(report.classes).toEqual(FORCED_FOCUS_CLASSES);
     expect(report.notImportant).toEqual([]);
     expect(report.properties).toEqual(['inset', 'outline-color']);
-    // The focus line of the pressed plate of a Button, the other component class with one in forced colours.
-    expect(report.otherOutlines).toHaveLength(1);
-    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
+    // The focus lines of the two plates of a Button, a toggle that is on (#1116) and a pressed one: the other component
+    // classes with one in forced colours.
+    expect(report.otherOutlines).toHaveLength(2);
+    expect(report.otherOutlines[0]).toMatch(/^\.rop-btn-toggle\.rop-btn-toggle\.rop-btn-toggle\[aria-pressed='true'\]:.*:focus-visible$/);
+    expect(report.otherOutlines[1]).toMatch(/^\.rop-btn-plate\.rop-btn-plate\.rop-btn-plate:.*:focus-visible$/);
     expect(report.otherOutlinesNotImportant).toEqual([]);
   });
 
@@ -367,8 +369,15 @@ describe('styles.css (compiled)', () => {
         name !== '--rop-fill-max-w' &&
         // The `display` of a DescriptionList item in `auto` (#1185), set and read by the item itself.
         name !== '--rop-dl-display' &&
+        // The side of the line of a vertical tab list (#1188), set by the Tabs root from its `dir` and read by its list.
+        name !== '--rop-tabs-line-side' &&
         // The room above the title of an ObjectPageHeader with actions (#1185), set by the header and read by its parts.
         name !== '--rop-object-page-header-lead' &&
+        // With actions given as data (#1185), set by that header and read by its parts: the gap before the actions, the least
+        // width of the title, and the narrowest header with the two side by side.
+        name !== '--rop-object-page-header-gap' &&
+        name !== '--rop-object-page-title-least' &&
+        name !== '--rop-object-page-one-row' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',
     );

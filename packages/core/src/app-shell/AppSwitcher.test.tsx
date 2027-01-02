@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -739,4 +740,25 @@ describe('edge cases', () => {
       expect(navigate).toHaveBeenCalledWith('two');
     });
   }
+});
+
+describe('AppSwitcher: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name draws no line and adds no description', async ({ value }) => {
+    const apps = (extra: Partial<AppDescriptor>): AppDescriptor[] => [
+      { id: 'one', label: 'App one', href: '/one' },
+      { id: 'two', label: 'App two', href: '/two', ...extra },
+      { id: 'three', label: 'App three', href: '/three', disabled: true, ...extra },
+    ];
+    renderSwitcher({ apps: apps({}) });
+    await userEvent.click(trigger());
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    const onNavigate = vi.fn((_app: AppDescriptor, event: { preventDefault(): void }) => event.preventDefault());
+    renderSwitcher({ apps: apps({ disabledReason: value }), onNavigate });
+    await userEvent.click(trigger());
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    expect(document.querySelector('[data-rop-app-disabled-reason]')).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'App two' }));
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 });

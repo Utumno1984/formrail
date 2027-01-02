@@ -1,3 +1,4 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type MouseEvent as ReactMouseEvent } from 'react';
@@ -506,5 +507,30 @@ describe('MenuLinkItem', () => {
     await user.click(screen.getByRole('button', { name: 'Apps' }));
     const menu = await screen.findByRole('menu');
     expect(menu.className).toContain(overlayLayer.popover);
+  });
+});
+
+describe('MenuLinkItem: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the item works', ({ value }) => {
+    const activated = vi.fn((event) => event.preventDefault());
+    const menu = (props: { disabledReason?: string | false | null | undefined }) => (
+      <Menu defaultOpen>
+        <MenuTrigger asChild>
+          <button type="button">Actions</button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuLinkItem href="#billing" onNavigate={activated} {...props}>
+            Billing
+          </MenuLinkItem>
+        </MenuContent>
+      </Menu>
+    );
+    render(menu({}));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(menu({ disabledReason: value }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Billing' }));
+    expect(activated).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,7 +2,7 @@
 // opened from the `status` of the header; for the header of a phone (e2e/object-page-header-phone.spec.ts); and pages
 // with one to four actions in the header and no footer, whatever the documented stories show (#1201). Not exported from the package, not a documented story, not photographed.
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import { StrictMode, useState, type ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Button } from '../button/Button';
 import { Combobox } from '../combobox/Combobox';
@@ -15,6 +15,7 @@ import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { RECORD_STATUS_LABEL, RECORD_STATUS_TONE, getRecordDetail } from './demo-data';
 import { ObjectPage } from '../object-page/ObjectPage';
+import { ObjectPageActions } from '../object-page/ObjectPageActions';
 import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
 import { Select } from '../select/Select';
@@ -387,4 +388,162 @@ export const ChangingHeader: StoryObj<ChangingArgs> = {
       await expect(args.onArchive).toHaveBeenCalledTimes(1);
     }
   },
+};
+
+interface DataArgs {
+  /** The labels of the actions; one that ends in "!" is the primary, in "~" destructive, in "?" unavailable with a reason. */
+  labels: string[];
+  /** The same actions as `ObjectPageActions`, or as buttons in the order the bar draws them. */
+  as: 'data' | 'nodes';
+  title: string;
+  status: boolean;
+  back: boolean;
+  dir: '' | 'rtl';
+  sectionHeight: number;
+  onAction: (label: string) => void;
+}
+
+const parse = (text: string) => ({ label: text.replace(/[!~?]$/, ''), primary: text.endsWith('!'), danger: text.endsWith('~'), reason: text.endsWith('?') });
+
+function DataPage({ labels, as, title, status, back, dir, sectionHeight, onAction }: DataArgs) {
+  const [asked, setAsked] = useState('');
+  const actions = labels.map(parse);
+  const main = actions.find(({ primary }) => primary) ?? actions[0];
+  const select = (label: string) => {
+    onAction(label);
+    if (label === 'Delete') setAsked(label);
+  };
+  return (
+    <div dir={dir || undefined} style={FRAME}>
+      <ObjectPage>
+        <ObjectPageHeader
+          title={title}
+          subtitle={LONG_SUBTITLE}
+          status={status ? statusBadge : undefined}
+          back={back ? { label: 'Back to records', onNavigate: () => {} } : undefined}
+          actions={
+            as === 'data' ? (
+              <ObjectPageActions
+                items={actions.map(({ label, primary, danger, reason }) => ({
+                  id: label,
+                  label,
+                  emphasis: primary ? 'primary' : undefined,
+                  tone: danger ? 'danger' : undefined,
+                  disabledReason: reason ? 'Only the owner can do this' : undefined,
+                  onSelect: () => select(label),
+                }))}
+              />
+            ) : (
+              [...actions.filter((action) => action !== main), ...(main ? [main] : [])].map(({ label, primary }) => (
+                <Button key={label} variant={primary ? 'primary' : 'secondary'}>
+                  {label}
+                </Button>
+              ))
+            )
+          }
+        />
+        {SECTION_TITLES.slice(0, 3).map((name) => (
+          <ObjectPageSection key={name} id={name.toLowerCase()} title={name}>
+            <div style={{ height: sectionHeight }}>{name}</div>
+          </ObjectPageSection>
+        ))}
+      </ObjectPage>
+      <Dialog open={asked !== ''} onOpenChange={() => setAsked('')}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Are you sure?</DialogTitle>
+          <DialogBody>
+            <Button variant="secondary" onClick={() => setAsked('')}>
+              Cancel
+            </Button>
+          </DialogBody>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The actions as data, or the same as buttons (e2e/object-page-actions.spec.ts). No play function. */
+export const ActionsAsData: StoryObj<DataArgs> = {
+  args: {
+    labels: ['Edit', 'Duplicate', 'Export', 'Approve!', 'Delete~'],
+    as: 'data',
+    title: LONG_TITLE,
+    status: true,
+    back: false,
+    dir: '',
+    sectionHeight: 400,
+    onAction: fn(),
+  },
+  render: (args) => (
+    <StrictMode>
+      <DataPage {...args} />
+    </StrictMode>
+  ),
+};
+
+const MATRIX = {
+  en: {
+    titles: ['SO-2026-14207', 'Riverside warehouse extension', 'Replacement of the cooling units in the north warehouse', 'Supply and installation of the cooling units for the north and south warehouses', LONG_TITLE],
+    labels: [
+      ['Approve', 'Edit', 'Duplicate', 'Export', 'Print', 'Archive'],
+      ['Request more information', 'Put on hold', 'Duplicate', 'Print the summary sheet', 'Export', 'Share with the team'],
+    ],
+  },
+  ar: {
+    titles: ['طلب 14207', 'توسعة مستودع ضفة النهر', 'استبدال وحدات التبريد في المستودع الشمالي للشركة', 'توريد وتركيب وحدات التبريد للمستودعين الشمالي والجنوبي مع أعمال الصيانة', 'توريد وتركيب وحدات التبريد للمستودعين الشمالي والجنوبي مع أعمال الصيانة الدورية لمدة ثلاث سنوات وتدريب فريق التشغيل على الأجهزة الجديدة'],
+    labels: [
+      ['موافقة', 'تعديل', 'نسخ', 'تصدير', 'طباعة', 'أرشفة'],
+      ['طلب مزيد من المعلومات', 'تعليق الطلب', 'نسخ', 'طباعة ورقة الملخص', 'تصدير', 'مشاركة مع الفريق'],
+    ],
+  },
+};
+
+/**
+ * 120 headers, twice: five titles, with and without a status, one to six actions, short and long labels; as data and as buttons.
+ * `title`: only the headers with that one, from 1 (0: all).
+ */
+export const ActionsMatrix: StoryObj<{ lang: 'en' | 'ar'; back: boolean; title: number }> = {
+  args: { lang: 'en', back: false, title: 0 },
+  render: ({ lang, back, title: only }) => (
+    <div dir={lang === 'ar' ? 'rtl' : undefined} lang={lang}>
+      {MATRIX[lang].titles.flatMap((title, t) =>
+        (only && only !== t + 1 ? [] : [false, true]).flatMap((status) =>
+          MATRIX[lang].labels.flatMap((labels, l) =>
+            labels.flatMap((_, last) =>
+              (['data', 'nodes'] as const).map((as) => {
+                const name = `title ${t + 1}, ${last + 1} ${l ? 'long' : 'short'} actions${status ? ', status' : ''}`;
+                const [main, ...others] = labels.slice(0, last + 1);
+                return (
+                  <div key={name + as} data-case={name} data-as={as} style={{ height: 300 }}>
+                    <ObjectPage>
+                      <ObjectPageHeader
+                        title={title}
+                        subtitle={LONG_SUBTITLE}
+                        status={status ? statusBadge : undefined}
+                        back={back ? { label: 'Back to records' } : undefined}
+                        actions={
+                          as === 'data' ? (
+                            <ObjectPageActions items={[main!, ...others].map((label, i) => ({ id: label, label, emphasis: i ? undefined : 'primary', onSelect: () => {} }))} />
+                          ) : (
+                            [...others, main!].map((label) => (
+                              <Button key={label} variant={label === main ? 'primary' : 'secondary'}>
+                                {label}
+                              </Button>
+                            ))
+                          )
+                        }
+                      />
+                      <ObjectPageSection id="general" title="General">
+                        <div style={{ height: 600 }} />
+                      </ObjectPageSection>
+                    </ObjectPage>
+                  </div>
+                );
+              }),
+            ),
+          ),
+        ),
+      )}
+    </div>
+  ),
 };

@@ -41,7 +41,7 @@ import {
   footerTruncatedClass,
 } from './object-page-styles';
 
-export type ObjectPageFooterTone = 'error' | 'success' | 'info';
+export type ObjectPageFooterTone = 'error' | 'success' | 'info' | 'warning';
 
 export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'children'> & {
   /**
@@ -57,11 +57,12 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
    */
   children?: ReactNode;
   /**
-   * A status message for the whole form, at the start of the row. `info` and `success`: ONE line, a long
-   * text is truncated, with the full text on hover and keyboard focus. `error`: never truncated, it wraps
+   * A status message for the whole form, at the start of the row. `info`, `success` and `warning`: ONE line, a
+   * long text is truncated, with the full text on hover and keyboard focus. `error`: never truncated, it wraps
    * onto two lines and, when it needs more, an inline "Show details" button (see `showDetailsLabel`) shows
-   * the whole text (a `warning` tone, if one is added, follows the error rule). The full text is always in
-   * the live region, the button is not. Announced politely by the footer's
+   * the whole text. The details are about an error that blocks saving; a warning does not block, so keep its
+   * text here short and put a long one in a `MessageStrip` in the page (on a touch screen there is no hover).
+   * The full text is always in the live region, the button is not. Announced politely by the footer's
    * `role="status"` region (always mounted, so a message given later is read).
    *
    * Belongs here: the save error (network/server: the text of `saveError`) and the validation
@@ -74,8 +75,9 @@ export type ObjectPageFooterProps = Omit<HTMLAttributes<HTMLDivElement>, 'childr
   /** Icon and colour of the message. */
   messageTone?: ObjectPageFooterTone;
   /**
-   * Visually hidden tone name read before the message: "Error" / "Success" / "Information" according to the tone.
-   * @default 'Error' / 'Success' / 'Information'
+   * Visually hidden tone name read before the message: "Error" / "Success" / "Information" / "Warning" according
+   * to the tone.
+   * @default 'Error' / 'Success' / 'Information' / 'Warning'
    */
   toneLabel?: string;
   /** Accessible name of the footer's `region`. */
@@ -101,6 +103,7 @@ const TONE_LABEL: Record<ObjectPageFooterTone, string> = {
   error: 'Error',
   success: 'Success',
   info: 'Information',
+  warning: 'Warning',
 };
 
 // From 640px the details open in a popover, below in a bottom sheet.
@@ -154,6 +157,7 @@ const useIsoLayoutEffect = typeof window === 'undefined' ? useEffect : useLayout
  * | Form summary | this footer: `message={getErrorSummary(...)}`, `messageTone="error"` | `role="status"`, polite, one line: the count only ("3 invalid fields"), never the field messages |
  * | Save error (network/server) | this footer: `message` = the text of `saveError`, `messageTone="error"` | the same `role="status"`, polite; when present it has priority over the summary (pass one, never both) |
  * | Root error (`formErrors`: issues with no path, e.g. `z.object(...).refine(...)` without `path`) | no `Field` shows it: the consumer renders the messages, e.g. a `MessageStrip` `tone="error"` at the top of the form; this footer's summary counts them too | the strip's `role="alert"` |
+ * | Warning that does not block saving | this footer: a short `message`, `messageTone="warning"`; a long one in a `MessageStrip` `tone="warning"` in the page | the footer's `role="status"`, polite |
  * | Blocking page error | `MessageStrip` `tone="error"` | `role="alert"` |
  *
  * The footer does not read the form: the consumer computes the message and passes it, e.g.

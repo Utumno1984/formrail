@@ -103,10 +103,11 @@ export interface AccordionItemProps extends Omit<ComponentPropsWithoutRef<'div'>
    * - the reason is the trigger's accessible description (`aria-describedby`); its accessible name does not change;
    * - a hint shows the reason on hover, on keyboard focus and on a tap (never at mount); Escape hides it.
    *
-   * Plain text only. `undefined`, a non-string and a blank string count as no reason. Ignored while the whole
-   * `Accordion` is `disabled`.
+   * Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * Ignored while the whole `Accordion` is `disabled`.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
 }
 
 export type AccordionTriggerProps = Omit<ComponentPropsWithoutRef<'button'>, 'type'>;

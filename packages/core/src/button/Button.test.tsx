@@ -1,7 +1,8 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, StrictMode, useState, type ReactElement } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { resetDesignWarnings } from '../internal/design-warn';
@@ -1176,5 +1177,295 @@ describe('Button: action status (#844)', () => {
       host.remove();
     }
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Button: pressed (#1116)', () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  let error: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    resetDesignWarnings();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const off = <svg data-testid="off" />;
+  const on = <svg data-testid="on" />;
+  const button = () => screen.getByRole('button');
+  const icons = () => [...button().querySelectorAll('svg')].map((el) => el.getAttribute('data-testid'));
+  const messages = () => [...warn.mock.calls, ...error.mock.calls].map((call: unknown[]) => String(call[0]));
+  const toggle = (props: object) => <Button {...({ children: 'Follow', ...props } as ButtonProps)} />;
+
+  it('renders aria-pressed for true and false, none without it, and no attribute of its own', () => {
+    const { rerender } = render(toggle({}));
+    const names = button().getAttributeNames();
+    const classes = button().className;
+    expect(names).not.toContain('aria-pressed');
+    for (const pressed of [true, false]) {
+      rerender(toggle({ pressed, pressedIcon: on, leadingIcon: off }));
+      expect(button()).toHaveAttribute('aria-pressed', String(pressed));
+      expect(button().getAttributeNames().sort()).toEqual([...names, 'aria-pressed'].sort());
+    }
+    rerender(toggle({ pressed: undefined, pressedIcon: on }));
+    expect(button()).not.toHaveAttribute('aria-pressed');
+    expect(button().className).toBe(classes);
+    expect(icons()).toEqual([]);
+  });
+
+  it('without pressed, a pressedIcon changes nothing in the markup, with an icon, a status or asChild', () => {
+    const own = <svg data-testid="off" className="size-7 m-1" style={{ margin: 3 }} />;
+    const link = <a href="#x">Open</a>;
+    for (const props of [
+      { leadingIcon: own },
+      { leadingIcon: own, trailingIcon: on },
+      { leadingIcon: own, pressed: undefined },
+      { leadingIcon: own, 'aria-pressed': true },
+      { leadingIcon: own, actionStatus: 'idle' },
+      { size: 'icon-md', 'aria-label': 'Follow', children: own },
+      { leadingIcon: own, asChild: true, children: link },
+      { leadingIcon: own, asChild: true, children: link, pressed: true },
+      {},
+    ]) {
+      const html = (extra: object) => {
+        const { container, unmount } = render(toggle({ ...props, ...extra }));
+        const text = container.innerHTML;
+        unmount();
+        return text;
+      };
+      expect(html({ pressedIcon: on }), JSON.stringify(Object.keys(props))).toBe(html({}));
+    }
+  });
+
+  it('off, it keeps the class that carries the transition of the plate, so it fades out as it fades in', () => {
+    const { rerender } = render(toggle({ pressed: false }));
+    for (const size of ['md', 'inline', 'icon-md'] as const) {
+      rerender(toggle({ size, 'aria-label': 'Follow', pressed: false }));
+      expect(button(), size).toHaveClass('rop-btn-toggle');
+    }
+    for (const variant of ['primary', 'danger'] as const) {
+      rerender(toggle({ variant, pressed: false }));
+      expect(button()).toHaveClass(`rop-btn-toggle-${variant}`);
+    }
+  });
+
+  it('a pressedIcon that is not an icon is as none: leadingIcon stays', () => {
+    for (const pressedIcon of ['on', <span key="on">on</span>, [on, off], true]) {
+      const { unmount } = render(toggle({ pressed: true, leadingIcon: off, pressedIcon }));
+      expect(icons()).toEqual(['off']);
+      expect(button()).toHaveTextContent(/^Follow$/);
+      unmount();
+    }
+  });
+
+  it('an aria-pressed of your own keeps the look of today; pressed wins over it', () => {
+    const { rerender } = render(toggle({}));
+    const classes = button().className;
+    rerender(toggle({ 'aria-pressed': true }));
+    expect(button()).toHaveAttribute('aria-pressed', 'true');
+    expect(button().className).toBe(classes);
+    rerender(toggle({ 'aria-pressed': true, pressed: false }));
+    expect(button()).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('on: the plate in the control ink on every light variant, the filled ones their held fill; a text colour of yours replaces the ink', () => {
+    const { rerender } = render(toggle({}));
+    for (const size of ['sm', 'md', 'lg', 'inline', 'icon-xs', 'icon-md'] as const) {
+      for (const variant of ['secondary', 'ghost'] as const) {
+        rerender(toggle({ variant, size, 'aria-label': 'Follow', pressed: true }));
+        expect(button(), `${variant} ${size}`).toHaveClass('rop-btn-toggle', 'text-rop-control-ink');
+        for (const name of ['text-rop-primary-text', 'rop-btn-plate', 'rop-btn-ghost-inline-pressed']) expect(button(), `${variant} ${size}`).not.toHaveClass(name);
+        // The line is inside the plate, not on its edge.
+        expect(button()).toHaveClass(size === 'icon-xs' || size === 'inline' ? rings.FOCUS_RING_FILLED_XS : rings.FOCUS_RING_FILLED);
+      }
+    }
+    for (const variant of ['primary', 'danger'] as const) {
+      rerender(toggle({ variant, pressed: true }));
+      expect(button()).toHaveClass(`rop-btn-toggle-${variant}`, 'text-rop-primary-contrast');
+      expect(button()).not.toHaveClass('text-rop-control-ink');
+      rerender(toggle({ variant, size: 'inline', pressed: true }));
+      expect(button()).not.toHaveClass(rings.FOCUS_RING_FILLED_XS);
+    }
+    rerender(toggle({ variant: 'ghost', pressed: true, className: 'text-rop-error' }));
+    expect(button()).toHaveClass('text-rop-error');
+    expect(button()).not.toHaveClass('text-rop-control-ink');
+    rerender(toggle({ variant: 'ghost', pressed: false }));
+    expect(button()).toHaveClass('text-rop-primary-text', 'rop-btn-plate', rings.FOCUS_RING_CONTENT);
+    rerender(toggle({ pressed: true, disabledReason: 'Not now' }));
+    expect(button()).toHaveClass(rings.FOCUS_RING_INSET);
+  });
+
+  it('one icon in the slot: the status, then pressedIcon, then leadingIcon, each at the size of the button', () => {
+    const slot = { leadingIcon: off, pressedIcon: on };
+    const { rerender } = render(toggle({ ...slot, pressed: false }));
+    expect(icons()).toEqual(['off']);
+    const classes = button().querySelector('svg')!.getAttribute('class');
+    rerender(toggle({ ...slot, pressed: true }));
+    expect(icons()).toEqual(['on']);
+    expect(button().querySelector('svg')!.getAttribute('class')).toBe(classes);
+    rerender(toggle({ ...slot, pressed: true, actionStatus: 'idle' }));
+    expect(icons()).toEqual(['on']);
+    rerender(toggle({ ...slot, pressed: true, actionStatus: 'pending' }));
+    expect(icons()).toEqual([null]);
+    // Disabled or unavailable: no spinner, and the icon of the state stays.
+    for (const props of [{ disabled: true }, { disabledReason: 'Not now' }]) {
+      rerender(toggle({ ...slot, ...props, pressed: true, actionStatus: 'pending' }));
+      expect(icons()).toEqual(['on']);
+      expect(button()).toHaveAttribute('aria-pressed', 'true');
+    }
+    rerender(toggle({ leadingIcon: off, pressed: true }));
+    expect(icons()).toEqual(['off']);
+    expect(messages().filter((text) => text.includes('pressedIcon'))).toEqual([]);
+  });
+
+  it('icon-only: pressedIcon replaces the content, with the same name and no warning', () => {
+    const of = { size: 'icon-md', 'aria-label': 'Follow', children: off, pressedIcon: on };
+    const { rerender } = render(toggle({ ...of, pressed: false }));
+    expect(icons()).toEqual(['off']);
+    const classes = button().querySelector('svg')!.getAttribute('class');
+    rerender(toggle({ ...of, pressed: true }));
+    expect(icons()).toEqual(['on']);
+    expect(button().querySelector('svg')!.getAttribute('class')).toBe(classes);
+    expect(button()).toHaveAccessibleName('Follow');
+    expect(messages()).toEqual([]);
+  });
+
+  it('warnings: each comes only with its own mistake, also in StrictMode', () => {
+    const link = <a href="#x">Open</a>;
+    const cases: [object, string[]][] = [
+      [{ pressed: false }, []],
+      [{ pressed: true, variant: 'ghost', leadingIcon: off, pressedIcon: on }, []],
+      [{ variant: 'primary' }, []],
+      [{ pressedIcon: on }, []],
+      [{ pressed: false, pressedIcon: on }, ['no `leadingIcon`']],
+      // Something that is not an icon leaves the slot empty too.
+      [{ pressed: false, pressedIcon: on, leadingIcon: 'bell' }, ['no `leadingIcon`']],
+      [{ pressed: false, variant: 'primary' }, ['<Button variant="primary"> "Follow" has `pressed`']],
+      [{ pressed: true, variant: 'danger' }, ['<Button variant="danger"> "Follow" has `pressed`']],
+      [{ asChild: true, children: link }, []],
+      [{ asChild: true, children: link, pressed: true, variant: 'primary', pressedIcon: on }, ['<Button asChild>: `pressed` is ignored']],
+      [{ asChild: true, children: link, pressed: false }, ['<Button asChild>: `pressed` is ignored']],
+    ];
+    for (const [props, expected] of cases) {
+      resetDesignWarnings();
+      warn.mockClear();
+      error.mockClear();
+      const { unmount } = render(<StrictMode>{toggle(props)}</StrictMode>);
+      expect(messages(), JSON.stringify(Object.keys(props))).toEqual(expected.map((text) => expect.stringContaining(text)));
+      unmount();
+    }
+  });
+
+  it('asChild: the link has no aria-pressed, no plate and no icon of the state', () => {
+    render(
+      <Button asChild pressed leadingIcon={off} pressedIcon={on}>
+        <a href="#x">Open</a>
+      </Button>,
+    );
+    const link = screen.getByRole('link');
+    expect(link).not.toHaveAttribute('aria-pressed');
+    expect(link).not.toHaveClass('rop-btn-toggle');
+    expect(link.querySelector('svg')).toHaveAttribute('data-testid', 'off');
+  });
+
+  it('a label that changes together with pressed: one warning per button, text or aria-label', () => {
+    for (const of of [
+      (name: string) => ({ children: name }),
+      (name: string) => ({ size: 'icon-md', children: off, 'aria-label': name }),
+      // The `aria-label` is the name, whatever the text.
+      (name: string) => ({ children: 'Sound', 'aria-label': name }),
+    ]) {
+      resetDesignWarnings();
+      warn.mockClear();
+      const ui = (name: string, pressed: boolean) => <StrictMode>{toggle({ ...of(name), pressed })}</StrictMode>;
+      const { rerender, unmount } = render(ui('Mute', false));
+      rerender(ui('Unmute', true));
+      rerender(ui('Mute', false));
+      rerender(ui('Unmute', true));
+      expect(messages()).toEqual([expect.stringContaining('"Mute" became "Unmute" as `pressed` changed')]);
+      expect(messages()[0]).toContain('give it a `key` of its own');
+      unmount();
+    }
+  });
+
+  it('a label changed alone, or pressed changed alone, or a button that becomes a toggle: no warning', () => {
+    const { rerender } = render(toggle({ children: 'Mute', pressed: false }));
+    rerender(toggle({ children: 'Silenzia', pressed: false }));
+    rerender(toggle({ children: 'Silenzia', pressed: true }));
+    rerender(toggle({ children: 'Mute', pressed: true }));
+    rerender(toggle({ children: 'Mute' }));
+    rerender(toggle({ children: 'Unmute', pressed: false }));
+    // And one that becomes a toggle already on.
+    rerender(toggle({ children: 'Unmute' }));
+    rerender(toggle({ children: 'Mute', pressed: true }));
+    expect(messages()).toEqual([]);
+  });
+
+  it('production: no message', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { rerender } = render(toggle({ children: 'Mute', variant: 'primary', pressed: false, pressedIcon: on }));
+    rerender(toggle({ children: 'Unmute', variant: 'primary', pressed: true, pressedIcon: on }));
+    expect(messages()).toEqual([]);
+  });
+
+  it('server rendering: attribute, icon and look are in the HTML, and hydrate with no error', async () => {
+    const ui = toggle({ pressed: true, leadingIcon: off, pressedIcon: on });
+    const host = document.body.appendChild(document.createElement('div'));
+    host.innerHTML = renderToString(ui);
+    expect(button()).toHaveAttribute('aria-pressed', 'true');
+    expect(button()).toHaveClass('rop-btn-toggle');
+    expect(icons()).toEqual(['on']);
+    const node = button();
+    const root = hydrateRoot(host, ui);
+    await act(async () => {});
+    expect(button()).toBe(node);
+    act(() => root.unmount());
+    host.remove();
+    expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('Button: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the button works', ({ value }) => {
+    const onClick = vi.fn();
+    render(<Button onClick={onClick}>Save</Button>);
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(
+      <Button onClick={onClick} disabledReason={value}>
+        Save
+      </Button>,
+    );
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // With `disabled` too: plainly disabled, and no "both are set" warning.
+    render(
+      <Button disabled disabledReason={value}>
+        Save
+      </Button>,
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a reason that comes and goes from false keeps the DOM node and the focus', () => {
+    const { rerender } = render(<Button disabledReason={false}>Save</Button>);
+    const button = screen.getByRole('button', { name: 'Save' });
+    act(() => button.focus());
+    rerender(<Button disabledReason="Saving…">Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' })).toBe(button);
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveFocus();
+    rerender(<Button disabledReason={false}>Save</Button>);
+    expect(screen.getByRole('button', { name: 'Save' })).toBe(button);
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
   });
 });
