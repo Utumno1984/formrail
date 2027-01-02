@@ -20,7 +20,7 @@
 // and on a tap, never at mount nor on a focus moved by a script; hidden on Escape (only the hint: a dialog around it
 // stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when a scroll moves
 // the control (see `movedBy`; a move with no scroll is followed instead). No motion: it appears and goes at once, like
-// the public `Tooltip`. On a control that acts when pressed (`closeOnPress`) the press ends the hint, shown or waiting,
+// the public `Tooltip`. A control that may hide its label (`label`) has a hint with that label too. On a control that acts when pressed (`closeOnPress`) the press ends the hint, shown or waiting,
 // a tap opens none, and the hover starts at a move over the control, not at the entry alone. The control describes itself with the same text (`aria-describedby` on a permanent hidden
 // node), so the hint is never referenced.
 import {
@@ -175,11 +175,28 @@ export function labelWithReason(label: string, reason: string): string {
   return `${label.replace(/\s*(?:…|\.{3})\s*$/u, '')}: ${reason}`;
 }
 
+/**
+ * Whether the control hides its label now (a `Button` with `labelDisplay="auto"`): what its stylesheet says in a private
+ * property, next to the rules that hide it, so the media query is written once.
+ */
+const hidesLabel = (control: Element | null): boolean =>
+  control !== null && getComputedStyle(control).getPropertyValue('--rop-label-hidden').trim() === '1';
+/**
+ * A control whose hidden label is not shown: its popup is open and the hint would cover it (`aria-expanded` alone is not a
+ * popup), or something around it disables it (a `<fieldset disabled>`).
+ */
+const NO_LABEL = ":disabled, [aria-haspopup]:not([aria-haspopup='false'])[data-state='open']";
+
 type OpenedBy = 'hover' | 'focus' | 'tap';
 
 export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
   /** The text shown. `undefined`: nothing shows (and an open hint closes). */
   reason: string | undefined;
+  /**
+   * The label of a control that may hide it. The hint then shows it, before the reason if there is one, whenever a gesture
+   * finds it hidden (`hidesLabel`); with the label in view it shows the reason alone. A click on the hint stays in it.
+   */
+  label?: string | undefined;
   /** The control: exactly one element, which receives the props, the handlers and the `ref`. */
   children: ReactElement;
   /**
@@ -215,6 +232,7 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
 export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProps>(function ReasonHint(
   {
     reason,
+    label,
     children,
     preferredSide = 'block',
     sideAnchor,
@@ -233,8 +251,11 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
 ) {
   const [openedBy, setOpenedBy] = useState<OpenedBy | null>(null);
   // Derived reset: a reason that goes away closes the hint, and does not leave it to reopen with the next one.
-  if (reason === undefined && openedBy !== null) setOpenedBy(null);
-  const shown = reason !== undefined && openedBy !== null;
+  // `labelled`: the label was hidden when the gesture came.
+  const [labelled, setLabelled] = useState(false);
+  const text = !labelled || label === undefined ? reason : reason === undefined ? label : labelWithReason(label, reason);
+  if (text === undefined && openedBy !== null) setOpenedBy(null);
+  const shown = text !== undefined && openedBy !== null;
 
   const trigger = useRef<HTMLElement | null>(null);
   const hint = useRef<HTMLDivElement | null>(null);
@@ -244,29 +265,38 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
   mountedAt.current ??= now();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pressedBy = useRef<string | null>(null);
-  const hasReason = reason !== undefined;
 
   useEffect(() => trackKeyboardNavigation(), []);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Also when the label is no longer given (the control is disabled): one waiting must not show if it comes back in time.
+  const unlabelled = label === undefined;
+  useEffect(() => () => clearTimeout(timer.current), [unlabelled]);
 
-  const later = (ms: number, next: (current: OpenedBy | null) => OpenedBy | null) => {
+  // Opens the hint, if the control has something to say now: read at the gesture, and again when a delay ends.
+  const open = (by: OpenedBy) => {
+    const control = trigger.current;
+    const hidden = label !== undefined && hidesLabel(control);
+    if (hidden ? control?.matches(NO_LABEL) : reason === undefined) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpenedBy(next), ms);
+    setLabelled(hidden);
+    setOpenedBy((current) => (by === 'hover' && current) || by);
+  };
+
+  const later = (ms: number, next: () => void) => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(next, ms);
   };
   // Leaving the control or the hint closes a hint opened by the hover, after the grace that lets the pointer cross.
   const leave = (event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'touch') return;
-    later(HINT_CLOSE_GRACE, (current) => (current === 'hover' ? null : current));
+    later(HINT_CLOSE_GRACE, () => setOpenedBy((current) => (current === 'hover' ? null : current)));
   };
   const stay = () => clearTimeout(timer.current);
   const hover = (event: PointerEvent<HTMLElement>) => {
     // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
-    if (!hasReason || event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch') return;
     // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
-    if (opensAtOnce()) {
-      clearTimeout(timer.current);
-      setOpenedBy((current) => current ?? 'hover');
-    } else later(HINT_DELAY, (current) => current ?? 'hover');
+    if (opensAtOnce()) open('hover');
+    else later(HINT_DELAY, () => open('hover'));
   };
   // With `closeOnPress` an entry only arms the hover, and the first move over the control starts it: what the press
   // opened covers the control, and closing it gives the control an entry under a pointer that has not moved.
@@ -431,17 +461,11 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
           // started the delay again.
           if (closeOnPress) dismiss();
           // On touch there is no hover and no keyboard focus: the tap shows the reason (the control does nothing).
-          else if (tapped && hasReason) {
-            clearTimeout(timer.current);
-            setOpenedBy('tap');
-          }
+          else if (tapped) open('tap');
         }}
         onFocus={(event: FocusEvent<HTMLElement>) => {
           onFocus?.(event);
-          if (hasReason && (isUserFocus ? isUserFocus(event) : followsKeyboardNavigation(mountedAt.current ?? 0))) {
-            clearTimeout(timer.current);
-            setOpenedBy('focus');
-          }
+          if (isUserFocus ? isUserFocus(event) : followsKeyboardNavigation(mountedAt.current ?? 0)) open('focus');
         }}
         onBlur={(event: FocusEvent<HTMLElement>) => {
           onBlur?.(event);
@@ -452,16 +476,21 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
       </Slot>
       {shown
         ? createPortal(
+            // Not a control: its click handler only stops.
+            // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-noninteractive-element-interactions
             <div
               ref={hint}
               role="tooltip"
               popover={hasPopover() ? 'manual' : undefined}
               data-rop-reason-hint=""
-              className={cn(HINT, overlayLayer.tooltip)}
+              // The printed page shows the label on its button, so a hint that names it is not printed.
+              className={cn(HINT, overlayLayer.tooltip, label !== undefined && 'print:hidden')}
               onPointerEnter={stay}
               onPointerLeave={leave}
+              // A portal: React would take the click to the ancestors of the control, a card or a row that acts on it.
+              onClick={label === undefined ? undefined : (event) => event.stopPropagation()}
             >
-              {reason}
+              {text}
             </div>,
             document.body,
           )

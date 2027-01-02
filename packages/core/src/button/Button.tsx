@@ -26,6 +26,7 @@ import { cn } from '../utils/cn';
 import { useActionStatusWarnings } from './action-status-warnings';
 import { useContentContrast } from './content-contrast';
 import { OPTICAL_LABEL_TYPOGRAPHY, OpticalLabel } from '../utils/OpticalLabel';
+import { useLabelDisplayWarning } from './label-display-warning';
 import { useToggleWarnings } from './toggle-warnings';
 import {
   FOCUS_FILL_LINK,
@@ -165,6 +166,15 @@ const ICON_SIZE: Record<ButtonSize, IconSize> = {
   'icon-md': 'lg',
 };
 
+// `labelDisplay="auto"`: the compact form is a component class (`rop-btn-auto`, styles/controls.css), which the script reads
+// too. Here what depends on the size: the padding and border that make the height with one line of text, and the
+// icon, one or two steps up its scale through its own token, so a status or a `pressedIcon` follows it.
+const LABEL_AUTO: Partial<Record<ButtonSize, string>> = {
+  sm: 'rop-btn-auto [--rop-btn-pad:12px] rop-compact:[--icon-rop-sm:var(--icon-rop-md)]',
+  md: 'rop-btn-auto [--rop-btn-pad:16px] rop-compact:[--icon-rop-sm:var(--icon-rop-lg)]',
+  lg: 'rop-btn-auto [--rop-btn-pad:24px] rop-compact:[--icon-rop-md:var(--icon-rop-lg)]',
+};
+
 type IconElement = ReactElement<SVGProps<SVGSVGElement>>;
 
 /**
@@ -287,6 +297,26 @@ interface ButtonBaseProps
    * `actionStatus`, whose status is drawn instead of either.
    */
   pressedIcon?: IconElement | undefined;
+  /**
+   * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
+   * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
+   * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
+   * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
+   * - Takes effect on the sizes `sm`, `md` and `lg`, with a `leadingIcon` and a label in plain text. It has no effect on
+   *   `inline` and on the icon-only sizes, without one of the two, or with `asChild`: the button is as without the prop
+   *   and a development warning says so. A label rendered by a component (a translation component) is not plain text:
+   *   pass the translated string.
+   * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
+   * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
+   *   layer as the library; a height class (`h-12`) makes it larger, and a `max-w-*` class below the height deforms the
+   *   square. Inline styles and `!important` win.
+   * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
+   *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
+   * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
+   * - To change it later, keep the prop passed (`'visible'` and `'auto'`): adding or removing the prop itself remounts the button.
+   * @default 'visible'
+   */
+  labelDisplay?: 'visible' | 'auto' | undefined;
 }
 
 type AccessibleName =
@@ -476,6 +506,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     actionStatus,
     pressed,
     pressedIcon,
+    labelDisplay = 'visible',
     type,
     onClick,
     children,
@@ -491,9 +522,9 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   // Two separate conditions: pending holds the activation back, and does not look unavailable.
   const pending = status === 'pending' && !disabled && !unavailable;
   const rest = unavailable || pending ? (withoutActionHandlers(own as ActionHandlers) as typeof own) : own;
-  // Wrapped in the reason's hint whenever the prop is passed, whatever its value: a reason that appears while
-  // the button has the focus must not remount it. Never wrapped without the prop (nothing changes for that button).
-  const explained = 'disabledReason' in props;
+  // Wrapped in the hint whenever one of its two props is passed, whatever its value: a reason or a form that changes while
+  // the button has the focus must not remount it. Never wrapped without them (nothing changes for that button).
+  const explained = 'disabledReason' in props || 'labelDisplay' in props;
   const describedBy = (reasonId: string | undefined) =>
     unavailable ? joinIds(reasonId, rest['aria-describedby']) : rest['aria-describedby'];
   const description = (reasonId: string | undefined) =>
@@ -522,6 +553,10 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   // A pending button (#844) is `aria-disabled` too, but keeps its look; without `actionStatus`, a raw `aria-busy` says it.
   const busy = status ? pending : rest['aria-busy'] === true || rest['aria-busy'] === 'true';
   const filled = variant === 'primary' || variant === 'danger';
+  const labelText = wrapLabel ? [children].flat().join('') : '';
+  const adaptive = labelDisplay === 'auto' && iconElement(leadingIcon) && labelText.trim() ? LABEL_AUTO[size] : undefined;
+  useLabelDisplayWarning(labelDisplay === 'auto' && !adaptive, children, own['aria-label']);
+  const label = adaptive && (unavailable || !disabled) ? labelText : undefined;
   const classes = cn(
     BASE,
     VARIANT_CLASS[variant],
@@ -534,6 +569,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     !busy && filled && UNAVAILABLE_FILLED,
     !busy && UNAVAILABLE_CONTENT,
     !busy && FOCUS_RING_DISABLED,
+    adaptive,
     className,
   );
   // `disabled` and a reason win over `pending`: the icon. An outcome is drawn whatever the button is.
@@ -589,7 +625,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
         {description(reasonId)}
       </Slot>
     );
-    return explained ? <Explained reason={reason} render={renderLink} /> : renderLink();
+    return explained ? <Explained reason={reason} label={label} render={renderLink} /> : renderLink();
   }
 
   // Icon-only: a lone <svg> child is put on the icon scale like leading/trailing icons.
@@ -623,14 +659,25 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
       {description(reasonId)}
     </button>
   );
-  return explained ? <Explained reason={reason} render={renderButton} /> : renderButton();
+  return explained ? <Explained reason={reason} label={label} render={renderButton} /> : renderButton();
 });
 
+interface ExplainedProps {
+  reason: string | undefined;
+  label: string | undefined;
+  render: (reasonId: string) => ReactElement;
+}
+
 /**
- * The hint of a `Button` that takes a `disabledReason`, and the id of its description. A component of its own, so
- * that a button without the prop calls no extra hook (its ids and its markup stay what they were).
+ * The hint of a `Button` that takes a `disabledReason` or a `labelDisplay`, and the id of its description. A component of
+ * its own, so that a button without them calls no extra hook (its ids and its markup stay what they were). Without a
+ * reason the button acts when pressed, and the press closes the hint; with one a tap still shows it.
  */
-function Explained({ reason, render }: { reason: string | undefined; render: (reasonId: string) => ReactElement }) {
+function Explained({ reason, label, render }: ExplainedProps) {
   const reasonId = useId();
-  return <ReasonHint reason={reason}>{render(reasonId)}</ReasonHint>;
+  return (
+    <ReasonHint reason={reason} label={label} closeOnPress={label !== undefined && reason === undefined}>
+      {render(reasonId)}
+    </ReasonHint>
+  );
 }
