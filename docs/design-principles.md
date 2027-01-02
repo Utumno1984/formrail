@@ -518,17 +518,19 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - Parity does not mean identical behaviour: a long press on touch is fine when a keyboard equivalent exists, and a
   gesture such as dragging a sheet closed is fine when a button does the same.
 - The focus is visible and never covered, by a sticky bar, a toast or the on-screen keyboard.
-- **The name of an icon-only control is never hover-only.** Where every pointer is precise and can hover,
-  `(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))`, an icon-only control has a tooltip that opens on
-  hover and on keyboard focus. Everywhere else, and by default, the control shows its label next to the icon, so a laptop
-  that also has a touch screen shows icon and text. CSS makes the choice before the first paint, on the input
-  capability and never on the viewport width. The accessible name is the label in both forms. Showing the keyboard
-  shortcut in the tooltip, when there is one, is recommended.
-- **Standard icons may stay icon-only on touch.** The list is closed: close, back, more ("⋯"), search, clear, previous
-  and next, each in its usual place. They keep their accessible name, and a 44 px touch area where the
-  component provides one (the others: planned in [#725](https://github.com/Utumno1984/formrail/issues/725) and
-  [#914](https://github.com/Utumno1984/formrail/issues/914)). Every other icon-only command shows its label under the rule
-  above, with `labelDisplay="auto"` or as a text button.
+- **The name of an icon-only control is never hover-only.** Where every pointer is precise and can hover, `(hover:
+  hover) and (pointer: fine) and (not (any-pointer: coarse))`, an icon-only control has a tooltip that opens on hover
+  and on keyboard focus (the standard icons of the next rule excepted). Everywhere else, and by default, the control
+  shows its label next to the icon, so a laptop that also has a touch screen shows icon and text. CSS makes the choice
+  before the first paint, on the input capability and never on the viewport width. The accessible name is the label in
+  both forms. Showing the keyboard shortcut in the tooltip, when there is one, is recommended.
+- **Standard icons may stay icon-only on every device, and their tooltip is optional**: their place says what they do.
+  The list is closed: close, back, more ("⋯"), search, previous and next, the navigation menu in an application bar,
+  the calendar inside a date field, plus and minus inside a number field, and the cross that clears the field or
+  removes the entry it sits in. They keep their accessible name, and a 44 px touch area where the component provides
+  one (the others: planned in [#725](https://github.com/Utumno1984/formrail/issues/725) and
+  [#914](https://github.com/Utumno1984/formrail/issues/914)). Every other icon-only command shows its label under the
+  rule above, with `labelDisplay="auto"` or as a text button.
 - **Always with a visible label, on every device**: the primary action of a block, and an action that has no icon in
   common use.
 - **A tooltip that only shows the name** of its control uses `relationship="label"`, so the name is read once.
@@ -597,8 +599,7 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   Tab focus opens it too, and Escape closes it. In a project with a phone device profile, the precondition asserted:
   its label is visible, and a tap opens no tooltip. The accessible name is the same in both. Precedents:
   [`e2e/button-label-display.spec.ts`](../e2e/button-label-display.spec.ts) (also a mouse together with a touch
-  screen) and [`e2e/tooltip.spec.ts`](../e2e/tooltip.spec.ts). A standard icon: the tooltip and the name in the
-  desktop project, the name alone on the phone.
+  screen) and [`e2e/tooltip.spec.ts`](../e2e/tooltip.spec.ts). A standard icon: its accessible name, in both projects.
 - Where motion is involved, the same tests run with `reducedMotion: 'reduce'`: the final state appears with no
   transition.
 - Precedents: [`e2e/interaction-affordance-touch.spec.ts`](../e2e/interaction-affordance-touch.spec.ts),
@@ -630,11 +631,9 @@ In the same way, a browser that reports no coarse pointer on a device with a tou
 - [`packages/core/src/button/Button.tsx`](../packages/core/src/button/Button.tsx): `labelDisplay="auto"` is the rule
   on icon-only controls, with the label in a hint where it is hidden
   ([#1117](https://github.com/Utumno1984/formrail/issues/1117)).
-- Known deviations: the inline row actions of the List Report (`rowActionsInline`) are icon-only by the width of the
-  container, not by the input, so a wide touch tablet shows icons without a label (#INLINE). Of the other icon-only
-  controls of the library, only the button that clears the selection has a tooltip, and a few outside the list of
-  standard icons show no label on touch: the navigation button of `AppShell`, the calendar button of `DatePicker`, the
-  steppers of `NumberInput`, and the buttons that remove a file (`FileUpload`) or a chip (`MultiSelect`) (#ICONS).
+- Known deviation: the inline row actions of the List Report (`rowActionsInline`) are icon-only by the width of the
+  container, not by the input, so a wide touch tablet shows icons without a label
+  ([#1267](https://github.com/Utumno1984/formrail/issues/1267)).
 - [`packages/core/src/internal/modal.tsx`](../packages/core/src/internal/modal.tsx): the Sheet close button is a
   44 × 44 px touch target under a coarse pointer.
 
