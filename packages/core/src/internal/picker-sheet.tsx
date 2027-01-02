@@ -1,7 +1,7 @@
 // Internal: the surface of the picking controls (Combobox, Select, MultiSelect, DatePicker) on a phone (#802). A bottom
 // `Sheet` with a title, a search that stays in place, one part that scrolls and an optional footer. Focus trap and
 // return, Escape, page scroll lock, close button and safe area are the Sheet's.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { FieldContext } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
@@ -101,12 +101,27 @@ const isShown = (node: ReactNode) => node !== undefined && node !== null && type
 
 /**
  * The panel is a child of the Field for React, wherever its nodes are: without this the Field, and a form around it,
- * would take a focus in the panel as theirs. Not `stopPropagation()`: it stops the native event too, before it reaches
- * the document, where the focus trap listens.
+ * would take a focus in the panel as theirs, and the text of the search as a change of the form. Not `stopPropagation()`:
+ * it stops the native event too, before it reaches the document, where the focus trap listens.
  */
-function keepFromField(event: FocusEvent) {
+export function keepFromField(event: SyntheticEvent) {
   event.isPropagationStopped = () => true;
 }
+
+const TYPING = {
+  onChange: keepFromField,
+  onBeforeInput: keepFromField,
+  onKeyUp: keepFromField,
+  onCompositionStart: keepFromField,
+  onCompositionUpdate: keepFromField,
+  onCompositionEnd: keepFromField,
+  onPaste: keepFromField,
+  onCut: keepFromField,
+};
+
+/** A character to write: not a command, and not a space, which presses what has the focus. With AltGr both Ctrl and Alt are down. */
+export const isCharacter = ({ key, ctrlKey, altKey, metaKey }: KeyboardEvent) =>
+  key.length === 1 && key !== ' ' && !metaKey && ctrlKey === altKey;
 
 /**
  * Opens and moves the focus within the event of the user: iOS shows its keyboard only for a focus given there. For a
@@ -226,8 +241,14 @@ const afterPress = (press: Press, run: () => void) => () => {
   else run();
 };
 
-/** The row, the button or the field that an event is for, whatever part of it is under the pointer. */
-const controlOf = (event: Event) => (event.target as Element).closest(`[role="option"],${TABBABLE}`);
+/**
+ * The row, the button or the field that an event is for, whatever part of it is under the pointer. A list that scrolls is
+ * a stop for Tab, and nothing to press.
+ */
+const controlOf = (event: Event) => {
+  const control = (event.target as Element).closest(`[role="option"],${TABBABLE}`);
+  return control?.querySelector('[role="option"]') ? null : control;
+};
 
 /**
  * `onTaken`: the list is where the user has it. The finger scrolls, or has chosen a row while something was waiting.
@@ -239,6 +260,7 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   const pointers = new Set<number>();
   // More than one with a second finger, or a second tap before the click of the first.
   const pressed = new Set<Element | null>();
+  let height = 0;
   let timer: ReturnType<typeof setTimeout>;
   let isTouch = false;
   const stop = () => {
@@ -257,7 +279,10 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     if (event.isPrimary) pointers.clear();
     pointers.add(event.pointerId);
     isTouch = event.pointerType === 'touch';
-    if (!press.isOn) pressed.clear();
+    if (!press.isOn) {
+      pressed.clear();
+      height = panel.clientHeight;
+    }
     pressed.add(controlOf(event));
     press.isOn = true;
   };
@@ -275,7 +300,10 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     // From the keyboard, with a finger down.
     if (pointers.size > 0) return;
     // `detail` is 0 for a click with no pointer: of a key, of code, of an assistive technology.
-    if (press.isOn && event.detail > 0 && !pressed.has(controlOf(event))) {
+    // A finger beside a button is on nothing, and the browser gives its click to the button: that is what the user meant,
+    // as long as the panel has the height it had, so the button was there.
+    const isBeside = pressed.has(null) && panel.clientHeight === height;
+    if (press.isOn && event.detail > 0 && !pressed.has(controlOf(event)) && !isBeside) {
       event.preventDefault();
       event.stopPropagation();
     } else if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
@@ -437,6 +465,7 @@ export function PickerSheet({
           aria-describedby={undefined}
           data-keyboard={keyboard ? '' : undefined}
           returnFocusRef={returnFocusRef}
+          {...TYPING}
           onFocus={(event) => {
             keepFromField(event);
             // Not for the focus of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the focus the trap
@@ -449,13 +478,14 @@ export function PickerSheet({
             if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
           onInput={(event) => {
+            keepFromField(event);
             // Typing is no focus and no change of height: the user may have scrolled up to the title before.
             if (searchRow.current?.contains(event.target as Node)) event.currentTarget.scrollTop = event.currentTarget.scrollHeight;
           }}
           onKeyDown={(event) => {
+            keepFromField(event);
             // A character typed on the list is for the search, which has the focus by the time it is written.
-            const typed = event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
-            if (typed && !event.defaultPrevented && list.current?.contains(event.target as Node)) searchInput()?.focus({ preventScroll: true });
+            if (isCharacter(event) && !event.defaultPrevented && list.current?.contains(event.target as Node)) searchInput()?.focus({ preventScroll: true });
           }}
           className={cn(PANEL, searchable ? PANEL_FULL : PANEL_CONTENT)}
           onOpenAutoFocus={(event) => {

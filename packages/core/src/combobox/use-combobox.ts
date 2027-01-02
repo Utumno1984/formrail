@@ -10,6 +10,7 @@ import type {
   Ref,
 } from 'react';
 import { escapeKey } from '../internal/escape-key';
+import { keepFromField } from '../internal/picker-sheet';
 import { useOverlayPresentation, type OverlayPresentation, type OverlayPresentationPreference } from '../overlay/presentation';
 import { composeRefs } from '../utils/compose-refs';
 import { defaultComboboxFilter } from './filter';
@@ -96,14 +97,14 @@ export interface ComboboxState<T> extends UseComboboxReturn<T> {
     'aria-controls': string;
     'aria-activedescendant': string | undefined;
   };
+  /** The id of the listbox in the sheet. Not the one of the page, which is there again while the sheet leaves. */
+  sheetListboxId: string;
+  optionId: (item: T) => string;
+  /** Chooses an option, as a gesture of the user, and closes. */
+  selectItem: (item: T) => void;
   /** Clears the selection, as a gesture of the user, and closes. */
   clear: () => void;
 }
-
-/** A focus that goes from the field to its own sheet, or back, is none for what is around the field: a form that validates on blur has nothing to validate yet. */
-const keepFromAncestors = (event: FocusEvent) => {
-  event.isPropagationStopped = () => true;
-};
 
 /**
  * Headless synchronous combobox (ARIA "combobox with listbox"): focus stays on the input, the
@@ -142,6 +143,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
 
   const baseId = useId();
   const listboxId = `${baseId}-listbox`;
+  const sheetListboxId = `${listboxId}-sheet`;
   const optionId = (item: T) => `${baseId}-option-${escapeKey(itemToKey(item))}`;
 
   const [isOpen, setIsOpen] = useState(false);
@@ -153,7 +155,8 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
   const [query, setQuery] = useState('');
   const presentation = useOverlayPresentation(preference, isOpen);
   const inSheet = presentation === 'sheet';
-  // The focus is in the sheet, or on its way back from it.
+  // The focus is in the sheet, or on its way back from it: for the application the field still has it, and a form that
+  // validates on blur has nothing to validate yet.
   const away = useRef(false);
   const composing = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -197,6 +200,31 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
       console.warn('[formrail] useCombobox: `itemToKey` returned duplicate keys; option ids must be unique.');
     }
   }, [items, itemToKey]);
+
+  useEffect(() => {
+    // Disabled, the field has lost the focus for good, and no event says so.
+    if (inputRef.current?.disabled) away.current = false;
+  });
+  // Hidden by `<Activity>`, it keeps its refs.
+  useEffect(
+    () => () => {
+      away.current = false;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (isOpen || !away.current) return undefined;
+    // The sheet is leaving, and the user goes to something else than the field: that is when the field is left.
+    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
+      const input = inputRef.current;
+      // A Dialog around the field takes the focus for a moment when the sheet is gone.
+      if (!away.current || !input || (target as Node).contains(input)) return;
+      away.current = false;
+      input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: target }));
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [isOpen]);
 
   const setActive = (list: readonly T[], index: number) =>
     setActiveKey(index >= 0 && index < list.length ? itemToKey(list[index]!) : null);
@@ -364,7 +392,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     onCompositionEnd: () => {
       composing.current = false;
     },
-    'aria-controls': listboxId,
+    'aria-controls': sheetListboxId,
     'aria-activedescendant': activeId,
   });
 
@@ -392,7 +420,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
       value: inputValue,
       'aria-expanded': isOpen,
       'aria-haspopup': inSheet ? 'dialog' : undefined,
-      'aria-controls': listboxId,
+      'aria-controls': inSheet && isOpen ? sheetListboxId : listboxId,
       'aria-autocomplete': 'list',
       'aria-activedescendant': inSheet ? undefined : activeId,
       onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
@@ -406,7 +434,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
       onFocus: (event: FocusEvent<HTMLInputElement>) => {
         if (away.current) {
           away.current = false;
-          keepFromAncestors(event);
+          keepFromField(event);
           return;
         }
         userFocus?.(event);
@@ -414,7 +442,9 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
       onBlur: (event: FocusEvent<HTMLInputElement>) => {
         if (inSheet && isOpen) {
           away.current = true;
-          keepFromAncestors(event);
+          // A composition begun on the field ends with its focus, and not every engine says so.
+          composing.current = false;
+          keepFromField(event);
           return;
         }
         userBlur?.(event);
@@ -490,6 +520,9 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
     reset,
     presentation,
     getSearchProps,
+    sheetListboxId,
+    optionId,
+    selectItem,
     clear,
   };
 }

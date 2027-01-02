@@ -1,10 +1,14 @@
 import {
   forwardRef,
+  memo,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type InputHTMLAttributes,
   type KeyboardEvent,
   type MouseEvent,
@@ -35,12 +39,12 @@ import {
   LISTBOX_VIEWPORT,
 } from '../internal/listbox-styles';
 import { PickerActions, PickerEmpty, PickerOption, PickerSearch } from '../internal/picker-parts';
-import { openInGesture, PickerSheet } from '../internal/picker-sheet';
+import { isCharacter, keepFromField, openInGesture, PickerSheet } from '../internal/picker-sheet';
 import { overlayLayer } from '../overlay/layers';
 import type { OverlayPresentationPreference } from '../overlay/presentation';
 import { cn } from '../utils/cn';
 import { composeRefs } from '../utils/compose-refs';
-import { useComboboxState } from './use-combobox';
+import { useComboboxState, type ComboboxState } from './use-combobox';
 
 export type ComboboxSize = 'sm' | 'md';
 
@@ -52,6 +56,29 @@ export interface ComboboxOption {
   /** Shown but not selectable: the arrow keys skip it and a click does nothing (`aria-disabled`). */
   disabled?: boolean;
 }
+
+/** Texts of the sheet (§1.13.3: English defaults, merged key by key with `labels`). The list next to the field has only `emptyLabel`. */
+export interface ComboboxLabels {
+  /** Accessible name and placeholder of the search. Default `Search`. */
+  search: string;
+  /** The button that empties the search. Default `Clear search`. */
+  clearSearch: string;
+  /** Shown under `emptyLabel` when a search matches nothing. Default `Check the spelling or try fewer letters.` */
+  noResultsHelp: string;
+  /** The button that clears the value (`clearOnEmpty`). Default `Clear`. */
+  clear: string;
+  /** Accessible name of the close button; it receives the label of the field. Default `Close: <title>`. */
+  close: (title: string) => string;
+}
+
+/** @internal Not public API: exported only for the test of the documented defaults (label-defaults.test.tsx, #549). */
+export const DEFAULT_LABELS: ComboboxLabels = {
+  search: 'Search',
+  clearSearch: 'Clear search',
+  noResultsHelp: 'Check the spelling or try fewer letters.',
+  clear: 'Clear',
+  close: (title) => `Close: ${title}`,
+};
 
 export interface ComboboxProps extends Omit<
   InputHTMLAttributes<HTMLInputElement>,
@@ -82,16 +109,21 @@ export interface ComboboxProps extends Omit<
   /** Replaces the default filter (case- and diacritics-insensitive substring match on the label). */
   filter?: (options: readonly ComboboxOption[], inputValue: string) => readonly ComboboxOption[];
   /**
-   * Emptying the text and leaving the field clears the selection; otherwise the selection stays.
+   * Emptying the text and leaving the field clears the selection; otherwise the selection stays. In the sheet, emptying
+   * the search never does: a "Clear" button is there instead, as long as there is a value.
    * @default false
    */
   clearOnEmpty?: boolean;
   /**
    * Where the options are: `popover`, next to the field; `sheet`, a panel at the bottom of the screen with its own
    * search. `auto` is the sheet on a screen narrower than 768px. Decided at each opening, kept until the close.
+   * While the focus is in the sheet, `onBlur` of the Combobox and of what is around it is not called: the field is left
+   * when the focus goes elsewhere. (A native `focusout` listener does hear it go.)
    * @default 'auto'
    */
   presentation?: OverlayPresentationPreference;
+  /** Texts of the sheet (partial: the rest keeps the English defaults). */
+  labels?: Partial<ComboboxLabels>;
   /**
    * Height scale.
    * @default 'md'
@@ -113,20 +145,102 @@ const LIST_KEYS = new Set(['ArrowDown', 'ArrowUp']);
 
 const COLLISION_PADDING = 8;
 
-/** The name of the control, as its label shows it: the title of the sheet. Without the mark of a required field. */
-function nameOf(input: HTMLInputElement | null): string {
-  const own = input?.getAttribute('aria-label');
-  if (own) return own;
-  const ids = input?.getAttribute('aria-labelledby')?.split(/\s+/u) ?? [];
-  const labels = ids.flatMap((id) => input!.ownerDocument.getElementById(id) ?? []);
-  return (labels.length > 0 ? labels : [...(input?.labels ?? [])])
-    .map((label) => {
-      const copy = label.cloneNode(true) as HTMLElement;
+/** The title of the sheet: the name of the control, as its label shows it, without the mark of a required field. */
+function nameOf(input: HTMLInputElement): string {
+  const textOf = (labels: Iterable<Element>) =>
+    Array.from(labels, (label) => {
+      const copy = label.cloneNode(true) as Element;
       copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
-      return copy.textContent?.trim();
-    })
-    .join(' ');
+      return copy.textContent.trim();
+    }).join(' ');
+  const ids = input.getAttribute('aria-labelledby')?.split(/\s+/u) ?? [];
+  // In the order a browser computes the name.
+  return (
+    textOf(ids.flatMap((id) => input.ownerDocument.getElementById(id) ?? [])) ||
+    input.getAttribute('aria-label') ||
+    textOf(input.labels ?? []) ||
+    input.placeholder
+  );
 }
+
+interface SheetRowProps {
+  id: string;
+  value: string;
+  label: string;
+  disabled: boolean;
+  selected: boolean;
+  /** The one the arrows are on, and whether its focus line shows. */
+  isActive: boolean;
+  isKeyActive: boolean;
+  onPick: (value: string) => void;
+}
+
+/** Its props are plain values and a stable callback: with a thousand options, a character draws only the rows it changes. */
+const SheetRow = /* @__PURE__ */ memo(function SheetRow({ value, isActive, isKeyActive, onPick, ...row }: SheetRowProps) {
+  return <PickerOption {...row} data-active={isActive} data-rop-key-active={isKeyActive ? '' : undefined} onClick={() => onPick(value)} />;
+});
+
+interface SheetListProps {
+  combobox: ComboboxState<ComboboxOption>;
+  listRef: (node: HTMLDivElement | null) => void;
+  title: string;
+  keyActive: boolean;
+  emptyLabel: string;
+  labels: ComboboxLabels;
+}
+
+/** What scrolls in the sheet. A component, so nothing of it is made while the sheet is closed. */
+function SheetListContent({ combobox, listRef, title, keyActive, emptyLabel, labels }: SheetListProps) {
+  const { filteredItems, selectedItem, activeIndex, isOpen, sheetListboxId, optionId } = combobox;
+  const latest = useRef(combobox);
+  useLayoutEffect(() => {
+    latest.current = combobox;
+  });
+  const pick = useCallback((value: string) => {
+    const item = latest.current.filteredItems.find((option) => option.value === value);
+    if (item) latest.current.selectItem(item);
+  }, []);
+  const search = combobox.getSearchProps();
+  const isEmpty = filteredItems.length === 0;
+  return (
+    <>
+      {/* Here too: a region behind a modal panel may not be heard. */}
+      <div role="status" aria-live="polite" aria-atomic="true" className={COMBOBOX_STATUS}>
+        {isOpen && isEmpty ? emptyLabel : ''}
+      </div>
+      {isEmpty ? (
+        <PickerEmpty
+          title={emptyLabel}
+          clearLabel={labels.clearSearch}
+          {...(search.value === '' ? undefined : { help: labels.noResultsHelp, onClear: () => search.onValueChange('') })}
+        />
+      ) : null}
+      {/* A press leaves the focus in the search, and the keyboard up. */}
+      <div {...combobox.getListboxProps<HTMLDivElement>({ ref: listRef })} id={sheetListboxId} aria-label={title} hidden={isEmpty}>
+        {filteredItems.map((option, index) => (
+          <SheetRow
+            key={option.value}
+            id={optionId(option)}
+            value={option.value}
+            label={option.label}
+            disabled={!!option.disabled}
+            selected={selectedItem?.value === option.value}
+            isActive={index === activeIndex}
+            isKeyActive={keyActive && index === activeIndex}
+            onPick={pick}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+// A screen that turned is another form from the close on, with the rows of the field: the sheet leaves with its own.
+const SheetList = /* @__PURE__ */ memo(SheetListContent, (_, { combobox }) => combobox.presentation !== 'sheet');
+
+const itemToString = (option: ComboboxOption) => option.label;
+const itemToKey = (option: ComboboxOption) => option.value;
+const isItemDisabled = (option: ComboboxOption) => !!option.disabled;
 
 /**
  * Synchronous combobox (input + filtered list), built on `useCombobox`: the list is a Popover in a
@@ -142,8 +256,9 @@ function nameOf(input: HTMLInputElement | null): string {
  * text of a visually hidden `role="status"` region next to the input, announced once each time the
  * list enters that state and emptied when results come back or the list closes. A second query that
  * also matches nothing leaves the text as it is, so it is not announced again (the state has not
- * changed). The Combobox has no loading state: `options={[]}` while the parent is loading shows and
- * announces `emptyLabel`, exactly like the list does.
+ * changed). On a narrow screen the list is a sheet with its own search (`presentation`): the input then shows the
+ * selection, opens the sheet, and asks for no on-screen keyboard. The Combobox has no loading state: `options={[]}`
+ * while the parent is loading shows and announces `emptyLabel`, exactly like the list does.
  */
 export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxProps>(function Combobox(props, ref) {
   const {
@@ -156,6 +271,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     filter,
     clearOnEmpty,
     presentation: preference = 'auto',
+    labels: labelsProp,
     size = 'md',
     className,
     ...rest
@@ -168,6 +284,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   const searchRef = useRef<HTMLInputElement>(null);
   const inputRef = useMemo(() => composeRefs(ref, fieldRef), [ref]);
   const [title, setTitle] = useState('');
+  const labels = { ...DEFAULT_LABELS, ...labelsProp };
   // State, not a ref: the portal content mounts one render after the list opens, and the scroll
   // effect must run again once the node exists.
   const [listEl, setListEl] = useState<HTMLDivElement | null>(null);
@@ -186,9 +303,9 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
 
   const combobox = useComboboxState<ComboboxOption>({
     items: options,
-    itemToString: (option) => option.label,
-    itemToKey: (option) => option.value,
-    isItemDisabled: (option) => !!option.disabled,
+    itemToString,
+    itemToKey,
+    isItemDisabled,
     selectedItem: controlled ? toItem(valueProp) : undefined,
     defaultSelectedItem: toItem(defaultValue),
     onSelectedItemChange: (item) => onValueChange?.(item?.value),
@@ -199,11 +316,16 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
   // The list never survives a block: hidden now, and closed for good so it does not reappear,
   // with a stale active option, when the Field is unblocked.
   const { close, isOpen } = combobox;
-  useEffect(() => {
-    if (blocked && isOpen) close();
-  }, [blocked, isOpen, close]);
-  const shown = isOpen && !blocked;
   const inSheet = combobox.presentation === 'sheet';
+  // Without a Field it can be disabled too: the focus is in the sheet then, and nothing else would close it.
+  const isBarred = blocked || (inSheet && !!rest.disabled);
+  useEffect(() => {
+    if (isBarred && isOpen) close();
+  }, [isBarred, isOpen, close]);
+  const shown = isOpen && !isBarred;
+  // Mounted from the first time the screen asks for it, and not before: most pages never do.
+  const [hasSheet, setHasSheet] = useState(inSheet);
+  if (inSheet && !hasSheet) setHasSheet(true);
   const keyboardOpen = useKeyboardOpen(shown && !inSheet);
   // "Clear" stays while the sheet goes: taken away with the value, it would move the rows under the eyes.
   const clearable = !!clearOnEmpty && combobox.selectedItem !== null;
@@ -229,12 +351,14 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
     if (!el) return;
     const l = list.getBoundingClientRect();
     const o = el.getBoundingClientRect();
-    if (o.top < l.top) list.scrollTop -= l.top - o.top;
+    // In a low sheet the start of the list is under the search.
+    const top = l.top + (parseFloat(list.style.paddingTop) || 0);
+    if (o.top < top) list.scrollTop -= top - o.top;
     else if (o.bottom > l.bottom) list.scrollTop += o.bottom - l.bottom;
   }, [activeValue, listEl, inSheet]);
 
   const openSheet = () => {
-    setTitle(nameOf(fieldRef.current));
+    if (fieldRef.current) setTitle(nameOf(fieldRef.current));
     combobox.open();
   };
   const fieldProps = useFieldControlProps(rest);
@@ -249,7 +373,7 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
       // Blocked (forced/locked): the keys that would open or drive the list never reach the hook.
       if (blocked && LIST_KEYS.has(event.key)) event.preventDefault();
       if (inSheet) {
-        const typed = event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
+        const typed = isCharacter(event);
         if (blocked || event.defaultPrevented || !(typed || LIST_KEYS.has(event.key))) return;
         // A character goes to the search, which has the focus by the time it is written.
         if (!typed) event.preventDefault();
@@ -257,6 +381,15 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
         return;
       }
       if (shown ? isNavigationKey(event.key) : LIST_OPENING_KEYS.has(event.key)) setKeyActive(true);
+    },
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      if (!inSheet) return;
+      keepFromField(event);
+      // A text that no key announced (some Android keyboards say only "229", a paste): it is for the search too.
+      const { data } = event.nativeEvent as InputEvent;
+      if (isOpen || !data?.trim()) return;
+      openInGesture(openSheet, searchRef, fieldRef);
+      combobox.getSearchProps().onValueChange(data);
     },
     onClick: (event: MouseEvent<HTMLInputElement>) => {
       rest.onClick?.(event);
@@ -358,56 +491,39 @@ export const Combobox = /* @__PURE__ */ forwardRef<HTMLInputElement, ComboboxPro
         </Popover.Portal>
       ) : null}
     </Popover.Root>
-    <PickerSheet
-      open={shown && inSheet}
-      onOpenChange={(next) => {
-        if (!next) combobox.close();
-      }}
-      title={title}
-      initialFocusRef={searchRef}
-      returnFocusRef={fieldRef}
-      search={
-        <PickerSearch
-          {...search}
-          ref={searchRef}
-          onValueChange={(text) => {
-            // The rows of another search are read from the first.
-            if (listEl?.parentElement) listEl.parentElement.scrollTop = 0;
-            search.onValueChange(text);
-          }}
-          onKeyDown={(event) => {
-            if (isNavigationKey(event.key)) setKeyActive(true);
-            search.onKeyDown(event);
-          }}
-        />
-      }
-      footer={hasClear ? <PickerActions count={1} onClear={combobox.clear} /> : undefined}
-      footerYields
-    >
-      {/* The page, with its region, is hidden from assistive technology while the sheet is open. */}
-      <div role="status" aria-live="polite" aria-atomic="true" className={COMBOBOX_STATUS}>
-        {noResults ? emptyLabel : ''}
-      </div>
-      {combobox.filteredItems.length === 0 ? (
-        <PickerEmpty
-          title={emptyLabel}
-          {...(search.value === '' ? undefined : { help: 'Check the spelling or try fewer letters.', onClear: () => search.onValueChange('') })}
-        />
-      ) : null}
-      <div {...listbox} aria-label={title} hidden={combobox.filteredItems.length === 0}>
-        {combobox.filteredItems.map((option, index) => (
-          <PickerOption
-            key={option.value}
-            {...combobox.getOptionProps(option, index)}
-            label={option.label}
-            selected={combobox.selectedItem?.value === option.value}
-            disabled={option.disabled}
-            data-active={index === combobox.activeIndex}
-            data-rop-key-active={keyActive && index === combobox.activeIndex ? '' : undefined}
+    {hasSheet ? (
+      <PickerSheet
+        open={shown && inSheet}
+        onOpenChange={(next) => {
+          if (!next) combobox.close();
+        }}
+        title={title}
+        closeLabel={labels.close(title)}
+        initialFocusRef={searchRef}
+        returnFocusRef={fieldRef}
+        search={
+          <PickerSearch
+            {...search}
+            ref={searchRef}
+            label={labels.search}
+            clearLabel={labels.clearSearch}
+            onValueChange={(text) => {
+              // The rows of another search are read from the first.
+              if (listEl?.parentElement) listEl.parentElement.scrollTop = 0;
+              search.onValueChange(text);
+            }}
+            onKeyDown={(event) => {
+              if (isNavigationKey(event.key)) setKeyActive(true);
+              search.onKeyDown(event);
+            }}
           />
-        ))}
-      </div>
-    </PickerSheet>
+        }
+        footer={hasClear ? <PickerActions count={1} clearLabel={labels.clear} onClear={combobox.clear} /> : undefined}
+        footerYields
+      >
+        <SheetList combobox={combobox} listRef={setListEl} title={title} keyActive={keyActive} emptyLabel={emptyLabel} labels={labels} />
+      </PickerSheet>
+    ) : null}
     </>
   );
 });

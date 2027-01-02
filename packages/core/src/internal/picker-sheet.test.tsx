@@ -711,6 +711,28 @@ describe('PickerSheet', () => {
           expect(clickOn(close)).toBe(true);
         });
 
+        it('a finger beside a control, on nothing: the click that the browser gives it is done, unless the panel has changed height', () => {
+          const { dialog, list, done, first, down, up, resize } = withOptions();
+          up(screen.getByText('Rome'), 1);
+          clickOn(screen.getByText('Rome'));
+          for (const control of [done, first]) {
+            down(list, 2);
+            up(list, 2);
+            expect(clickOn(control)).toBe(true);
+            down(list, 3);
+            resize(dialog.clientHeight - 20);
+            up(list, 3);
+            expect(clickOn(control)).toBe(false);
+          }
+          // Also with the finger still down as the height changes, and a second one.
+          down(list, 4);
+          resize(dialog.clientHeight - 20);
+          down(list, 5, false);
+          up(list, 5);
+          up(list, 4);
+          expect(clickOn(done)).toBe(false);
+        });
+
         it('two quick taps, the click of the first after the second has started or ended', () => {
           const { first, second, row, down, up } = withOptions();
           up(row, 1);

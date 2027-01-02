@@ -95,7 +95,7 @@ export type { SwitchProps } from './switch/Switch';
 export { FileUpload } from './file-upload/FileUpload';
 export type { FileUploadProps, FileUploadLabels, FileRejection } from './file-upload/FileUpload';
 export { Combobox } from './combobox/Combobox';
-export type { ComboboxProps, ComboboxOption, ComboboxSize } from './combobox/Combobox';
+export type { ComboboxProps, ComboboxLabels, ComboboxOption, ComboboxSize } from './combobox/Combobox';
 export { useCombobox } from './combobox/use-combobox';
 export type { UseComboboxOptions, UseComboboxReturn } from './combobox/use-combobox';
 export { defaultComboboxFilter } from './combobox/filter';
