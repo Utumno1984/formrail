@@ -95,6 +95,9 @@ function canTakeFocus(el: HTMLElement | null | undefined): el is HTMLElement {
  * - An element that is in the page but not rendered (`display: none`, `hidden`, `visibility: hidden`), or behind a native
  *   modal `<dialog>`, passes those checks and does not take the focus: the fallback is not used
  *   and nothing is focused.
+ * - A field that brings no keyboard (`inputmode="none"`) and is in the window takes the focus with no scroll; any other
+ *   element, and such a field out of the window, is scrolled by the browser as it does by itself. A field in the window
+ *   but hidden in a container that scrolls is not brought into view.
  * - If nothing but `body` had the focus before opening, there is nothing to return to (fallback,
  *   else left as is). An overlay mounted already open has no remembered element either.
  * - The focus is returned even if the user moved it elsewhere in the meantime (as Radix does).
@@ -262,7 +265,10 @@ export function useReturnFocus({ open, exiting = false, fallbackRef, skipWhen, o
       if (skipWhenRef.current?.(lastInputRef.current)) return;
       const [heir, options] = heirOf(openerRef.current);
       const target = [openerRef.current, fallbackRefRef.current?.current, heir].find(canTakeFocus);
-      target?.focus(target === heir ? options : undefined);
+      // Safari centres a text field that takes the focus, also one in view.
+      const box = target?.getAttribute('inputmode') === 'none' ? target.getBoundingClientRect() : undefined;
+      const stays = !!box && box.top >= 0 && box.bottom <= window.innerHeight;
+      target?.focus(stays ? { preventScroll: true } : target === heir ? options : undefined);
     };
     const inNextFrame = () => {
       frame = requestAnimationFrame(giveBack);

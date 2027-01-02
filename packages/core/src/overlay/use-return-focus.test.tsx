@@ -631,3 +631,59 @@ describe('useReturnFocus', () => {
     expect(document.activeElement).toBe(q('open-first'));
   });
 });
+
+describe('useReturnFocus: a field that brings no keyboard', () => {
+  function Page({ open, inputMode, button }: { open: boolean; inputMode?: 'none' | 'numeric'; button?: boolean }) {
+    useReturnFocus({ open });
+    return (
+      <>
+        {button ? <button data-testid="opener">opener</button> : <input data-testid="opener" inputMode={inputMode} />}
+        {open && <input data-testid="inside" />}
+      </>
+    );
+  }
+
+  /** Safari centres a text field that takes the focus, also one in view: no other engine does, so the call is checked. */
+  async function returned(top: number, bottom: number, opener: { inputMode?: 'none' | 'numeric'; button?: boolean }) {
+    vi.stubGlobal('innerHeight', 600);
+    const view = render(<Page open={false} {...opener} />);
+    const target = view.getByTestId('opener');
+    target.getBoundingClientRect = () => ({ top, bottom }) as DOMRect;
+    act(() => target.focus());
+    view.rerender(<Page open {...opener} />);
+    act(() => view.getByTestId('inside').focus());
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    view.rerender(<Page open={false} {...opener} />);
+    await nextFrame();
+    expect(document.activeElement).toBe(target);
+    expect(focus.mock.contexts).toEqual([target]);
+    return focus.mock.calls[0]![0];
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['in view', 200, 240],
+    ['at the top edge', 0, 40],
+    ['at the bottom edge', 560, 600],
+  ])('%s: it takes the focus with no scroll', async (_where, top, bottom) => {
+    expect(await returned(top, bottom, { inputMode: 'none' })).toEqual({ preventScroll: true });
+  });
+
+  it.each([
+    ['above the window', -1, 39],
+    ['below it', 561, 601],
+  ])('%s: the browser brings it into view', async (_where, top, bottom) => {
+    expect(await returned(top, bottom, { inputMode: 'none' })).toBeUndefined();
+  });
+
+  it.each([
+    ['a field that brings the keyboard', {}],
+    ['one with a keyboard of numbers', { inputMode: 'numeric' as const }],
+    ['a button', { button: true }],
+  ])('%s, in view: as before, the browser decides', async (_what, opener) => {
+    expect(await returned(200, 240, opener)).toBeUndefined();
+  });
+});
