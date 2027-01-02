@@ -15,10 +15,13 @@ import { useKeyboardOpen } from './keyboard-open';
 // When the parts do not fit (a long title, large text, a phone on its side with the keyboard up), the panel scrolls too:
 // nothing is out of reach. When they fit it has nothing to scroll, and only the list does.
 // The browser does not anchor it to a row: with fewer rows after a character, that would undo the move to its end.
+// On its side an iPhone would make the text of some rows larger, and not of others: not here. (The zoom of the page and the
+// text size of the system still count.)
 // From 560px the title, the search and the close button share one line. In px: a phone on its side has no height for two,
 // and least of all with large text. There, when the keyboard leaves little, so is the room around the controls (`pad`).
 const PANEL =
   'group/picker overflow-x-hidden overflow-y-auto supports-[overscroll-behavior:contain]:overscroll-contain supports-[overflow-anchor:none]:[overflow-anchor:none] pb-0 ' +
+  '[-webkit-text-size-adjust:100%] supports-[text-size-adjust:100%]:[text-size-adjust:100%] ' +
   '[--rop-picker-pad:8px] min-[560px]:[--rop-picker-pad:clamp(2px,var(--rop-vv-h)_*_0.5_-_5.625rem,8px)]';
 const SAFE_AREA = 'h-[env(safe-area-inset-bottom)] shrink-0';
 // With a search the panel takes what is visible, less what shows of the page above it: a list that gets shorter as the user

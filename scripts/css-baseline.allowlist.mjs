@@ -75,7 +75,7 @@ export const CSS_BASELINE_ALLOWLIST = [
     name: '-webkit-text-size-adjust',
     probe: 'html { -webkit-text-size-adjust: 100%; }',
     reason:
-      'site-root/landing.css: stops iOS Safari from enlarging the text of the landing page when the phone turns to landscape. Without it the text may be inflated; the page still lays out and works.',
+      'site-root/landing.css and the sheet of the picking controls (picker-sheet.tsx): stops iOS Safari from enlarging the text of the page, or of some rows, when the phone turns to landscape. Without it the text may be inflated; the page still lays out and works.',
   },
   {
     list: 'ignorable',

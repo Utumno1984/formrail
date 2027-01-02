@@ -33,6 +33,28 @@ const takeLog = (page: Page) =>
     log.textContent = '';
     return heard;
   });
+/** The point of the field that is at a height of the window, once the page is scrolled for it. */
+async function placeField(page: Page, y: number, field = fieldOf(page)) {
+  const { top, height } = await rect(field);
+  await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), top + height / 2 - y);
+  await frames(page);
+}
+/** Real taps and clicks, at the times that are given: the events say these, whatever the machine takes. */
+async function stubTime(page: Page) {
+  await page.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!;
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true,
+      get(this: Event) {
+        return (window as unknown as { now?: number }).now ?? (real.call(this) as number);
+      },
+    });
+  });
+  // Later than anything the page has read from its clock.
+  return (ms: number) => page.evaluate((at) => void Object.assign(window, { now: at }), 1e8 + ms);
+}
+const rowAt = (page: Page, x: number, y: number) =>
+  page.evaluate(([a, b]) => document.elementFromPoint(a!, b!)?.closest('[role="option"]')?.textContent ?? null, [x, y]);
 /** A button of the page, which the sheet covers: the application does it by itself. */
 const fromOutside = async (page: Page, name: string) => {
   await page.getByRole('button', { name, exact: true, includeHidden: true }).evaluate((button: HTMLElement) => button.click());
@@ -666,8 +688,285 @@ test.describe('on a phone', () => {
   });
 });
 
+// Two taps in a row on the field: the sheet has come under the second one.
+test.describe('a double tap on the field', () => {
+  test.use({ viewport: PHONE, hasTouch: true });
+  const X = 120;
+  const Y = 330;
+
+  async function start(page: Page, args?: string) {
+    const at = await stubTime(page);
+    await goto(page, `above:300;${args ?? ''}`);
+    await placeField(page, Y);
+    return at;
+  }
+  const untouched = async (page: Page) => {
+    await opened(page);
+    await expect(searchOf(page)).toBeFocused();
+    await expect(fieldOf(page)).toHaveValue('Meridian Haulage');
+    expect(await takeLog(page)).toEqual(['focus']);
+  };
+
+  for (const ms of [40, 150, 300]) {
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      test(`the second tap after ${ms} ms chooses nothing, motion: ${reducedMotion} @engines`, async ({ page }) => {
+        await page.emulateMedia({ reducedMotion });
+        const at = await start(page);
+        await at(0);
+        await page.touchscreen.tap(X, Y);
+        await at(ms);
+        await expect.poll(() => rowAt(page, X, Y)).not.toBeNull();
+        await page.touchscreen.tap(X, Y);
+        await untouched(page);
+      });
+    }
+  }
+
+  test('nor do a third tap and a double click of a mouse; the next opening is the same, and a later tap chooses @engines', async ({ page }) => {
+    const at = await start(page);
+    for (const press of [() => page.touchscreen.tap(X, Y), () => page.mouse.click(X, Y)]) {
+      await at(0);
+      await press();
+      for (const ms of [300, 600]) {
+        await at(ms);
+        await expect.poll(() => rowAt(page, X, Y)).not.toBeNull();
+        await press();
+      }
+      await untouched(page);
+      await page.keyboard.press('Escape');
+      await closed(page);
+      await fieldOf(page).blur();
+      await takeLog(page);
+    }
+    await at(0);
+    await page.touchscreen.tap(X, Y);
+    await opened(page);
+    await at(500);
+    const row = (await rowAt(page, X, Y))!;
+    await page.touchscreen.tap(X, Y);
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue(row);
+  });
+
+  test('on the page above, the close button or "Clear" that came under it: the sheet stays, with its value @engines', async ({ page }) => {
+    const at = await start(page, 'clearOnEmpty:!true');
+    await open(page);
+    const places: [number, number][] = [[180, 20]];
+    for (const button of [sheetOf(page).getByRole('button', { name: 'Close: Carrier' }), clearOf(page)]) {
+      const { left, right, top, bottom } = await rect(button);
+      places.push([(left + right) / 2, (top + bottom) / 2]);
+    }
+    await page.keyboard.press('Escape');
+    await closed(page);
+    for (const [x, y] of places) {
+      await placeField(page, y);
+      await at(0);
+      await page.touchscreen.tap(x, y);
+      await opened(page);
+      await at(300);
+      await page.touchscreen.tap(x, y);
+      await frames(page);
+      await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+      await expect(searchOf(page)).toBeFocused();
+      await expect(fieldOf(page)).toHaveValue('Meridian Haulage');
+      await page.keyboard.press('Escape');
+      await closed(page);
+    }
+    expect(await takeLog(page)).toEqual(['focus']);
+  });
+
+  test('opened from the label it is the same @engines', async ({ page }) => {
+    const at = await start(page);
+    const label = page.locator('label', { hasText: 'Carrier' });
+    await placeField(page, Y, label);
+    const { left } = await rect(label);
+    await at(0);
+    await page.touchscreen.tap(left + 20, Y);
+    await at(200);
+    await expect.poll(() => rowAt(page, left + 20, Y)).not.toBeNull();
+    await page.touchscreen.tap(left + 20, Y);
+    await untouched(page);
+  });
+
+  test('a quick tap on a row that is elsewhere chooses it; after a key, a tap anywhere does @engines', async ({ page }) => {
+    const at = await start(page);
+    await at(0);
+    await page.touchscreen.tap(X, Y);
+    await opened(page);
+    await at(40);
+    const far = (await rowAt(page, X, Y + 100))!;
+    await page.touchscreen.tap(X, Y + 100);
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue(far);
+    // The tap on the field that gives it the focus is not what opens this time.
+    await at(1000);
+    await page.keyboard.press('ArrowDown');
+    await opened(page);
+    await at(1040);
+    const under = (await rowAt(page, X, Y))!;
+    await page.touchscreen.tap(X, Y);
+    await closed(page);
+    await expect(fieldOf(page)).toHaveValue(under);
+  });
+
+  test('on a record page the record is not modified @engines', async ({ page }) => {
+    const at = await stubTime(page);
+    await gotoStory(page, 'showcase-record-editing--customer-record-page-manual', 'loadDelayMs:0;saveDelayMs:0;recordId:cus-1');
+    const manager = page.locator('input[role="combobox"]');
+    await manager.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await settleMotion(page);
+    const value = await manager.inputValue();
+    const { left, top, height } = await rect(manager);
+    await at(0);
+    await page.touchscreen.tap(left + 80, top + height / 2);
+    await at(200);
+    await expect.poll(() => rowAt(page, left + 80, top + height / 2)).not.toBeNull();
+    await page.touchscreen.tap(left + 80, top + height / 2);
+    await opened(page);
+    await expect(manager).toHaveValue(value);
+    await page.keyboard.press('Escape');
+    await expect(sheetOf(page)).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Save actions', includeHidden: true })).toBeHidden();
+  });
+});
+
+test.describe('the field after the sheet, with a keyboard of its own', () => {
+  test.use({ viewport: { width: 412, height: 830 } });
+  const KEYBOARD = 200;
+  const turned = { width: 830, height: 412 };
+
+  /** The list next to the field is open, and the keyboard comes over the field. */
+  async function expectClear(page: Page, field: Locator, setKeyboard: (px: number) => Promise<unknown>, height: number) {
+    await field.evaluate((el, bottom) => {
+      let scroller: Element = el;
+      while (scroller.parentElement && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
+      scroller.scrollBy({ top: el.getBoundingClientRect().bottom - bottom, behavior: 'instant' });
+    }, height - 80);
+    await frames(page);
+    await field.click();
+    await expect(sheetOf(page)).toHaveCount(0);
+    await setKeyboard(KEYBOARD);
+    await frames(page);
+    await frames(page);
+    await expect(field).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${KEYBOARD}px`);
+    expect((await rect(field)).bottom).toBeLessThanOrEqual(height - KEYBOARD + 1);
+  }
+
+  for (const when of ['after the choice', 'with the sheet open', 'never, another presentation']) {
+    test(`the phone turned ${when}: the field stays above it @engines`, async ({ page }) => {
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page, 'above:420');
+      await open(page);
+      await setKeyboard(350);
+      await frames(page);
+      if (when === 'with the sheet open') {
+        await page.setViewportSize(turned);
+        await setKeyboard(0);
+      }
+      await rowOf(page, 'Polar Line').click();
+      await closed(page);
+      await setKeyboard(0);
+      if (when === 'after the choice') await page.setViewportSize(turned);
+      if (when.startsWith('never')) {
+        await page.evaluate(() => {
+          const channel = (window as unknown as { __STORYBOOK_ADDONS_CHANNEL__: { emit: (name: string, payload: object) => void } }).__STORYBOOK_ADDONS_CHANNEL__;
+          channel.emit('updateStoryArgs', { storyId: 'internal-comboboxsheetfixture--manual', updatedArgs: { presentation: 'popover' } });
+        });
+        await expect(fieldOf(page)).not.toHaveAttribute('inputmode');
+      }
+      await setKeyboard(0);
+      expect(await takeLog(page)).toEqual(['focus', 'value polar line']);
+      await expectClear(page, fieldOf(page), setKeyboard, when.startsWith('never') ? 830 : turned.height);
+      expect(await takeLog(page)).toEqual([]);
+    });
+  }
+
+  test('another field of the form, after the sheet @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, 'above:420');
+    await open(page);
+    await setKeyboard(350);
+    await rowOf(page, 'Polar Line').click();
+    await closed(page);
+    await setKeyboard(0);
+    await expectClear(page, page.getByRole('textbox', { name: 'Tracking number' }), setKeyboard, 830);
+    expect(await takeLog(page)).toEqual(['focus', 'value polar line', 'blur', 'form blur']);
+  });
+
+  test('in an Object Page with the save bar @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await gotoStory(page, 'showcase-record-editing--customer-record-page-manual', 'loadDelayMs:0;saveDelayMs:0;recordId:cus-1');
+    const manager = page.locator('input[role="combobox"]');
+    await manager.click();
+    await opened(page);
+    await setKeyboard(350);
+    await frames(page);
+    await sheetOf(page).getByRole('option', { selected: false }).first().click();
+    await expect(sheetOf(page)).toHaveCount(0);
+    await setKeyboard(0);
+    await expect(page.getByRole('region', { name: 'Save actions' })).toBeVisible();
+    await page.setViewportSize(turned);
+    await setKeyboard(0);
+    await settleMotion(page);
+    await expectClear(page, manager, setKeyboard, turned.height);
+  });
+});
+
 test.describe('with a finger @touch', () => {
   test.use({ viewport: PHONE, hasTouch: true });
+
+  // The finger comes down on one thing, and another is there when it goes up: the browser gives the click to that one.
+  for (const [what, args, before, place, change] of [
+    ['a row that comes with the options', 'data:few;chosen:0', null, 'Polar Line', (page: Page) => fromOutside(page, 'All options')],
+    ['a row that comes with an emptied search', 'chosen:0', 'pol', 'Meridian Haulage', (page: Page) => searchOf(page).fill('')],
+    ['"Clear", on nothing before', 'data:few;chosen:-1;clearOnEmpty:!true', null, 'Clear', (page: Page) => fromOutside(page, 'Set value')],
+    ['"Clear", over a row', 'chosen:-1;clearOnEmpty:!true', null, 'Clear', (page: Page) => fromOutside(page, 'Set value')],
+  ] as const) {
+    test(`what was not pressed does nothing: ${what}`, async ({ page }) => {
+      const target = () => (place === 'Clear' ? clearOf(page) : rowOf(page, place));
+      // Where it will be.
+      await goto(page, args);
+      await fieldOf(page).focus();
+      await page.keyboard.press('ArrowDown');
+      await opened(page);
+      await change(page);
+      await frames(page);
+      const { left, top, height } = await rect(target());
+      await goto(page, args);
+      await fieldOf(page).focus();
+      await page.keyboard.press('ArrowDown');
+      await opened(page);
+      if (before) await searchOf(page).fill(before);
+      await frames(page);
+      const point = { x: left + 40, y: top + height / 2 };
+      const isThere = () => target().evaluateAll((els, { x, y }) => els.some((el) => el.contains(document.elementFromPoint(x, y))), point);
+      expect(await isThere()).toBe(false);
+      await takeLog(page);
+      const finger = await page.context().newCDPSession(page);
+      const clicks = await page.evaluateHandle(() => {
+        const seen: string[] = [];
+        window.addEventListener('click', (event) => event.detail > 0 && seen.push((event.target as Element).textContent!), true);
+        return seen;
+      });
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+      await frames(page);
+      await change(page);
+      await frames(page);
+      expect(await isThere()).toBe(true);
+      const value = await fieldOf(page).inputValue();
+      await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // The click came, and for that one.
+      await expect.poll(() => clicks.jsonValue()).toEqual([place]);
+      await frames(page);
+      await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+      await expect(fieldOf(page)).toHaveValue(value);
+      expect(await takeLog(page)).toEqual([]);
+      // The next tap is another one.
+      await target().tap();
+      await closed(page);
+    });
+  }
 
   test('a tap opens, another chooses, and a tap on the page above closes', async ({ page }) => {
     await goto(page);
@@ -682,6 +981,34 @@ test.describe('with a finger @touch', () => {
     await page.touchscreen.tap(180, 10);
     await closed(page);
     expect(await takeLog(page)).toEqual(['focus', 'value marina express']);
+  });
+
+  test('a press on the footer, just above "Clear": the click that the browser gives to the row that is cut there chooses nothing', async ({ page }) => {
+    await goto(page, 'clearOnEmpty:!true');
+    await fieldOf(page).tap();
+    await opened(page);
+    await takeLog(page);
+    // Safari on a phone: the press is on the footer, the click on what is nearest.
+    await rowOf(page, 'Polar Line').evaluate((row) => {
+      const footer = [...row.closest('[role="dialog"]')!.querySelectorAll('button')].find((button) => button.textContent === 'Clear')!.parentElement!;
+      const init = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 9, pointerType: 'touch' };
+      footer.dispatchEvent(new PointerEvent('pointerdown', init));
+      footer.dispatchEvent(new PointerEvent('pointerup', init));
+      row.dispatchEvent(new PointerEvent('click', { ...init, detail: 1 }));
+    });
+    await frames(page);
+    await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
+    await expect(fieldOf(page)).toHaveValue('Meridian Haulage');
+    expect(await takeLog(page)).toEqual([]);
+  });
+
+  test('a phone on its side does not make the text of some rows larger', async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 375 });
+    await goto(page);
+    await fieldOf(page).tap();
+    await opened(page);
+    // Chromium reads the standard property, Safari on a phone only the prefixed one.
+    expect(await rowOf(page, 'Meridian Haulage').evaluate((el) => getComputedStyle(el).getPropertyValue('text-size-adjust'))).toBe('100%');
   });
 
   test('a tap on "Clear", and one on the edge of it that the browser gives to it, clear', async ({ page }) => {

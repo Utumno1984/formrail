@@ -741,6 +741,14 @@ describe('PickerSheet', () => {
           expect(beside(first)).toBe(false);
           first.tabIndex = -1;
           expect(beside(first)).toBe(false);
+          // An iPhone: the press is on the footer, just above "Clear", and the click on the row that is cut there.
+          down(footer, 2);
+          up(footer, 2);
+          expect(clickOn(first)).toBe(false);
+          // The same press, and the click on the button.
+          down(footer, 2);
+          up(footer, 2);
+          expect(clickOn(done)).toBe(true);
           // A second finger does not say where the button was when the first came down.
           down(list, 3);
           moved = [0.5, 20];

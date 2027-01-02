@@ -61,6 +61,7 @@ function DeliveryForm({ presentation, data, chosen, clearOnEmpty, label, above }
     ['Unset value', () => setValue(undefined)],
     ['Unknown value', () => setValue('retired carrier')],
     ['Drop first option', () => setItems((now) => now.slice(1))],
+    ['All options', () => setItems(DATA.carriers)],
     ['Lock', () => setState('locked')],
     ['Disable', () => setState('disabled')],
     ['Unblock', () => setState('default')],
