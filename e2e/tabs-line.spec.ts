@@ -533,7 +533,9 @@ test.describe('the Anchor Bar that overflows (#1188)', () => {
         await gotoStory(page, ANCHOR('scrollable'), 'sectionCount:10');
         const list = page.locator(BAR_LIST);
         const links = page.locator(`${BAR_LIST} a`);
-        const left = () => list.evaluate((el) => Math.round(el.scrollLeft));
+        // Right to left the start is 0 and the rest is negative. Chromium opens the list at 1, out of that range, and
+        // goes back to 0 by itself at a later layout, with no write by the page: both are the start.
+        const left = () => list.evaluate((el, rtl) => Math.round(rtl ? Math.min(0, el.scrollLeft) : el.scrollLeft), dir === 'rtl');
         // The page is scrolled by code: the section changes with no key press and no pointer. The change that follows
         // proves the one before has been dealt with in full (React runs the effects of a render before the next one).
         const activate = async (index: number) => {
