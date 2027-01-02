@@ -1,11 +1,12 @@
 // Internal: the surface of the picking controls (Combobox, Select, MultiSelect, DatePicker) on a phone (#802). A bottom
 // `Sheet` with a title, a search that stays in place, one part that scrolls and an optional footer. Focus trap and
 // return, Escape, page scroll lock, close button and safe area are the Sheet's.
-import { useLayoutEffect, useRef, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { FieldContext } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { cn } from '../utils/cn';
+import { TABBABLE } from './focus';
 import { useKeyboardOpen } from './keyboard-open';
 
 // No padding on the panel: its sizes below are then the same whether the page resets the box model or not. The room for
@@ -40,8 +41,9 @@ const HEADER_WITH_SEARCH = 'border-b-0 pb-0 min-[560px]:max-w-[45%] min-[560px]:
 // 20px, and 32px rather than 40 with text at 200%: large text grows less, as in the non-linear scale of Android, and the
 // zoom of the page still doubles it (WCAG 1.4.4). One line is 48px tall, as the close button and its room.
 const TITLE =
-  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1';
-const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:my-0';
+  'line-clamp-2 text-[length:max(1rem,min(1.25rem,24px))] leading-[1.4] my-[max(0px,calc((48px-1.4em)/2))] group-data-[keyboard]/picker:line-clamp-1 group-data-[keyboard]/picker:break-all';
+// On one line it ends where the room ends, not at the last whole word: at 320px "Account manager" was "Account…".
+const TITLE_WITH_SEARCH = 'min-[560px]:line-clamp-1 min-[560px]:break-all min-[560px]:my-0';
 // In a panel that scrolls the title goes up and the search stays, with 2px above it: at rest they are the room under the
 // title. No more, or it would cover the edge of the close button. On one line the search takes what the title leaves, with
 // no least width: the one a browser gives an input grows with the text, and would push the title and the button out.
@@ -63,7 +65,8 @@ const LIST_ROOM =
   'h-[clamp(var(--rop-picker-row),var(--rop-vv-h)*0.5-132px,var(--rop-picker-row)*1.5)]';
 // A drag that starts on a list with nothing more to scroll goes on to the panel, which keeps it from the page. (`!`: over
 // the value of the Sheet's body, whose class has another condition.)
-const LIST = 'group/picker-list flex-auto p-0 supports-[overscroll-behavior:auto]:overscroll-auto!';
+// Not anchored to a row, as the panel: its padding follows what is covered (`clearCovered`), and Firefox would undo that.
+const LIST = 'group/picker-list flex-auto p-0 supports-[overflow-anchor:none]:[overflow-anchor:none] supports-[overscroll-behavior:auto]:overscroll-auto!';
 const FOOTER =
   'gap-[8px] border-rop-border-subtle bg-rop-surface px-[16px] pt-[12px] pb-[16px] group-data-[keyboard]/picker:py-(--rop-picker-pad)';
 
@@ -195,34 +198,148 @@ function clearCovered(panel: HTMLElement, list: HTMLElement | null, search: HTML
   list.toggleAttribute('data-rop-picker-low', isLow);
 }
 
-/** Brings the chosen row to the middle of the list, if it is not in view. One taller than its room shows its start. */
-function centreChosen(list: HTMLElement | null) {
+/** Brings the chosen row to the middle of the list, if it is not in view or `always`. One taller than its room shows its start. */
+function centreChosen(list: HTMLElement | null, always: boolean) {
   const option = list?.querySelector('[role="option"][aria-selected="true"]');
   if (!list || !option) return;
   const row = option.getBoundingClientRect();
   const top = startOf(list);
   const { bottom } = list.getBoundingClientRect();
   const above = row.top - marginOf(option) - top;
-  if (above < 0 || row.bottom > bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - bottom) / 2);
+  if (always || above < 0 || row.bottom > bottom) list.scrollTop += Math.min(above, (row.top + row.bottom - top - bottom) / 2);
+}
+
+/** How long after the release its click may come: a browser that waits for a second tap takes about 350ms. */
+const CLICK_WAIT = 400;
+
+/**
+ * The press that is on in the panel, from `pointerdown` to its click. Nothing moves by our hand until then, or the click
+ * would be for another row: what has to move waits for the end.
+ */
+interface Press {
+  isOn: boolean;
+  waiting: Set<() => void>;
+}
+
+const afterPress = (press: Press, run: () => void) => () => {
+  if (press.isOn) press.waiting.add(run);
+  else run();
+};
+
+/** The row, the button or the field that an event is for, whatever part of it is under the pointer. */
+const controlOf = (event: Event) => (event.target as Element).closest(`[role="option"],${TABBABLE}`);
+
+/**
+ * `onTaken`: the list is where the user has it. The finger scrolls, or has chosen a row while something was waiting.
+ *
+ * What the browser moves is not ours to hold: the footer goes up with a panel that gets lower. A browser gives the click
+ * of a touch to what is under the finger at its end, so "Clear" would take the one of a row. Such a click does nothing.
+ */
+function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
+  const pointers = new Set<number>();
+  // More than one with a second finger, or a second tap before the click of the first.
+  const pressed = new Set<Element | null>();
+  let timer: ReturnType<typeof setTimeout>;
+  let isTouch = false;
+  const stop = () => {
+    clearTimeout(timer);
+    press.isOn = false;
+  };
+  const end = () => {
+    stop();
+    const runs = [...press.waiting];
+    press.waiting.clear();
+    runs.forEach((run) => run());
+  };
+  const onDown = (event: PointerEvent) => {
+    clearTimeout(timer);
+    // The first finger: one that is still here was lifted where nobody saw it.
+    if (event.isPrimary) pointers.clear();
+    pointers.add(event.pointerId);
+    isTouch = event.pointerType === 'touch';
+    if (!press.isOn) pressed.clear();
+    pressed.add(controlOf(event));
+    press.isOn = true;
+  };
+  const isLast = (event: PointerEvent) => pointers.delete(event.pointerId) && pointers.size === 0;
+  const onUp = (event: PointerEvent) => {
+    // The click of a touch comes later, in a task of its own, and a finger that has slid gives none.
+    if (isLast(event)) timer = setTimeout(end, CLICK_WAIT);
+  };
+  const onCancel = (event: PointerEvent) => {
+    if (!isLast(event)) return;
+    onTaken();
+    end();
+  };
+  const onClick = (event: MouseEvent) => {
+    // From the keyboard, with a finger down.
+    if (pointers.size > 0) return;
+    // `detail` is 0 for a click with no pointer: of a key, of code, of an assistive technology.
+    if (press.isOn && event.detail > 0 && !pressed.has(controlOf(event))) {
+      event.preventDefault();
+      event.stopPropagation();
+    } else if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
+    end();
+  };
+  const onMenu = () => {
+    // It takes the release of a mouse. Of a finger held still it is only a sign: its click can still come.
+    if (!isTouch) end();
+  };
+  const doc = panel.ownerDocument;
+  panel.addEventListener('pointerdown', onDown, true);
+  // On the document: the release may be out of the panel, or on a row that is gone.
+  doc.addEventListener('pointerup', onUp, true);
+  doc.addEventListener('pointercancel', onCancel, true);
+  doc.addEventListener('click', onClick, true);
+  doc.addEventListener('contextmenu', onMenu, true);
+  return () => {
+    stop();
+    press.waiting.clear();
+    panel.removeEventListener('pointerdown', onDown, true);
+    doc.removeEventListener('pointerup', onUp, true);
+    doc.removeEventListener('pointercancel', onCancel, true);
+    doc.removeEventListener('click', onClick, true);
+    doc.removeEventListener('contextmenu', onMenu, true);
+  };
 }
 
 /**
  * The last part: the room of the safe area. A panel that has to scroll starts from here: the search, the list and the
  * footer are in view, and what is above is the title. When its height changes (the keyboard, a rotation) it comes back
  * here if it was here, or if the user is typing; else it stays where the user took it, with the focus in view. When only
- * the list changes height (the rows are back after "no results") it comes back here if the user is typing. Where
- * everything fits there is nothing to scroll.
+ * the list changes height (the rows are back after "no results") it comes back here if the user is typing. When the footer
+ * does ("Done (10)" takes a second line) it comes back also if the last action was in view, whatever has the focus: it
+ * stays in view. Where everything fits there is nothing to scroll.
  */
-function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; list: RefObject<HTMLElement | null> }) {
+function PanelEnd({
+  search,
+  list,
+  footer,
+  press,
+  isKeyboardUp,
+  keyboard,
+  setKeyboard,
+}: Record<'search' | 'list' | 'footer', RefObject<HTMLElement | null>> & {
+  press: Press;
+  isKeyboardUp: boolean;
+  keyboard: boolean;
+  setKeyboard: (isUp: boolean) => void;
+}) {
   const end = useRef<HTMLDivElement>(null);
+  const onKeyboard = useRef<() => void>(undefined);
   useLayoutEffect(() => {
     const panel = end.current?.closest<HTMLElement>('[role="dialog"]');
     if (!panel || typeof ResizeObserver === 'undefined') return undefined;
     // The farthest scroll position at the last height; 0 before the first, so the panel starts from its end.
     let last = 0;
+    let height = 0;
     // Where the list was put: a keyboard that comes leaves less of it, and the chosen row is centred again, until the
-    // user scrolls.
-    let placed = list.current?.scrollTop;
+    // user scrolls or types, or has chosen a row while the keyboard was coming.
+    let placed = 0;
+    const leavePlace = () => {
+      placed = NaN;
+    };
+    const stopPress = watchPress(panel, press, leavePlace);
     const clear = () => clearCovered(panel, list.current, search.current);
     const isTyping = () => !!search.current?.contains(document.activeElement);
     const settle = (atEnd: boolean) => {
@@ -231,28 +348,59 @@ function PanelEnd({ search, list }: { search: RefObject<HTMLElement | null>; lis
       last = max;
       clear();
     };
-    const observer = new ResizeObserver(() => {
+    const measure = (isLower: boolean) => {
+      const box = list.current;
+      // A list that gets taller has less to scroll, and the browser takes it back: that is not the user.
+      const isPlaced = !!box && Math.abs(box.scrollTop - Math.min(placed, box.scrollHeight - box.clientHeight)) <= 1;
       settle(panel.scrollTop >= last - 1 || isTyping());
-      if (list.current?.scrollTop === placed) {
-        centreChosen(list.current);
-        placed = list.current?.scrollTop;
+      if (isPlaced) {
+        // Lower: the keyboard is there, and a row that is still in view may be at the edge of what is left.
+        centreChosen(box, isLower);
+        placed = box.scrollTop;
       }
+      height = panel.clientHeight;
       reveal(panel, document.activeElement, search.current);
-    });
+    };
+    onKeyboard.current = afterPress(press, () => measure(true));
+    const observer = new ResizeObserver(afterPress(press, () => measure(panel.clientHeight < height)));
     observer.observe(panel);
     // The room of the list, which the panel does not follow when it has a height of its own.
     const room = list.current?.parentElement;
-    const listObserver = new ResizeObserver(() => {
-      if (isTyping()) settle(true);
-    });
+    const listObserver = new ResizeObserver(
+      afterPress(press, () => {
+        if (isTyping()) settle(true);
+      }),
+    );
     if (room) listObserver.observe(room);
+    const actions = footer.current;
+    const footerObserver = new ResizeObserver(
+      afterPress(press, () => {
+        // Below the last action there are the room of the footer and the safe area, the same on one line and on two.
+        const below = (parseFloat(getComputedStyle(actions!).paddingBottom) || 0) + end.current!.offsetHeight + 1;
+        settle(isTyping() || panel.scrollTop >= last - below);
+      }),
+    );
+    // With its padding, which a keyboard makes smaller: the end is then another.
+    if (actions) footerObserver.observe(actions, { box: 'border-box' });
     panel.addEventListener('scroll', clear);
+    panel.addEventListener('input', leavePlace);
     return () => {
+      stopPress();
       observer.disconnect();
       listObserver.disconnect();
+      footerObserver.disconnect();
       panel.removeEventListener('scroll', clear);
+      panel.removeEventListener('input', leavePlace);
     };
-  }, [search, list]);
+  }, [search, list, footer, press]);
+  // A long title then takes one line, and the rows go up: not under a finger either.
+  useLayoutEffect(() => afterPress(press, () => setKeyboard(isKeyboardUp))(), [press, isKeyboardUp, setKeyboard]);
+  // The next opening has a keyboard of its own.
+  useLayoutEffect(() => () => setKeyboard(false), [setKeyboard]);
+  // The parts take less room with a keyboard, maybe a frame after the panel: what was placed before is not in place.
+  useLayoutEffect(() => {
+    if (keyboard) onKeyboard.current?.();
+  }, [keyboard]);
   return <div ref={end} aria-hidden="true" className={SAFE_AREA} />;
 }
 
@@ -272,13 +420,13 @@ export function PickerSheet({
   const searchable = isShown(search);
   const searchRow = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
   const searchInput = () => searchRow.current?.querySelector('input');
   // Without a search nothing in the panel brings a keyboard up: one that is there is the page's, and going.
-  const keyboard = useKeyboardOpen(open) && searchable;
+  const isKeyboardUp = useKeyboardOpen(open) && searchable;
+  const [keyboard, setKeyboard] = useState(false);
   const close = <SheetClose {...(closeLabel === undefined ? undefined : { 'aria-label': closeLabel })} data-rop-picker-close="" className={cn(CLOSE, searchable && CLOSE_WITH_SEARCH)} />;
-  // Whether the focus that comes is the one of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the
-  // focus the trap moves with Tab.
-  const pressed = useRef(false);
+  const [press] = useState<Press>(() => ({ isOn: false, waiting: new Set() }));
   return (
     // Rendered inside the Field of its control: without this the search would take the id and the state of that control.
     <FieldContext.Provider value={null}>
@@ -291,16 +439,14 @@ export function PickerSheet({
           returnFocusRef={returnFocusRef}
           onFocus={(event) => {
             keepFromField(event);
-            // Not for a press: the panel would move under the finger, and the row it is on would not get its click.
-            if (!pressed.current) reveal(event.currentTarget, event.target, searchRow.current);
+            // Not for the focus of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the focus the trap
+            // moves with Tab.
+            if (!press.isOn) reveal(event.currentTarget, event.target, searchRow.current);
           }}
           onBlur={keepFromField}
-          onMouseDownCapture={() => {
-            pressed.current = true;
-            // The browser moves the focus in the task of the press.
-            setTimeout(() => {
-              pressed.current = false;
-            }, 0);
+          onEscapeKeyDown={(event) => {
+            // It cancels the composition of an IME, not the sheet. 229: the key that some engines send right after its end.
+            if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
           onInput={(event) => {
             // Typing is no focus and no change of height: the user may have scrolled up to the title before.
@@ -341,11 +487,11 @@ export function PickerSheet({
             </SheetBody>
           </div>
           {isShown(footer) ? (
-            <SheetFooter className={cn(FOOTER, footerYields && 'group-data-[keyboard]/picker:hidden')}>{footer}</SheetFooter>
+            <SheetFooter ref={actions} className={cn(FOOTER, footerYields && 'group-data-[keyboard]/picker:hidden')}>{footer}</SheetFooter>
           ) : null}
           {/* With no search the opening focus is the first thing that can take it: not this. */}
           {searchable ? null : close}
-          <PanelEnd search={searchRow} list={list} />
+          <PanelEnd search={searchRow} list={list} footer={actions} press={press} isKeyboardUp={isKeyboardUp} keyboard={keyboard} setKeyboard={setKeyboard} />
         </SheetContent>
       </Sheet>
     </FieldContext.Provider>

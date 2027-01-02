@@ -1,7 +1,7 @@
 // Internal: focus / tab-order helpers shared by the overlays and the form helpers. Not exported from the package.
 
-
-const TABBABLE =
+/** What can take the focus, or hold it. */
+export const TABBABLE =
   'a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex],[contenteditable=""],[contenteditable="true"]';
 
 /**

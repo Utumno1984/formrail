@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRef, StrictMode, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { createRef, StrictMode, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
@@ -162,6 +162,18 @@ describe('PickerSheet', () => {
     expect(next).toEqual([dialog]);
   });
 
+  it.each([
+    ['during a composition', { isComposing: true }],
+    ['right after it, as some engines send it', { keyCode: 229 }],
+  ])('Escape %s is for the IME: the sheet stays; the next one closes it', (_, init) => {
+    render(<Host />);
+    open();
+    fireEvent.keyDown(searchBox(), { key: 'Escape', ...init });
+    expect(panel()).toBeInTheDocument();
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('closed with the focus elsewhere in the panel, the focus is not moved to the panel', () => {
     render(<Host />);
     open();
@@ -180,6 +192,17 @@ describe('PickerSheet', () => {
     expect(searchBox()).toHaveFocus();
     fireEvent.keyDown(searchBox(), { key: 'Escape' });
     await waitFor(() => expect(screen.getByTestId('field')).toHaveFocus());
+  });
+
+  it('with no footer there is none to watch', async () => {
+    const observe = vi.fn((el: unknown) => {
+      if (!(el instanceof Element)) throw new TypeError('not an element');
+    });
+    vi.stubGlobal('ResizeObserver', class { observe = observe; disconnect() {} });
+    render(<Host />);
+    open();
+    expect(await screen.findByRole('button', { name: 'Close: City' })).toBeInTheDocument();
+    expect(observe).toHaveBeenCalled();
   });
 
   it('openInGesture opens also when there is nothing to focus', () => {
@@ -245,15 +268,15 @@ describe('PickerSheet', () => {
     /** jsdom has no layout: this one follows the two scroll positions, with the search that sticks to the top. */
     function layout() {
       const observers = new Map<Element, () => void>();
-      const watched = new Set<Element>();
+      const watched = new Map<Element, ResizeObserverOptions | undefined>();
       vi.stubGlobal(
         'ResizeObserver',
         class {
           private readonly targets = new Set<Element>();
           constructor(private readonly run: () => void) {}
-          observe(el: Element) {
+          observe(el: Element, options?: ResizeObserverOptions) {
             this.targets.add(el);
-            watched.add(el);
+            watched.set(el, options);
             observers.set(el, () => {
               if (this.targets.has(el)) this.run();
             });
@@ -267,20 +290,22 @@ describe('PickerSheet', () => {
           }
         },
       );
-      render(
+      const host = () => (
         <Host title={<button type="button">City</button>} footer={<button type="button">Done</button>}>
           <button type="button">Rome</button>
           <button type="button">Milan</button>
-        </Host>,
+        </Host>
       );
-      const size = { height: 300, content: CONTENT };
+      const { rerender } = render(host());
+      const size = { height: 300, content: CONTENT, list: 100 };
       const scroller = (el: HTMLElement, content: () => number, visible: () => number) => {
         let position = 0;
         const max = () => Math.max(0, content() - visible());
         Object.defineProperties(el, {
           scrollHeight: { get: () => Math.max(content(), visible()) },
           clientHeight: { get: visible },
-          scrollTop: { get: () => Math.min(position, max()), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
+          // With less to scroll the browser takes it back, for good.
+          scrollTop: { get: () => (position = Math.min(position, max())), set: (to: number) => (position = Math.max(0, Math.min(to, max()))) },
         });
       };
       open();
@@ -288,7 +313,7 @@ describe('PickerSheet', () => {
       const list = screen.getByText('Rome').parentElement!;
       const row = searchBox().parentElement!;
       scroller(dialog, () => size.content, () => size.height);
-      scroller(list, () => LIST_CONTENT, () => 100);
+      scroller(list, () => LIST_CONTENT, () => size.list);
       list.style.overflowY = 'auto';
       const place = (el: Element, part: keyof typeof PARTS, inList = false) => {
         el.getBoundingClientRect = () => {
@@ -318,7 +343,13 @@ describe('PickerSheet', () => {
         size.content = content;
         act(() => observers.get(list.parentElement!)!());
       };
-      return { dialog, list, close, done, resize, resizeList, watched };
+      const footer = done.parentElement!;
+      /** The footer gets another height, and with it what the panel has to scroll. */
+      const resizeFooter = (content: number) => {
+        size.content = content;
+        act(() => observers.get(footer)!());
+      };
+      return { dialog, list, close, done, footer, size, resize, resizeList, resizeFooter, watched, rerender: () => rerender(host()) };
     }
     const focus = (el: HTMLElement) => act(() => el.focus({ preventScroll: true }));
 
@@ -452,15 +483,19 @@ describe('PickerSheet', () => {
       expect(dialog.scrollTop).toBe(460);
     });
 
-    it('a focus given by a press moves nothing: the click would miss what was pressed', async () => {
+    it('a focus given by a press moves nothing: the click would miss what was pressed', () => {
       const { dialog, close, done, resize } = layout();
       resize();
-      fireEvent.mouseDown(close);
+      fireEvent.pointerDown(done);
       focus(close);
       expect(dialog.scrollTop).toBe(400);
+      fireEvent.pointerUp(done);
       focus(done);
-      // The next one, not of the press, does.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      focus(close);
+      expect(dialog.scrollTop).toBe(400);
+      fireEvent.click(done);
+      // The next one, not of the press, does; so does one given by the click itself, as "Clear" gives it.
+      focus(done);
       focus(close);
       expect(dialog.scrollTop).toBe(8);
     });
@@ -529,7 +564,7 @@ describe('PickerSheet', () => {
       expect(list.scrollTop).toBe(expected);
     });
 
-    it('a chosen row in view is not moved, one under the title of its group is', () => {
+    it('a chosen row in view is not moved as long as the height is the same, one under the title of its group is', () => {
       const { list, resize } = layout();
       choose(list, 260, 44);
       resize();
@@ -540,6 +575,478 @@ describe('PickerSheet', () => {
       choose(list, 236, 90, 10);
       resize();
       expect(list.scrollTop).toBe(226);
+    });
+
+    it('a keyboard that comes takes a chosen row in view back to the middle, until the user types; one that goes does not', () => {
+      const { list, resize } = layout();
+      resize();
+      // 40 to 84, in a list of 100: in view, at the edge.
+      choose(list, 40, 44);
+      resize();
+      expect(list.scrollTop).toBe(0);
+      resize(290);
+      expect(list.scrollTop).toBe(12);
+      choose(list, 62, 44);
+      resize(300);
+      expect(list.scrollTop).toBe(12);
+      list.scrollTop = 14;
+      resize(290);
+      expect(list.scrollTop).toBe(14);
+      // Where it was put.
+      list.scrollTop = 12;
+      fireEvent.input(searchBox(), { target: { value: 'm' } });
+      resize(280);
+      expect(list.scrollTop).toBe(12);
+    });
+
+    describe('a press that is on', () => {
+      /** The chosen row at the edge of the list, and a keyboard that comes with a finger on another row: it waits. */
+      function pressed(init: PointerEventInit = {}) {
+        const parts = layout();
+        parts.resize();
+        choose(parts.list, 40, 44);
+        parts.resize();
+        const row = screen.getByText('Rome');
+        row.setAttribute('role', 'option');
+        // No layout: a choice would close the panel.
+        row.addEventListener('click', (event) => event.stopPropagation());
+        vi.useFakeTimers();
+        onTestFinished(() => void vi.useRealTimers());
+        fireEvent.pointerDown(row, { pointerId: 1, isPrimary: true, ...init });
+        parts.resize(290);
+        expect(parts.list.scrollTop).toBe(0);
+        const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+        return { ...parts, row, wait };
+      }
+
+      describe('a click that is for something else than what was pressed', () => {
+        /** A click of a pointer, as `fireEvent.click` is one of the keyboard: `detail` is 0 there. */
+        const clickOn = (el: Element, detail = 1) => {
+          const heard = vi.fn();
+          el.addEventListener('click', heard, { once: true });
+          const isAllowed = fireEvent.click(el, { detail });
+          el.removeEventListener('click', heard);
+          expect(isAllowed).toBe(heard.mock.calls.length === 1);
+          return isAllowed;
+        };
+        /** Options as they are: no button, and nothing that takes the focus. */
+        const withOptions = (init?: PointerEventInit) => {
+          const parts = pressed(init);
+          const add = (text: string) => {
+            const option = document.createElement('div');
+            option.setAttribute('role', 'option');
+            option.innerHTML = `<b>${text}</b><i></i>`;
+            parts.list.append(option);
+            return option;
+          };
+          const [first, second] = [add('First'), add('Second')];
+          const down = (el: Element, pointerId: number, isPrimary = true) => fireEvent.pointerDown(el, { pointerId, isPrimary });
+          const up = (el: Element, pointerId: number) => fireEvent.pointerUp(el, { pointerId });
+          return { ...parts, first, second, down, up };
+        };
+
+        it.each(['touch', 'pen', 'mouse'])('does nothing, with a %s, and the press ends', (pointerType) => {
+          const { list, row, done, up } = withOptions({ pointerType });
+          up(row, 1);
+          expect(clickOn(done)).toBe(false);
+          expect(list.scrollTop).toBe(12);
+          // The next one is not of that press.
+          expect(clickOn(done)).toBe(true);
+        });
+
+        it('another option is not chosen: the list is not where the user took it', () => {
+          const { list, row, first, up } = withOptions();
+          up(row, 1);
+          expect(clickOn(first)).toBe(false);
+          expect(list.scrollTop).toBe(12);
+        });
+
+        it('two options are two controls, and the parts of one are one', () => {
+          const { first, second, row, down, up } = withOptions();
+          up(row, 1);
+          clickOn(row);
+          down(first.querySelector('b')!, 2);
+          up(first, 2);
+          expect(clickOn(second)).toBe(false);
+          down(first.querySelector('b')!, 3);
+          up(first, 3);
+          expect(clickOn(first.querySelector('i')!)).toBe(true);
+        });
+
+        it('two buttons are two controls, and the search is another', () => {
+          const { row, done, close, down, up } = withOptions();
+          up(row, 1);
+          clickOn(row);
+          for (const [from, to] of [[close, done], [done, close], [searchBox(), done]] as const) {
+            down(from, 2);
+            up(to, 2);
+            expect(clickOn(to)).toBe(false);
+          }
+        });
+
+        it('what an earlier press was on does not count', () => {
+          const { first, row, done, down, up, wait } = withOptions();
+          up(row, 1);
+          wait(400);
+          down(done, 2);
+          up(done, 2);
+          expect(clickOn(done)).toBe(true);
+          down(first, 3);
+          up(done, 3);
+          expect(clickOn(done)).toBe(false);
+        });
+
+        it('a click with no pointer is done, also during a press and while its click may come', () => {
+          const { row, done, up } = withOptions();
+          expect(clickOn(done, 0)).toBe(true);
+          up(row, 1);
+          expect(clickOn(done, 0)).toBe(true);
+        });
+
+        it('a click that no press came before is done, and so is one after the wait', () => {
+          const { row, done, close, up, wait } = withOptions();
+          up(row, 1);
+          wait(400);
+          expect(clickOn(done)).toBe(true);
+          expect(clickOn(close)).toBe(true);
+        });
+
+        it('two quick taps, the click of the first after the second has started or ended', () => {
+          const { first, second, row, down, up } = withOptions();
+          up(row, 1);
+          clickOn(row);
+          down(first, 2);
+          up(first, 2);
+          down(second, 3);
+          up(second, 3);
+          expect(clickOn(first)).toBe(true);
+          expect(clickOn(second)).toBe(true);
+        });
+
+        it('a second finger on something else stops neither', () => {
+          for (const isFirst of [true, false]) {
+            const { first, second, row, down, up } = withOptions();
+            up(row, 1);
+            clickOn(row);
+            down(first, 2);
+            down(second, 3, false);
+            up(second, 3);
+            up(first, 2);
+            expect(clickOn(isFirst ? first : second)).toBe(true);
+            cleanup();
+          }
+        });
+      });
+
+      it('released with no click: what waited is done once the click can no longer come', () => {
+        const { list, row, wait } = pressed();
+        wait(5000);
+        expect(list.scrollTop).toBe(0);
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        wait(399);
+        expect(list.scrollTop).toBe(0);
+        wait(1);
+        expect(list.scrollTop).toBe(12);
+      });
+
+      it('the click of something else than an option ends it at once', () => {
+        const { dialog, list, done, wait } = pressed();
+        fireEvent.pointerUp(done, { pointerId: 1 });
+        fireEvent.click(done);
+        expect(list.scrollTop).toBe(12);
+        // Once: nothing is left for later.
+        list.scrollTop = 12;
+        dialog.scrollTop = 0;
+        wait(1000);
+        expect(dialog.scrollTop).toBe(0);
+      });
+
+      it.each([
+        ['one that can be chosen: the list stays, also as the keyboard goes on', 'false', 0],
+        ['one that cannot: it goes', 'true', 12],
+      ])('the click of an option, %s', (_, disabled, expected) => {
+        const { dialog, list, row, resize } = pressed();
+        row.setAttribute('aria-disabled', disabled);
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        fireEvent.click(row);
+        expect(list.scrollTop).toBe(expected);
+        // The panel did what it had to.
+        expect(dialog.scrollTop).toBe(410);
+        resize(280);
+        expect(list.scrollTop).toBe(expected);
+      });
+
+      it('a choice while nothing waits is no scroll: a keyboard that comes later takes the chosen row to the middle', () => {
+        const { list, row, resize } = pressed();
+        fireEvent.pointerUp(screen.getByText('Done'), { pointerId: 1 });
+        fireEvent.click(screen.getByText('Done'));
+        fireEvent.pointerDown(row, { pointerId: 2, isPrimary: true });
+        fireEvent.pointerUp(row, { pointerId: 2 });
+        fireEvent.click(row);
+        choose(list, 62, 44);
+        resize(280);
+        expect(list.scrollTop).toBe(34);
+      });
+
+      it('a finger that goes on to scroll: the panel follows, the list is where the user takes it', () => {
+        const { dialog, list, row, resize } = pressed();
+        fireEvent.pointerCancel(row, { pointerId: 1 });
+        expect(dialog.scrollTop).toBe(410);
+        resize(280);
+        expect(dialog.scrollTop).toBe(420);
+        expect(list.scrollTop).toBe(0);
+      });
+
+      it.each([
+        ['mouse', 12],
+        ['pen', 12],
+        ['touch', 0],
+      ])('the menu of the browser, with a %s: it ends any press but the one of a finger', (pointerType, expected) => {
+        const { list, row } = pressed({ pointerType });
+        fireEvent.contextMenu(row);
+        expect(list.scrollTop).toBe(expected);
+      });
+
+      it.each([
+        ['pointerUp', 1, 2],
+        ['pointerUp', 2, 1],
+        ['pointerCancel', 1, 2],
+        ['pointerCancel', 2, 1],
+      ] as const)('two fingers: the %s of number %i is not the end, as long as number %i is down', (type, first, last) => {
+        const { list, row, done, wait } = pressed();
+        fireEvent.pointerDown(done, { pointerId: 2, isPrimary: false });
+        fireEvent[type](row, { pointerId: first });
+        // Of a keyboard, with a finger down.
+        fireEvent.click(done);
+        wait(1000);
+        expect(list.scrollTop).toBe(0);
+        // Out of the panel, or on a row that is gone.
+        fireEvent.pointerUp(document.body, { pointerId: last });
+        wait(400);
+        expect(list.scrollTop).toBe(12);
+      });
+
+      it('a finger that scrolls out of the panel says nothing about the list', () => {
+        const { list, row, resize } = pressed();
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        fireEvent.click(screen.getByText('Done'));
+        choose(list, 62, 44);
+        fireEvent.pointerCancel(document.body, { pointerId: 9 });
+        resize(280);
+        expect(list.scrollTop).toBe(34);
+      });
+
+      it('a press again before the end of the wait is waited for too', () => {
+        const { list, row, wait } = pressed();
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        wait(200);
+        fireEvent.pointerDown(row, { pointerId: 2, isPrimary: true });
+        wait(1000);
+        expect(list.scrollTop).toBe(0);
+        fireEvent.pointerUp(row, { pointerId: 2 });
+        wait(400);
+        expect(list.scrollTop).toBe(12);
+      });
+
+      it('one whose end nobody saw is over at the next first finger', () => {
+        const { list, row, wait } = pressed();
+        fireEvent.pointerDown(row, { pointerId: 2, isPrimary: true });
+        fireEvent.pointerUp(row, { pointerId: 2 });
+        wait(400);
+        expect(list.scrollTop).toBe(12);
+      });
+
+      it('the list and the footer that change height wait as well', () => {
+        const { dialog, list, row, resizeList, resizeFooter, wait } = pressed();
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        wait(400);
+        expect(dialog.scrollTop).toBe(410);
+        for (const [i, change] of [resizeList, resizeFooter].entries()) {
+          fireEvent.pointerDown(row, { pointerId: 3, isPrimary: true });
+          const content = CONTENT + 50 * (i + 1);
+          change(content);
+          expect(dialog.scrollTop).toBe(content - 50 - 290);
+          fireEvent.pointerUp(row, { pointerId: 3 });
+          wait(400);
+          expect(dialog.scrollTop).toBe(content - 290);
+        }
+        expect(list.scrollTop).toBe(12);
+      });
+
+      it('closed in the meantime: nothing of it is left', () => {
+        const heard: unknown[] = [];
+        const name = (target: EventTarget, type: string, handler: unknown) => `${target === document ? 'document' : 'panel'} ${type} ${(handler as () => void).name}`;
+        const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
+        const { dialog, row, wait } = pressed();
+        const ours = add.mock.calls.flatMap(([type, handler, capture], i) => {
+          const target = add.mock.contexts[i] as EventTarget;
+          return capture === true && /^on(Down|Up|Cancel|Click|Menu)$/.test((handler as () => void).name) ? [[target, type, handler] as const] : [];
+        });
+        expect(ours.map((one) => name(...one))).toEqual(['panel pointerdown onDown', 'document pointerup onUp', 'document pointercancel onCancel', 'document click onClick', 'document contextmenu onMenu']);
+        const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
+        fireEvent.pointerUp(row, { pointerId: 1 });
+        fireEvent.keyDown(searchBox(), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        for (const [target, type, handler] of ours) {
+          if (remove.mock.calls.some(([t, h, capture], i) => remove.mock.contexts[i] === target && t === type && h === handler && capture === true)) heard.push(type);
+        }
+        expect(heard).toEqual(['pointerdown', 'pointerup', 'pointercancel', 'click', 'contextmenu']);
+        const before = dialog.scrollTop;
+        wait(1000);
+        expect(dialog.scrollTop).toBe(before);
+      });
+    });
+
+    describe('the size that the parts have with a keyboard', () => {
+      function withKeyboard() {
+        const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
+        vi.stubGlobal('visualViewport', view);
+        const keyboard = (height: number) =>
+          act(() => {
+            view.height = window.innerHeight - height;
+            view.dispatchEvent(new Event('resize'));
+          });
+        const parts = layout();
+        const down = (pointerId = 1) => fireEvent.pointerDown(screen.getByText('Done'), { pointerId, isPrimary: true });
+        const up = (pointerId = 1) => fireEvent.pointerUp(screen.getByText('Done'), { pointerId });
+        vi.useFakeTimers();
+        onTestFinished(() => void vi.useRealTimers());
+        return { ...parts, keyboard, down, up };
+      }
+
+      it('comes after the press', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+        up();
+        fireEvent.click(screen.getByText('Done'));
+        expect(panel()).toHaveAttribute('data-keyboard');
+      });
+
+      it('closed with a press that is on, or whose click may still come: the next opening has its own', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        up();
+        fireEvent.keyDown(searchBox(), { key: 'Escape' });
+        expect(screen.queryByRole('dialog')).toBeNull();
+        keyboard(0);
+        open();
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+        // The wait of the press before is over too: it does not end this one.
+        act(() => vi.advanceTimersByTime(200));
+        down(2);
+        keyboard(200);
+        act(() => vi.advanceTimersByTime(1000));
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+      });
+
+      it('closed with something that waits for a press: the end of a press in the next opening does not do it', () => {
+        const { keyboard, down, up } = withKeyboard();
+        down();
+        keyboard(300);
+        fireEvent.keyDown(searchBox(), { key: 'Escape' });
+        keyboard(0);
+        open();
+        down(2);
+        up(2);
+        fireEvent.click(screen.getByText('Done'));
+        expect(panel()).not.toHaveAttribute('data-keyboard');
+      });
+
+      it('a press that starts just before they have it: the chosen row waits for its end', () => {
+        const { list, resize, keyboard, down, up } = withKeyboard();
+        resize();
+        choose(list, 40, 44);
+        resize();
+        down();
+        keyboard(300);
+        up();
+        act(() => {
+          vi.advanceTimersByTime(400);
+          down(2);
+        });
+        expect(panel()).toHaveAttribute('data-keyboard');
+        expect(list.scrollTop).toBe(0);
+        up(2);
+        act(() => vi.advanceTimersByTime(400));
+        expect(list.scrollTop).toBe(12);
+      });
+    });
+
+    it('the parts that get smaller a moment after the panel leave the chosen row in the middle', () => {
+      const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight, offsetTop: 0 });
+      vi.stubGlobal('visualViewport', view);
+      const { dialog, list, resize, rerender } = layout();
+      const keyboard = (height: number) =>
+        act(() => {
+          view.height = window.innerHeight - height;
+          view.dispatchEvent(new Event('resize'));
+        });
+      resize();
+      choose(list, 40, 44);
+      resize();
+      keyboard(300);
+      expect(dialog).toHaveAttribute('data-keyboard');
+      expect(list.scrollTop).toBe(12);
+      // Only when it comes: not with a choice, nor when it goes.
+      choose(list, 50, 44);
+      rerender();
+      expect(list.scrollTop).toBe(12);
+      keyboard(0);
+      expect(dialog).not.toHaveAttribute('data-keyboard');
+      expect(list.scrollTop).toBe(12);
+    });
+
+    it('a list taken back because it has less to scroll is not one the user scrolled', () => {
+      const { list, size, resize } = layout();
+      choose(list, 556, 44);
+      resize();
+      expect(list.scrollTop).toBe(500);
+      size.list = 300;
+      resize(500);
+      expect(list.scrollTop).toBe(300);
+      size.list = 100;
+      resize();
+      resize(300);
+      expect(list.scrollTop).toBe(500);
+    });
+
+    it('a footer that takes another line leaves the last action in view, if it was there or if the user is typing', () => {
+      const { dialog, done, footer, resize, resizeFooter } = layout();
+      // 16px below the last action, and 34 of safe area.
+      footer.style.paddingBottom = '16px';
+      Object.defineProperty(dialog.lastElementChild!, 'offsetHeight', { value: 34 });
+      resize();
+      dialog.scrollTop = 100;
+      resizeFooter(CONTENT + 50);
+      expect(dialog.scrollTop).toBe(450);
+      focus(done);
+      // The last one is out of view by more than half a pixel, and stays so.
+      for (const [away, expected] of [
+        [50, 500],
+        [52, 398],
+      ] as const) {
+        resizeFooter(CONTENT + 50);
+        dialog.scrollTop = 450 - away;
+        resizeFooter(CONTENT + 100);
+        expect(dialog.scrollTop, `${away}px from the end`).toBe(expected);
+      }
+      // That was an end of 500: 440 is a place the user took it to.
+      dialog.scrollTop = 440;
+      resizeFooter(CONTENT + 150);
+      expect(dialog.scrollTop).toBe(440);
+    });
+
+    it('a footer that got smaller has taken the panel to its new end: from there another line is followed', () => {
+      const { dialog, done, resize, resizeFooter } = layout();
+      resize();
+      focus(done);
+      resizeFooter(CONTENT - 12);
+      expect(dialog.scrollTop).toBe(388);
+      resizeFooter(CONTENT + 50);
+      expect(dialog.scrollTop).toBe(450);
     });
 
     it('the part of the list that is under the search has no row, as long as it is there', () => {
@@ -661,13 +1168,18 @@ describe('PickerSheet', () => {
     });
 
     it('is not watched any more once closed', () => {
-      const { dialog, list, resize, resizeList, watched } = layout();
+      const { dialog, list, footer, resize, resizeList, watched } = layout();
       resize();
-      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([true, true]);
+      const parts = [dialog, list.parentElement!, footer];
+      expect(parts.map((el) => watched.has(el))).toEqual([true, true, true]);
+      // The keyboard changes the padding of the footer and not what is in it.
+      expect(watched.get(footer)).toEqual({ box: 'border-box' });
       const search = searchBox();
+      const removed = vi.spyOn(dialog, 'removeEventListener');
       fireEvent.keyDown(search, { key: 'Escape' });
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect([dialog, list.parentElement!].map((el) => watched.has(el))).toEqual([false, false]);
+      expect(parts.map((el) => watched.has(el))).toEqual([false, false, false]);
+      expect(removed.mock.calls.filter(([type]) => type === 'input')).toHaveLength(1);
       resize(200);
       vi.spyOn(document, 'activeElement', 'get').mockReturnValue(search);
       resizeList(CONTENT + 50);
@@ -738,6 +1250,32 @@ describe('PickerSheet', () => {
     render(<Host search={false} />);
     open();
     expect(panel()).not.toHaveAttribute('data-keyboard');
+  });
+
+  it('closed with the keyboard up and no animation, the next opening starts without the size of a keyboard', () => {
+    const view = Object.assign(new EventTarget(), { scale: 1, height: window.innerHeight - 300, offsetTop: 0 });
+    vi.stubGlobal('visualViewport', view);
+    const mounted: boolean[] = [];
+    function Probe() {
+      const ref = useRef<HTMLSpanElement>(null);
+      useLayoutEffect(() => void mounted.push(ref.current!.closest('[role="dialog"]')!.hasAttribute('data-keyboard')), []);
+      return <span ref={ref} />;
+    }
+    render(
+      <Host>
+        <Probe />
+      </Host>,
+    );
+    open();
+    expect(panel()).toHaveAttribute('data-keyboard');
+    fireEvent.keyDown(searchBox(), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      view.height = window.innerHeight;
+      view.dispatchEvent(new Event('resize'));
+    });
+    open();
+    expect(mounted).toEqual([false, false]);
   });
 
   it('the last row has room below it only where nothing else comes after: no search and no footer', () => {

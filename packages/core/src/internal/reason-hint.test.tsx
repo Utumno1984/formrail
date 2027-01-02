@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HINT_DELAY, HINT_GAP, HINT_MARGIN, movedBy, placeHint, ReasonHint } from './reason-hint';
+import { HINT_DELAY, HINT_GAP, HINT_MARGIN, labelWithReason, movedBy, placeHint, ReasonHint } from './reason-hint';
 
 afterEach(() => {
   cleanup();
@@ -93,6 +93,257 @@ function Demo({ reason: given, focusOnMount = false }: { reason?: string | null;
     </>
   );
 }
+
+describe('labelWithReason', () => {
+  it.each([
+    ['Archive', 'Archive: Already archived'],
+    ['Delete…', 'Delete: Already archived'],
+    ['Export...', 'Export: Already archived'],
+    ['Delete … ', 'Delete: Already archived'],
+    // Only at the end, and only an ellipsis.
+    ['Load… and close', 'Load… and close: Already archived'],
+    ['Approve no.', 'Approve no.: Already archived'],
+  ])('%j', (label, text) => {
+    expect(labelWithReason(label, 'Already archived')).toBe(text);
+  });
+});
+
+describe('ReasonHint closeOnPress: a control that acts when pressed', () => {
+  function Acting({ onClick }: { onClick?: () => void }) {
+    return (
+      <ReasonHint reason="Hide values" closeOnPress>
+        <button type="button" onClick={onClick}>
+          Hide
+        </button>
+      </ReasonHint>
+    );
+  }
+  const control = () => screen.getByRole('button', { name: 'Hide' });
+  const arrive = (pointerType = 'mouse') => fireEvent.pointerEnter(control(), { pointerType });
+  const move = (pointerType = 'mouse') => fireEvent.pointerMove(control(), { pointerType });
+  // A pointer that comes onto the control: the entry and the first move.
+  const enter = () => {
+    arrive();
+    move();
+  };
+  const leave = () => fireEvent.pointerLeave(control(), { pointerType: 'mouse' });
+  const press = (pointerType = 'mouse', button = 0) => fireEvent.pointerDown(control(), { pointerType, button });
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+  const hint = () => screen.queryByRole('tooltip');
+
+  it('an entry with no move (what the press opened closes over a pointer at rest) shows nothing; a move does', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    wait(HINT_DELAY);
+    press();
+    fireEvent.click(control());
+    leave();
+    wait(HINT_DELAY);
+    arrive();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+    move();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Hide values');
+  });
+
+  it('the delay runs from the first move: later moves do not start it again', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive();
+    wait(HINT_DELAY);
+    move();
+    wait(HINT_DELAY - 1);
+    expect(hint()).toBeNull();
+    move();
+    wait(1);
+    expect(hint()).toHaveTextContent('Hide values');
+  });
+
+  it.each([
+    ['leaves', () => leave()],
+    ['presses', () => press()],
+    ['presses the right button', () => press('mouse', 2)],
+  ])('the pointer %s before its first move: a move after that starts nothing', (_, gesture) => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive();
+    gesture();
+    move();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('the right button closes the hint shown too', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    wait(HINT_DELAY);
+    expect(hint()).not.toBeNull();
+    press('mouse', 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('the move of a touch starts no hover', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive('touch');
+    move('touch');
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it.each([true, false])('closeOnPress=%s: the handlers of the consumer for the pointer and the click are called', (closeOnPress) => {
+    const handlers = { onPointerDown: vi.fn(), onPointerMove: vi.fn(), onClick: vi.fn() };
+    render(
+      <ReasonHint reason="Hide values" closeOnPress={closeOnPress} {...handlers}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    press();
+    move();
+    fireEvent.click(control());
+    expect(handlers.onPointerDown).toHaveBeenCalledTimes(1);
+    expect(handlers.onPointerMove).toHaveBeenCalledTimes(1);
+    expect(handlers.onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('a press cancels the hint waiting for its delay, before the click', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    wait(200);
+    press();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('a press closes the hint shown; it opens again only once the pointer has left and come back', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(<Acting onClick={onClick} />);
+    enter();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Hide values');
+    press();
+    expect(hint()).toBeNull();
+    fireEvent.click(control());
+    expect(onClick).toHaveBeenCalledTimes(1);
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+    leave();
+    wait(HINT_DELAY);
+    enter();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Hide values');
+  });
+
+  it('dragged out and back in before the release: the click cancels the delay that started again', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    press();
+    leave();
+    enter();
+    wait(200);
+    fireEvent.click(control());
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it.each(['{Enter}', ' '])('the key %j closes the hint that the keyboard focus opened, and the control keeps the focus', async (key) => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(<Acting onClick={onClick} />);
+    await user.tab();
+    expect(hint()).toHaveTextContent('Hide values');
+    await user.keyboard(key);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(hint()).toBeNull();
+    expect(control()).toHaveFocus();
+  });
+
+  it('a tap runs the action and opens nothing, and closes a hint shown', async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    render(<Acting onClick={onClick} />);
+    press('touch');
+    fireEvent.click(control());
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(hint()).toBeNull();
+    await user.tab();
+    expect(hint()).not.toBeNull();
+    press('touch');
+    expect(hint()).toBeNull();
+  });
+
+  it.each([false, undefined])('closeOnPress=%s (an unavailable control): a press and a click keep the hint, shown or waiting', (closeOnPress) => {
+    vi.useFakeTimers();
+    render(
+      <ReasonHint reason="Select at least one record" {...(closeOnPress === undefined ? {} : { closeOnPress })}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    enter();
+    wait(200);
+    press();
+    fireEvent.click(control());
+    wait(HINT_DELAY);
+    expect(hint()).not.toBeNull();
+    press();
+    fireEvent.click(control());
+    expect(hint()).not.toBeNull();
+  });
+
+  it.each([false, undefined])('closeOnPress=%s: the delay runs from the entry, and a move does not start it again', (closeOnPress) => {
+    vi.useFakeTimers();
+    render(
+      <ReasonHint reason="Select at least one record" {...(closeOnPress === undefined ? {} : { closeOnPress })}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    arrive();
+    wait(300);
+    move();
+    wait(HINT_DELAY - 301);
+    expect(hint()).toBeNull();
+    wait(1);
+    expect(hint()).toHaveTextContent('Select at least one record');
+  });
+
+  it.each([true, false])('closeOnPress=%s: the handlers of the consumer for the entry and the exit are called', (closeOnPress) => {
+    const handlers = { onPointerEnter: vi.fn(), onPointerLeave: vi.fn() };
+    render(
+      <ReasonHint reason="Hide values" closeOnPress={closeOnPress} {...handlers}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    arrive();
+    expect(handlers.onPointerEnter).toHaveBeenCalledTimes(1);
+    leave();
+    expect(handlers.onPointerLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reason that arrives after the entry shows nothing until the pointer comes back', () => {
+    vi.useFakeTimers();
+    const unavailable = (reason?: string) => (
+      <ReasonHint reason={reason}>
+        <button type="button">Hide</button>
+      </ReasonHint>
+    );
+    const { rerender } = render(unavailable());
+    arrive();
+    wait(200);
+    rerender(unavailable('Select at least one record'));
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+    leave();
+    arrive();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Select at least one record');
+  });
+});
 
 describe('ReasonHint', () => {
   it('never at mount, nor on a focus moved by a script', () => {
