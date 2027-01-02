@@ -53,7 +53,7 @@ test.describe('QA #250: "no results" live region, uncovered cases', () => {
 
   test('small viewport: the region takes no layout space and causes no overflow', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    await gotoStory(page, STORY('manual'));
+    await gotoStory(page, STORY('manual'), 'presentation:popover');
     const before = await input(page).boundingBox();
     await input(page).click();
     await page.keyboard.type('zz');

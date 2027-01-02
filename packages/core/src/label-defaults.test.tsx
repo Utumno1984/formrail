@@ -11,6 +11,7 @@ import { DEFAULT_LABELS as APP_SHELL_DEFAULT_LABELS } from './app-shell/AppShell
 import { DEFAULT_LABELS as APP_SWITCHER_DEFAULT_LABELS } from './app-shell/AppSwitcher';
 import { DEFAULT_LABELS as BREADCRUMB_DEFAULT_LABELS } from './breadcrumb/Breadcrumb';
 import { DEFAULT_LABELS as CALENDAR_DEFAULT_LABELS } from './calendar/Calendar';
+import { DEFAULT_LABELS as COMBOBOX_DEFAULT_LABELS } from './combobox/Combobox';
 import { DEFAULT_LABELS as DATE_PICKER_DEFAULT_LABELS } from './date-picker/DatePicker';
 import { DEFAULT_LABELS as FILE_UPLOAD_DEFAULT_LABELS } from './file-upload/FileUpload';
 import { ListReport } from './list-report/ListReport';
@@ -417,6 +418,12 @@ async function labelSources(): Promise<LabelSource[]> {
       from: 'DEFAULT_LABELS of calendar/Calendar.tsx',
       values: CALENDAR_DEFAULT_LABELS,
       examples: { chooseMonth: { args: ['March'] }, chooseYear: { args: ['2026'] } },
+    },
+    {
+      iface: 'ComboboxLabels',
+      from: 'DEFAULT_LABELS of combobox/Combobox.tsx',
+      values: COMBOBOX_DEFAULT_LABELS,
+      examples: { close: { args: ['<title>'] } },
     },
     {
       iface: 'DatePickerLabels',

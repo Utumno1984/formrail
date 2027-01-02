@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -64,6 +64,13 @@ const activeOption = () => {
   const id = input().getAttribute('aria-activedescendant');
   return id ? document.getElementById(id) : null;
 };
+
+it('gives what its type says, and nothing of what the Combobox needs on top', () => {
+  const { result } = renderHook(() => useCombobox<City>({ items: CITIES, itemToString: (c) => c.label, itemToKey: (c) => c.id }));
+  expect(Object.keys(result.current).sort()).toEqual([
+    'activeIndex', 'close', 'filteredItems', 'getInputProps', 'getListboxProps', 'getOptionProps', 'inputValue', 'isOpen', 'open', 'reset', 'selectedItem',
+  ]);
+});
 
 describe('defaultComboboxFilter', () => {
   const toString = (c: City) => c.label;

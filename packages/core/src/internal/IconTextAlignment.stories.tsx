@@ -269,12 +269,12 @@ export const SelectOptionPair: Story = {
   },
 };
 
-/** The selection check of the selected option of an open Combobox. */
+/** The selection check of the selected option in the list next to a Combobox. */
 export const ComboboxOptionPair: Story = {
   render: () => (
     <div style={{ width: 240 }}>
       <Field label="Country">
-        <Combobox options={OPTIONS} defaultValue="fr" />
+        <Combobox presentation="popover" options={OPTIONS} defaultValue="fr" />
       </Field>
     </div>
   ),

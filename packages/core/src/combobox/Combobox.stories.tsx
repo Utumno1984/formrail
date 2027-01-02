@@ -14,11 +14,13 @@ import {
   DialogTrigger,
 } from '../dialog/Dialog';
 import { Field, type FieldStateProps } from '../field/Field';
+import { Input } from '../input/Input';
 import type { FieldState } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '../sheet/Sheet';
 import { expectFocusLine, FIELD_FOCUS_ARG_TYPES, FIELD_FOCUS_ARGS, tabToFocusLine, type FieldFocusArgs } from '../internal/field-focus-story';
 import { repositionAfterMotion } from '../internal/settle-motion';
 import { storyControl, withoutControls } from '../internal/story-docs';
+import type { OverlayPresentationPreference } from '../overlay/presentation';
 import { Combobox, type ComboboxOption, type ComboboxSize } from './Combobox';
 import { defaultComboboxFilter } from './filter';
 import { useCombobox } from './use-combobox';
@@ -64,6 +66,7 @@ interface DemoArgs {
   placeholder: string;
   emptyLabel: string;
   clearOnEmpty: boolean;
+  presentation: OverlayPresentationPreference;
   state: FieldState;
   onValueChange: (value: string | undefined) => void;
 }
@@ -81,9 +84,10 @@ const meta: Meta<DemoArgs> = {
     placeholder: { control: 'text', description: 'Native `placeholder` of the input, shown while nothing is typed or selected.' },
     emptyLabel: { control: 'text' },
     clearOnEmpty: { control: 'boolean' },
+    presentation: { control: 'radio', options: ['auto', 'popover', 'sheet'] },
     onValueChange: { control: false },
     // Set by the demo (the city list, a local controlled value).
-    ...withoutControls('options', 'value', 'defaultValue', 'unknownValueLabel', 'filter'),
+    ...withoutControls('options', 'value', 'defaultValue', 'unknownValueLabel', 'filter', 'labels'),
     // forced = value decided by a business rule; locked = not editable. Neither ever opens the list.
     state: storyControl({
       control: 'radio',
@@ -96,6 +100,7 @@ const meta: Meta<DemoArgs> = {
     placeholder: 'Search for a city',
     emptyLabel: 'No results',
     clearOnEmpty: false,
+    presentation: 'auto',
     state: 'default',
     onValueChange: fn(),
   },
@@ -125,12 +130,13 @@ function Controlled({
   placeholder,
   emptyLabel,
   clearOnEmpty,
+  presentation,
   onValueChange,
 }: {
   options?: ComboboxOption[];
   initial?: string;
   unknownValueLabel?: string;
-} & Pick<DemoArgs, 'size' | 'placeholder' | 'emptyLabel' | 'clearOnEmpty' | 'onValueChange'>) {
+} & Pick<DemoArgs, 'size' | 'placeholder' | 'emptyLabel' | 'clearOnEmpty' | 'presentation' | 'onValueChange'>) {
   const [value, setValue] = useState<string | undefined>(initial);
   return (
     <Combobox
@@ -140,6 +146,7 @@ function Controlled({
       placeholder={placeholder}
       emptyLabel={emptyLabel}
       clearOnEmpty={clearOnEmpty}
+      presentation={presentation}
       unknownValueLabel={unknownValueLabel}
       onValueChange={(next) => {
         setValue(next);
@@ -151,6 +158,11 @@ function Controlled({
 
 const input = (canvasElement: HTMLElement, name = 'City') => within(canvasElement).getByRole('combobox', { name });
 const listbox = () => within(document.body).findByRole('listbox');
+/** Where the text is typed once the list is open: the search of the sheet on a phone, else the input. */
+const typingIn = (control: HTMLElement) => within(document.body).queryByRole('searchbox') ?? control;
+/** The region that says "no results": next to the input, or in the sheet once it is open. */
+const statusOf = (canvasElement: HTMLElement) =>
+  within(typingIn(canvasElement).closest<HTMLElement>('[role="dialog"]') ?? canvasElement).getByRole('status');
 
 /** Copy-paste example: a city Combobox with local options and an in-memory filter. */
 export const Example: Story = {
@@ -162,7 +174,7 @@ export const Example: Story = {
  * Controls: `size`, `placeholder`, `emptyLabel`, `clearOnEmpty` and the Field `state`;
  * `onValueChange` is in Actions. The play function types "mil", moves down past the disabled
  * option and picks with Enter, checks the input and that Actions got exactly that value, then
- * types a text with no results, leaves with Tab and checks the revert with no new call.
+ * types a text with no results, leaves with Tab (the sheet of a phone with Escape) and checks the revert with no new call.
  */
 export const Playground: Story = {
   tags: ['playground'],
@@ -180,15 +192,25 @@ export const Playground: Story = {
     await listbox();
     // "m" matches Milano, Modena, Mantova (disabled), Macerata and Roma: Milano is active, the
     // first arrow goes to Modena, the second skips Mantova and lands on Macerata.
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    // In the sheet of a phone no option is active until an arrow is pressed.
+    const inSheet = typingIn(control) !== control;
+    await userEvent.keyboard(`${inSheet ? '{ArrowDown}' : ''}{ArrowDown}{ArrowDown}{Enter}`);
     await waitFor(() => expect(control).toHaveValue('Macerata'));
     await expect(args.onValueChange).toHaveBeenCalledTimes(1);
     await expect(args.onValueChange).toHaveBeenLastCalledWith('mc');
-    await userEvent.clear(control);
-    await userEvent.type(control, 'xyz');
-    // Scoped to the list: the live region next to the input carries the same text.
-    await expect(await within(await listbox()).findByText(args.emptyLabel)).toBeInTheDocument();
-    await userEvent.tab();
+    if (inSheet) {
+      await waitFor(() => expect(control).toHaveFocus());
+      await userEvent.click(control);
+      await userEvent.type(typingIn(control), 'xyz');
+      await waitFor(() => expect(statusOf(canvasElement)).toHaveTextContent(args.emptyLabel));
+      await userEvent.keyboard('{Escape}');
+    } else {
+      await userEvent.clear(control);
+      await userEvent.type(control, 'xyz');
+      // Scoped to the list: the live region next to the input carries the same text.
+      await expect(await within(await listbox()).findByText(args.emptyLabel)).toBeInTheDocument();
+      await userEvent.tab();
+    }
     await waitFor(() => expect(control).toHaveValue('Macerata'));
     await expect(args.onValueChange).toHaveBeenCalledTimes(1);
   },
@@ -235,14 +257,24 @@ export const NoResults: Story = {
     </div>
   ),
   play: async ({ args, canvasElement }) => {
-    const status = within(canvasElement).getByRole('status');
+    const control = input(canvasElement);
+    await expect(statusOf(canvasElement)).toHaveTextContent(/^$/u);
+    await userEvent.click(control);
+    const status = statusOf(canvasElement);
     await expect(status).toHaveTextContent(/^$/u);
     // Results first: the region stays empty.
-    await userEvent.type(input(canvasElement), 'tor');
+    await userEvent.type(typingIn(control), 'tor');
     await expect(await within(await listbox()).findByRole('option', { name: 'Torino' })).toBeInTheDocument();
     await expect(status).toHaveTextContent(/^$/u);
-    await userEvent.clear(input(canvasElement));
-    await userEvent.type(input(canvasElement), 'zzz');
+    await userEvent.clear(typingIn(control));
+    await userEvent.type(typingIn(control), 'zzz');
+    if (typingIn(control) !== control) {
+      // The sheet of a phone: no list, the message with a way back, and the same region.
+      await waitFor(() => expect(status).toHaveTextContent(args.emptyLabel));
+      await expect(statusOf(canvasElement)).toBe(status);
+      await expect(within(document.body).queryByRole('option')).toBeNull();
+      return;
+    }
     const list = await listbox();
     // The message is the listbox's only option, disabled: the arrows never make it active.
     await waitFor(() => expect(within(list).getAllByRole('option')).toHaveLength(1));
@@ -254,6 +286,54 @@ export const NoResults: Story = {
     await expect(within(canvasElement).getByRole('status')).toBe(status);
     await userEvent.keyboard('{ArrowDown}');
     await expect(input(canvasElement)).not.toHaveAttribute('aria-activedescendant');
+  },
+};
+
+const CARRIERS: ComboboxOption[] = [
+  'Alpine Freight', 'Atlantic Cargo', 'Baltic Lines', 'Blue Arrow Express', 'Central Parcel', 'Continental Road', 'Danube Shipping', 'Eastgate Logistics',
+  'Harbour Transport', 'Iberia Courier', 'Marina Express', 'Meridian Haulage', 'Northway Couriers', 'Polar Line', 'Rapid Post', 'Swift Parcel',
+].map((label) => ({ value: label.toLowerCase().replaceAll(' ', '-'), label }));
+
+/**
+ * On a screen narrower than 768px the options open in a sheet at the bottom of the screen, with a search of its own that
+ * starts empty and the chosen option in view; from there up they are in a list next to the field. `presentation` forces
+ * one of the two at every width. With `clearOnEmpty` the sheet has a "Clear" button. The play function opens it, searches,
+ * picks an option, checks the call, the field and its focus, and opens it again.
+ */
+export const AdaptivePresentation: Story = {
+  tags: ['visual'],
+  args: { placeholder: 'Search for a carrier', clearOnEmpty: true },
+  parameters: NO_STATE,
+  render: (args) => (
+    <div style={fieldColumn}>
+      <Field label="Customer reference">
+        <Input defaultValue="PO-2026-0418" />
+      </Field>
+      <Field label="Carrier" help="Who takes the goods to the delivery address">
+        <Controlled {...args} options={CARRIERS} initial="meridian-haulage" />
+      </Field>
+      <Field label="Tracking number">
+        <Input />
+      </Field>
+    </div>
+  ),
+  play: async ({ args, canvasElement }) => {
+    const control = input(canvasElement, 'Carrier');
+    await userEvent.click(control);
+    await expect(within(await listbox()).getByRole('option', { name: 'Meridian Haulage' })).toHaveAttribute('aria-selected', 'true');
+    const typing = typingIn(control);
+    await userEvent.clear(typing);
+    await userEvent.type(typing, 'mar');
+    await waitFor(() => expect(within(document.body).getAllByRole('option')).toHaveLength(1));
+    await userEvent.click(within(await listbox()).getByRole('option', { name: 'Marina Express' }));
+    await waitFor(() => expect(control).toHaveFocus());
+    await expect(control).toHaveValue('Marina Express');
+    await expect(args.onValueChange).toHaveBeenCalledTimes(1);
+    await expect(args.onValueChange).toHaveBeenLastCalledWith('marina-express');
+    await waitFor(() => expect(within(document.body).queryByRole('option')).toBeNull());
+    await userEvent.click(control);
+    await listbox();
+    await repositionAfterMotion();
   },
 };
 
@@ -466,7 +546,7 @@ export const KeyboardSafe: Story = {
 /**
  * Keyboard focus: the border becomes a 2px line in the focus colour, inside the input, and in the error colour when the
  * field is `invalid` (its 1px red border thickens); nothing around it moves. The focus stays on the input while the
- * list is open, and so does the line. The play function tabs to the input, checks the line, opens the list, checks the
+ * list is open next to it, and so does the line. The play function tabs to the input, checks the line, opens the list, checks the
  * line again and picks the next option (`onValueChange` reports it).
  */
 export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: string | undefined) => void }> = {
@@ -477,7 +557,7 @@ export const FocusState: StoryObj<FieldFocusArgs & { onValueChange: (value: stri
   render: ({ invalid, size, label, onValueChange }) => (
     <div style={fieldColumn}>
       <Field label={label} help="Shown in the list." error={invalid ? 'Select another status.' : undefined}>
-        <Combobox size={size} options={STATUSES} defaultValue="draft" data-visual-focus="" onValueChange={onValueChange} />
+        <Combobox size={size} options={STATUSES} defaultValue="draft" presentation="popover" data-visual-focus="" onValueChange={onValueChange} />
       </Field>
     </div>
   ),
@@ -530,13 +610,13 @@ export const InsideDialog: Story = {
     });
     await userEvent.type(within(dialog).getByRole('combobox', { name: 'City' }), 'm');
     const list = await listbox();
+    await repositionAfterMotion();
     for (const option of within(list).getAllByRole('option')) {
       const box = option.getBoundingClientRect();
       const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
       await expect(option.contains(hit)).toBe(true);
     }
     await expect(args.onValueChange).not.toHaveBeenCalled();
-    await repositionAfterMotion();
   },
 };
 
@@ -581,6 +661,7 @@ export const InsideSheet: Story = {
     });
     await userEvent.type(within(sheet).getByRole('combobox', { name: 'City' }), 'o');
     const list = await listbox();
+    await repositionAfterMotion();
     for (const option of within(list).getAllByRole('option')) {
       const box = option.getBoundingClientRect();
       await expect(option.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))).toBe(
@@ -588,7 +669,7 @@ export const InsideSheet: Story = {
       );
     }
     await userEvent.click(within(list).getByRole('option', { name: 'Torino' }));
-    await expect(body.getByRole('dialog', { name: 'Edit supplier' })).toBeInTheDocument();
+    await expect(await body.findByRole('dialog', { name: 'Edit supplier' })).toBeInTheDocument();
     await waitFor(() => expect(within(sheet).getByRole('combobox', { name: 'City' })).toHaveValue('Torino'));
   },
 };

@@ -81,7 +81,7 @@ export const MultiSelectInStatus: Story = {
 };
 
 export const ComboboxInStatus: Story = {
-  render: () => page(<Combobox aria-label="Status" defaultValue="pending" options={OPTIONS} />),
+  render: () => page(<Combobox aria-label="Status" presentation="popover" defaultValue="pending" options={OPTIONS} />),
 };
 
 export const DatePickerInStatus: Story = {

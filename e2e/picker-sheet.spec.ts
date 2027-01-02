@@ -2,6 +2,7 @@
 // `PickerSheet` as a Combobox, a Select, a MultiSelect and a DatePicker will.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { settleMotion } from './helpers/a11y';
+import { stubKeyboard } from './helpers/keyboard';
 import { waitForOutsidePressArmed } from './helpers/overlay';
 import { gotoStory } from './helpers/story';
 
@@ -43,33 +44,6 @@ async function rect(locator: Locator) {
 
 function expectNear(actual: number, expected: number) {
   expect(Math.abs(actual - expected), `${actual} instead of ${expected}`).toBeLessThanOrEqual(1);
-}
-
-/** A stand-in for the keyboard: it shrinks the visual viewport and, on iOS, moves it down the page (`offsetTop`). */
-async function stubKeyboard(page: Page) {
-  await page.addInitScript(() => {
-    const target = new EventTarget();
-    let keyboard = 0;
-    let offset = 0;
-    const vv = Object.defineProperties(target, {
-      offsetTop: { get: () => offset },
-      offsetLeft: { value: 0 },
-      pageTop: { value: 0 },
-      pageLeft: { value: 0 },
-      scale: { value: 1 },
-      height: { get: () => window.innerHeight - keyboard },
-      width: { get: () => window.innerWidth },
-    });
-    Object.defineProperty(window, 'visualViewport', { value: vv, configurable: true });
-    (window as unknown as { __setKeyboard: (px: number, top: number) => void }).__setKeyboard = (px, top) => {
-      keyboard = px;
-      offset = top;
-      target.dispatchEvent(new Event('resize'));
-      target.dispatchEvent(new Event('scroll'));
-    };
-  });
-  return (px: number, top = 0) =>
-    page.evaluate(([a, b]) => (window as unknown as { __setKeyboard: (px: number, top: number) => void }).__setKeyboard(a!, b!), [px, top]);
 }
 
 /** What can be seen and pressed now: the search and Done whole (1px of tolerance), and how many whole rows between them. */
@@ -359,7 +333,8 @@ test.describe('a field that opens no keyboard, near the bottom of the screen', (
         await setKeyboard(keyboard);
         await frames(page);
         expectNear(await scrollY(page), before);
-        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${keyboard}px`);
+        // That keyboard is going: the page makes no room for it.
+        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe('0px');
       }
     });
   }

@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRef, StrictMode, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { createRef, StrictMode, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
@@ -23,7 +23,7 @@ function Host({ search = true, onOpenChange, onFieldFocus, children, ...rest }: 
   const searchRef = useRef<HTMLInputElement>(null);
   return (
     <Field label="City" name="city" error="Required" onFocus={onFieldFocus} onBlur={onFieldFocus}>
-      <Input ref={fieldRef} data-testid="field" inputMode="none" onClick={() => openInGesture(() => setOpen(true), searchRef, fieldRef)} />
+      <Input ref={fieldRef} data-testid="field" inputMode="none" onClick={(event) => openInGesture(event, () => setOpen(true), searchRef, fieldRef)} />
       <button type="button" onClick={() => setOpen(true)}>
         Open from code
       </button>
@@ -207,7 +207,7 @@ describe('PickerSheet', () => {
 
   it('openInGesture opens also when there is nothing to focus', () => {
     const show = vi.fn();
-    expect(() => openInGesture(show, createRef<HTMLElement>(), createRef<HTMLElement>())).not.toThrow();
+    expect(() => openInGesture({ nativeEvent: new Event('click') } as SyntheticEvent, show, createRef<HTMLElement>(), createRef<HTMLElement>())).not.toThrow();
     expect(show).toHaveBeenCalledTimes(1);
   });
 
@@ -711,6 +711,53 @@ describe('PickerSheet', () => {
           expect(clickOn(close)).toBe(true);
         });
 
+        it('a finger beside a button, on nothing: the click that the browser gives it is done, if the button was there and has not moved; the one of a row never is', () => {
+          const { list, footer, done, first, row, down, up } = withOptions();
+          const place = done.getBoundingClientRect.bind(done);
+          let moved = [0, 0];
+          done.getBoundingClientRect = () => {
+            const { left, top, width, height } = place();
+            return new DOMRect(left + moved[0]!, top + moved[1]!, width, height);
+          };
+          up(row, 1);
+          clickOn(row);
+          const beside = (control: Element, meanwhile?: () => void) => {
+            down(list, 2);
+            meanwhile?.();
+            up(list, 2);
+            return clickOn(control);
+          };
+          expect(beside(done)).toBe(true);
+          expect(beside(done, () => (moved = [0.5, 0.5]))).toBe(true);
+          for (const to of [[1.5, 0.5], [0.5, -0.5]]) {
+            moved = [0.5, 0.5];
+            expect(beside(done, () => (moved = to))).toBe(false);
+          }
+          // "Clear" comes with a value from outside.
+          const clear = document.createElement('button');
+          expect(beside(clear, () => footer.append(clear))).toBe(false);
+          expect(beside(clear)).toBe(true);
+          // A row that has just come, and one that was there; also one that can take the focus.
+          expect(beside(first)).toBe(false);
+          first.tabIndex = -1;
+          expect(beside(first)).toBe(false);
+          // An iPhone: the press is on the footer, just above "Clear", and the click on the row that is cut there.
+          down(footer, 2);
+          up(footer, 2);
+          expect(clickOn(first)).toBe(false);
+          // The same press, and the click on the button.
+          down(footer, 2);
+          up(footer, 2);
+          expect(clickOn(done)).toBe(true);
+          // A second finger does not say where the button was when the first came down.
+          down(list, 3);
+          moved = [0.5, 20];
+          down(list, 4, false);
+          up(list, 4);
+          up(list, 3);
+          expect(clickOn(done)).toBe(false);
+        });
+
         it('two quick taps, the click of the first after the second has started or ended', () => {
           const { first, second, row, down, up } = withOptions();
           up(row, 1);
@@ -880,9 +927,9 @@ describe('PickerSheet', () => {
         const { dialog, row, wait } = pressed();
         const ours = add.mock.calls.flatMap(([type, handler, capture], i) => {
           const target = add.mock.contexts[i] as EventTarget;
-          return capture === true && /^on(Down|Up|Cancel|Click|Menu)$/.test((handler as () => void).name) ? [[target, type, handler] as const] : [];
+          return capture === true && /^on(Down|Series|Up|Cancel|Click|Menu)$/.test((handler as () => void).name) ? [[target, type, handler] as const] : [];
         });
-        expect(ours.map((one) => name(...one))).toEqual(['panel pointerdown onDown', 'document pointerup onUp', 'document pointercancel onCancel', 'document click onClick', 'document contextmenu onMenu']);
+        expect(ours.map((one) => name(...one))).toEqual(['panel pointerdown onDown', 'document pointerdown onSeries', 'document mousedown onSeries', 'document pointerup onUp', 'document pointercancel onCancel', 'document click onClick', 'document contextmenu onMenu']);
         const remove = vi.spyOn(EventTarget.prototype, 'removeEventListener');
         fireEvent.pointerUp(row, { pointerId: 1 });
         fireEvent.keyDown(searchBox(), { key: 'Escape' });
@@ -890,7 +937,7 @@ describe('PickerSheet', () => {
         for (const [target, type, handler] of ours) {
           if (remove.mock.calls.some(([t, h, capture], i) => remove.mock.contexts[i] === target && t === type && h === handler && capture === true)) heard.push(type);
         }
-        expect(heard).toEqual(['pointerdown', 'pointerup', 'pointercancel', 'click', 'contextmenu']);
+        expect(heard).toEqual(['pointerdown', 'pointerdown', 'mousedown', 'pointerup', 'pointercancel', 'click', 'contextmenu']);
         const before = dialog.scrollTop;
         wait(1000);
         expect(dialog.scrollTop).toBe(before);
@@ -1184,6 +1231,108 @@ describe('PickerSheet', () => {
       vi.spyOn(document, 'activeElement', 'get').mockReturnValue(search);
       resizeList(CONTENT + 50);
       expect(dialog.scrollTop).toBe(400);
+    });
+  });
+
+  describe('a double tap on the field: the panel comes under the second tap', () => {
+    const PLACE = [100, 100] as const;
+    /** What a pointer does at a time and a place. `false`: its default was prevented. Later than the clock of the page, which the Sheet reads. */
+    const send = (type: string, el: Element, timeStamp: number, [clientX, clientY]: readonly [number, number], init: object = {}) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, detail: type === 'click' ? 1 : 0 });
+      for (const [key, value] of Object.entries({ timeStamp: 1e8 + timeStamp, pointerId: 7, isPrimary: true, pointerType: 'touch', ...init })) Object.defineProperty(event, key, { value });
+      return fireEvent(el, event);
+    };
+    const tap = (el: Element, time: number, place: readonly [number, number] = PLACE, init?: object) => {
+      send('pointerdown', el, time, place, init);
+      send('pointerup', el, time + 10, place, init);
+      const keepsFocus = !send('mousedown', el, time + 11, place, init);
+      return { keepsFocus, isDone: send('click', el, time + 11, place, init) };
+    };
+    const NOTHING = { keepsFocus: true, isDone: false };
+    const DONE = { keepsFocus: false, isDone: true };
+    const setup = async () => {
+      const pressed = vi.fn();
+      // jsdom has none, and without it the panel watches nothing.
+      vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+      render(
+        <Host footer={<button type="button">Done</button>}>
+          <div role="option" aria-selected="false" tabIndex={-1} onClick={pressed} onKeyDown={pressed}>
+            Rome
+          </div>
+        </Host>,
+      );
+      send('click', screen.getByTestId('field'), 1000, PLACE);
+      // Radix listens to the page outside the panel a moment later.
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
+      return { pressed, rome: screen.getByText('Rome') };
+    };
+    const isOpen = () => screen.queryByRole('dialog') !== null;
+
+    it.each(['touch', 'pen', 'mouse'])('the second tap of a %s does nothing: on a row, a button, the search, the page above', async (pointerType) => {
+      const { pressed, rome } = await setup();
+      const backdrop = panel().previousElementSibling!;
+      // All of them still in the series: each one follows the other by less than 500 ms.
+      let time = 1000;
+      for (const el of [rome, screen.getByText('Done'), screen.getByRole('button', { name: 'Close: City' }), searchBox(), backdrop]) {
+        time += 300;
+        expect(tap(el, time, PLACE, { pointerType }), el.outerHTML.slice(0, 80)).toEqual(NOTHING);
+        await act(() => new Promise((resolve) => setTimeout(resolve)));
+        expect(isOpen()).toBe(true);
+      }
+      expect(pressed).not.toHaveBeenCalled();
+      // A tap of its own.
+      expect(tap(rome, time + 600, PLACE, { pointerType })).toEqual(DONE);
+      expect(pressed).toHaveBeenCalledTimes(1);
+      tap(backdrop, time + 700, [300, 10], { pointerType });
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
+      expect(isOpen()).toBe(false);
+    });
+
+    it.each([
+      [1499, 100, 100, false],
+      [1500, 100, 100, true],
+      [1040, 124, 76, false],
+      [1040, 125, 100, true],
+      [1040, 100, 75, true],
+      // No place: a script, or an assistive technology.
+      [1040, 0, 0, true],
+    ])('a tap at %i ms, at %i,%i, after the one at 1000 ms at 100,100, chooses: %s', async (time, x, y, chooses) => {
+      const { pressed, rome } = await setup();
+      expect(tap(rome, time, [x, y])).toEqual(chooses ? DONE : NOTHING);
+      expect(pressed).toHaveBeenCalledTimes(chooses ? 1 : 0);
+    });
+
+    it('a second tap held still, and one that came down before the panel did', async () => {
+      const { pressed, rome } = await setup();
+      // Only its end is in the panel.
+      send('pointerup', rome, 1040, PLACE);
+      expect(send('click', rome, 1041, PLACE)).toBe(false);
+      send('pointerdown', rome, 1400, PLACE);
+      send('pointerup', rome, 1900, PLACE);
+      expect(send('click', rome, 1901, PLACE)).toBe(false);
+      expect(pressed).not.toHaveBeenCalled();
+    });
+
+    it('a click with no pointer (`detail` 0) is done at once', async () => {
+      const { pressed, rome } = await setup();
+      send('click', rome, 1040, PLACE, { detail: 0 });
+      expect(pressed).toHaveBeenCalledTimes(1);
+    });
+
+    it('each opening has its own, and one that no pointer made has none', async () => {
+      const { pressed, rome } = await setup();
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      await waitFor(() => expect(isOpen()).toBe(false));
+      send('click', screen.getByTestId('field'), 5000, PLACE);
+      expect(tap(screen.getByText('Rome'), 5200)).toEqual(NOTHING);
+      fireEvent.keyDown(searchBox(), { key: 'Escape' });
+      await waitFor(() => expect(isOpen()).toBe(false));
+      act(() => openInGesture({ nativeEvent: new KeyboardEvent('keydown') } as unknown as SyntheticEvent, () => undefined, createRef(), createRef()));
+      fireEvent.click(screen.getByText('Open from code'));
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
+      expect(tap(screen.getByText('Rome'), 5300)).toEqual(DONE);
+      expect(rome).not.toBeInTheDocument();
+      expect(pressed).toHaveBeenCalledTimes(1);
     });
   });
 

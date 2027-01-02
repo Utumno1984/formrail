@@ -128,6 +128,8 @@ const FAST = { listLoadDelayMs: 0, recordLoadDelayMs: 0, saveDelayMs: 0, serverU
 async function chooseOption(canvas: Canvas, field: RegExp | string, option: string) {
   await userEvent.click(await canvas.findByRole('combobox', { name: field }));
   await userEvent.click(await within(document.body).findByRole('option', { name: option }));
+  // On a phone the options of a Combobox are in a sheet: the page can be reached again when it has left.
+  await canvas.findByRole('combobox', { name: field });
 }
 
 /** Opens an order from a clean list; returns the canvas. */

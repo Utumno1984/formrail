@@ -1,11 +1,12 @@
 // Internal: the surface of the picking controls (Combobox, Select, MultiSelect, DatePicker) on a phone (#802). A bottom
 // `Sheet` with a title, a search that stays in place, one part that scrolls and an optional footer. Focus trap and
 // return, Escape, page scroll lock, close button and safe area are the Sheet's.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { FieldContext } from '../field/FieldContext';
 import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from '../sheet/Sheet';
 import { cn } from '../utils/cn';
+import { isSecondTap, type Tap } from './double-tap';
 import { TABBABLE } from './focus';
 import { useKeyboardOpen } from './keyboard-open';
 
@@ -14,10 +15,13 @@ import { useKeyboardOpen } from './keyboard-open';
 // When the parts do not fit (a long title, large text, a phone on its side with the keyboard up), the panel scrolls too:
 // nothing is out of reach. When they fit it has nothing to scroll, and only the list does.
 // The browser does not anchor it to a row: with fewer rows after a character, that would undo the move to its end.
+// On its side an iPhone would make the text of some rows larger, and not of others: not here. (The zoom of the page and the
+// text size of the system still count.)
 // From 560px the title, the search and the close button share one line. In px: a phone on its side has no height for two,
 // and least of all with large text. There, when the keyboard leaves little, so is the room around the controls (`pad`).
 const PANEL =
   'group/picker overflow-x-hidden overflow-y-auto supports-[overscroll-behavior:contain]:overscroll-contain supports-[overflow-anchor:none]:[overflow-anchor:none] pb-0 ' +
+  '[-webkit-text-size-adjust:100%] supports-[text-size-adjust:100%]:[text-size-adjust:100%] ' +
   '[--rop-picker-pad:8px] min-[560px]:[--rop-picker-pad:clamp(2px,var(--rop-vv-h)_*_0.5_-_5.625rem,8px)]';
 const SAFE_AREA = 'h-[env(safe-area-inset-bottom)] shrink-0';
 // With a search the panel takes what is visible, less what shows of the page above it: a list that gets shorter as the user
@@ -101,12 +105,37 @@ const isShown = (node: ReactNode) => node !== undefined && node !== null && type
 
 /**
  * The panel is a child of the Field for React, wherever its nodes are: without this the Field, and a form around it,
- * would take a focus in the panel as theirs. Not `stopPropagation()`: it stops the native event too, before it reaches
- * the document, where the focus trap listens.
+ * would take a focus in the panel as theirs, and the text of the search as a change of the form. Not `stopPropagation()`:
+ * it stops the native event too, before it reaches the document, where the focus trap listens.
  */
-function keepFromField(event: FocusEvent) {
+export function keepFromField(event: SyntheticEvent) {
   event.isPropagationStopped = () => true;
 }
+
+const KEPT = {
+  onChange: keepFromField,
+  onBeforeInput: keepFromField,
+  onKeyUp: keepFromField,
+  onCompositionStart: keepFromField,
+  onCompositionUpdate: keepFromField,
+  onCompositionEnd: keepFromField,
+  onPaste: keepFromField,
+  onCut: keepFromField,
+  // A card around the field that is pressed as a whole is not pressed by what is in the panel.
+  onPointerDown: keepFromField,
+  onMouseDown: keepFromField,
+  onClick: keepFromField,
+};
+
+/** A character to write: not a command, and not a space, which presses what has the focus. With AltGr both Ctrl and Alt are down. */
+export const isCharacter = ({ key, ctrlKey, altKey, metaKey }: KeyboardEvent) =>
+  key.length === 1 && key !== ' ' && !metaKey && ctrlKey === altKey;
+
+/** The press that opened the last panel, then each one of the same series: a double tap, and a third. A key has no place, and no press is second to it. */
+let opening: Tap | undefined;
+
+/** The panel has come under the finger, or the page above it: that press is still for the field. */
+const isOfOpening = (event: Tap) => !!opening && isSecondTap(opening, event);
 
 /**
  * Opens and moves the focus within the event of the user: iOS shows its keyboard only for a focus given there. For a
@@ -117,7 +146,13 @@ function keepFromField(event: FocusEvent) {
  * whatever focusable box is around, a `<main tabindex="-1">` or the Dialog the field is in, and the focus would go back
  * there. On a field that has the focus this does nothing, and sends no event.
  */
-export function openInGesture(open: () => void, target: RefObject<HTMLElement | null>, field: RefObject<HTMLElement | null>): void {
+export function openInGesture(
+  { nativeEvent }: SyntheticEvent,
+  open: () => void,
+  target: RefObject<HTMLElement | null>,
+  field: RefObject<HTMLElement | null>,
+): void {
+  opening = nativeEvent as MouseEvent;
   field.current?.focus({ preventScroll: true });
   flushSync(open);
   target.current?.focus({ preventScroll: true });
@@ -226,19 +261,28 @@ const afterPress = (press: Press, run: () => void) => () => {
   else run();
 };
 
-/** The row, the button or the field that an event is for, whatever part of it is under the pointer. */
-const controlOf = (event: Event) => (event.target as Element).closest(`[role="option"],${TABBABLE}`);
+/**
+ * The row, the button or the field that an event is for, whatever part of it is under the pointer. A list that scrolls is
+ * a stop for Tab, and nothing to press.
+ */
+const controlOf = (el: Element) => {
+  const control = el.closest(`[role="option"],${TABBABLE}`);
+  return control?.querySelector('[role="option"]') ? null : control;
+};
 
 /**
  * `onTaken`: the list is where the user has it. The finger scrolls, or has chosen a row while something was waiting.
  *
  * What the browser moves is not ours to hold: the footer goes up with a panel that gets lower. A browser gives the click
- * of a touch to what is under the finger at its end, so "Clear" would take the one of a row. Such a click does nothing.
+ * of a touch to what is under the finger at its end, so "Clear" would take the one of a row, and a row that has just come
+ * the one of a finger on nothing. So a click is done only on what was pressed.
  */
 function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   const pointers = new Set<number>();
-  // More than one with a second finger, or a second tap before the click of the first.
-  const pressed = new Set<Element | null>();
+  // What the click may be for. More than one with a second finger, or a second tap before the click of the first. With a
+  // place, it is a control near a finger on nothing: a browser may give it the click, and it has to be where it was. Never a
+  // row: the one that the user meant is under the finger.
+  const pressed = new Map<Element | null, DOMRect | undefined>();
   let timer: ReturnType<typeof setTimeout>;
   let isTouch = false;
   const stop = () => {
@@ -258,8 +302,27 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     pointers.add(event.pointerId);
     isTouch = event.pointerType === 'touch';
     if (!press.isOn) pressed.clear();
-    pressed.add(controlOf(event));
     press.isOn = true;
+    // Still of the series that opened the panel: nothing in it is pressed.
+    if (isOfOpening(event)) return;
+    const control = controlOf(event.target as Element);
+    pressed.set(control, undefined);
+    if (control) return;
+    for (const near of panel.querySelectorAll(TABBABLE)) {
+      if (!pressed.has(near) && !near.matches('[role="option"]')) pressed.set(near, near.getBoundingClientRect());
+    }
+  };
+  const isPressed = (control: Element | null) => {
+    const place = pressed.get(control);
+    if (!place) return pressed.has(control);
+    const { left, top } = control!.getBoundingClientRect();
+    return Math.hypot(left - place.left, top - place.top) < 1;
+  };
+  // On the page above the panel too, where a press would take the focus from the search, and the keyboard with it.
+  const onSeries = (event: MouseEvent) => {
+    if (!isOfOpening(event)) return;
+    if (event.type === 'mousedown') event.preventDefault();
+    else opening = event;
   };
   const isLast = (event: PointerEvent) => pointers.delete(event.pointerId) && pointers.size === 0;
   const onUp = (event: PointerEvent) => {
@@ -274,8 +337,9 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   const onClick = (event: MouseEvent) => {
     // From the keyboard, with a finger down.
     if (pointers.size > 0) return;
-    // `detail` is 0 for a click with no pointer: of a key, of code, of an assistive technology.
-    if (press.isOn && event.detail > 0 && !pressed.has(controlOf(event))) {
+    // `detail` is 0 for a click with no pointer: of a key, of code, of an assistive technology. One with no press in the
+    // panel is done, unless the finger came down before the panel did.
+    if (event.detail > 0 && (press.isOn ? !isPressed(controlOf(event.target as Element)) : isOfOpening(event))) {
       event.preventDefault();
       event.stopPropagation();
     } else if (press.waiting.size > 0 && (event.target as Element).closest('[role="option"]:not([aria-disabled="true"])')) onTaken();
@@ -287,6 +351,8 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
   };
   const doc = panel.ownerDocument;
   panel.addEventListener('pointerdown', onDown, true);
+  doc.addEventListener('pointerdown', onSeries, true);
+  doc.addEventListener('mousedown', onSeries, true);
   // On the document: the release may be out of the panel, or on a row that is gone.
   doc.addEventListener('pointerup', onUp, true);
   doc.addEventListener('pointercancel', onCancel, true);
@@ -296,6 +362,8 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     stop();
     press.waiting.clear();
     panel.removeEventListener('pointerdown', onDown, true);
+    doc.removeEventListener('pointerdown', onSeries, true);
+    doc.removeEventListener('mousedown', onSeries, true);
     doc.removeEventListener('pointerup', onUp, true);
     doc.removeEventListener('pointercancel', onCancel, true);
     doc.removeEventListener('click', onClick, true);
@@ -437,6 +505,7 @@ export function PickerSheet({
           aria-describedby={undefined}
           data-keyboard={keyboard ? '' : undefined}
           returnFocusRef={returnFocusRef}
+          {...KEPT}
           onFocus={(event) => {
             keepFromField(event);
             // Not for the focus of a press. Not `:focus-visible`: after a click, WebKit answers "no" for the focus the trap
@@ -444,18 +513,22 @@ export function PickerSheet({
             if (!press.isOn) reveal(event.currentTarget, event.target, searchRow.current);
           }}
           onBlur={keepFromField}
+          onPointerDownOutside={(event) => {
+            if (isOfOpening(event.detail.originalEvent)) event.preventDefault();
+          }}
           onEscapeKeyDown={(event) => {
             // It cancels the composition of an IME, not the sheet. 229: the key that some engines send right after its end.
             if (event.isComposing || event.keyCode === 229) event.preventDefault();
           }}
           onInput={(event) => {
+            keepFromField(event);
             // Typing is no focus and no change of height: the user may have scrolled up to the title before.
             if (searchRow.current?.contains(event.target as Node)) event.currentTarget.scrollTop = event.currentTarget.scrollHeight;
           }}
           onKeyDown={(event) => {
+            keepFromField(event);
             // A character typed on the list is for the search, which has the focus by the time it is written.
-            const typed = event.key.length === 1 && event.key !== ' ' && !event.ctrlKey && !event.metaKey && !event.altKey;
-            if (typed && !event.defaultPrevented && list.current?.contains(event.target as Node)) searchInput()?.focus({ preventScroll: true });
+            if (isCharacter(event) && !event.defaultPrevented && list.current?.contains(event.target as Node)) searchInput()?.focus({ preventScroll: true });
           }}
           className={cn(PANEL, searchable ? PANEL_FULL : PANEL_CONTENT)}
           onOpenAutoFocus={(event) => {

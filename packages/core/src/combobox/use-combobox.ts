@@ -10,6 +10,8 @@ import type {
   Ref,
 } from 'react';
 import { escapeKey } from '../internal/escape-key';
+import { keepFromField } from '../internal/picker-sheet';
+import { useOverlayPresentation, type OverlayPresentation, type OverlayPresentationPreference } from '../overlay/presentation';
 import { composeRefs } from '../utils/compose-refs';
 import { defaultComboboxFilter } from './filter';
 
@@ -82,6 +84,28 @@ export interface UseComboboxReturn<T> {
   reset: () => void;
 }
 
+/** What `Combobox` needs on top, for its sheet (#802). Not in the public type of the hook. */
+export interface ComboboxState<T> extends UseComboboxReturn<T> {
+  presentation: OverlayPresentation;
+  /** Props for the search of the sheet. The input on the page then shows the selection, and never what is typed here. */
+  getSearchProps: () => {
+    value: string;
+    onValueChange: (value: string) => void;
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
+    onCompositionStart: () => void;
+    onCompositionEnd: () => void;
+    'aria-controls': string;
+    'aria-activedescendant': string | undefined;
+  };
+  /** The id of the listbox in the sheet. Not the one of the page, which is there again while the sheet leaves. */
+  sheetListboxId: string;
+  optionId: (item: T) => string;
+  /** Chooses an option, as a gesture of the user, and closes. */
+  selectItem: (item: T) => void;
+  /** Clears the selection, as a gesture of the user, and closes. */
+  clear: () => void;
+}
+
 /**
  * Headless synchronous combobox (ARIA "combobox with listbox"): focus stays on the input, the
  * active option is exposed with `aria-activedescendant`. No markup, no style.
@@ -100,6 +124,19 @@ export interface UseComboboxReturn<T> {
  *   "no results".
  */
 export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxReturn<T> {
+  const { getInputProps, getListboxProps, getOptionProps, isOpen, activeIndex, filteredItems, selectedItem, inputValue, open, close, reset } =
+    useComboboxCore(options);
+  return { getInputProps, getListboxProps, getOptionProps, isOpen, activeIndex, filteredItems, selectedItem, inputValue, open, close, reset };
+}
+
+/**
+ * The state of both. `query` is the text of a search of its own, for a list that is always in view: it filters in place of
+ * the text of the input, and the arrows start from the chosen option.
+ */
+function useComboboxCore<T>(
+  options: UseComboboxOptions<T>,
+  { query, openState }: { query?: string | undefined; openState?: [boolean, (isOpen: boolean) => void] } = {},
+) {
   const {
     items,
     itemToString,
@@ -116,7 +153,8 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
   const listboxId = `${baseId}-listbox`;
   const optionId = (item: T) => `${baseId}-option-${escapeKey(itemToKey(item))}`;
 
-  const [isOpen, setIsOpen] = useState(false);
+  const ownOpenState = useState(false);
+  const [isOpen, setIsOpen] = openState ?? ownOpenState;
   const [activeKey, setActiveKey] = useState<string | null>(null);
   // What the user typed; `null` = not typing, the text derives from the selection.
   const [typedText, setTypedText] = useState<string | null>(null);
@@ -134,14 +172,15 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
   const selectedText = selectedItem === null ? '' : itemToString(selectedItem);
   const inputValue = options.inputValue ?? typedText ?? selectedText;
 
-  const showingSelection = typedText === null && selectedItem !== null && inputValue === selectedText;
+  const filterText = query ?? inputValue;
+  const showingSelection = selectedItem !== null && (query === undefined ? typedText === null && inputValue === selectedText : query === '');
   const applyFilter = (text: string): readonly T[] =>
     filter ? filter(items, text) : defaultComboboxFilter(items, text, itemToString);
   const filteredItems = useMemo(
-    () => (showingSelection ? items : applyFilter(inputValue)),
+    () => (showingSelection ? items : applyFilter(filterText)),
     // `applyFilter` closes over exactly the deps listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [showingSelection, items, inputValue, filter, itemToString],
+    [showingSelection, items, filterText, filter, itemToString],
   );
 
   const disabled = (item: T) => isItemDisabled?.(item) ?? false;
@@ -163,6 +202,8 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
     }
   }, [items, itemToKey]);
 
+  const indexOfSelected = () => filteredItems.findIndex((item) => itemToKey(item) === selectedKey);
+
   const setActive = (list: readonly T[], index: number) =>
     setActiveKey(index >= 0 && index < list.length ? itemToKey(list[index]!) : null);
 
@@ -178,21 +219,24 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
     if (text !== inputValue) onInputValueChange?.(text);
   };
 
-  const selectItem = (item: T) => {
-    if (disabled(item)) return;
-    if (selectedKey !== itemToKey(item)) {
-      if (!selectedControlled) setInternalSelected(item);
-      onSelectedItemChange?.(item);
-    }
-    commitText(itemToString(item));
+  const select = (item: T | null) => {
+    if (selectedKey === (item === null ? null : itemToKey(item))) return;
+    if (!selectedControlled) setInternalSelected(item);
+    onSelectedItemChange?.(item);
+  };
+
+  /** `null` clears. */
+  const selectItem = (item: T | null) => {
+    if (item !== null && disabled(item)) return;
+    select(item);
+    commitText(item === null ? '' : itemToString(item));
     close();
   };
 
   /** Leaving the field: the text goes back to the selection (or the selection is cleared). */
   const revertText = () => {
     if (clearOnEmpty && typedText !== null && inputValue === '' && selectedItem !== null) {
-      if (!selectedControlled) setInternalSelected(null);
-      onSelectedItemChange?.(null);
+      select(null);
       commitText('');
       return;
     }
@@ -210,7 +254,9 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
     const enabled = filteredItems.map((item, i) => (disabled(item) ? -1 : i)).filter((i) => i >= 0);
     if (enabled.length === 0) return;
     let next: number;
-    if (rawIndex < 0) next = direction === 1 ? enabled[0]! : enabled[enabled.length - 1]!;
+    const selectedAt = query !== undefined && rawIndex < 0 ? indexOfSelected() : -1;
+    if (enabled.includes(selectedAt)) next = selectedAt;
+    else if (rawIndex < 0) next = direction === 1 ? enabled[0]! : enabled[enabled.length - 1]!;
     else if (direction === 1) next = enabled.find((i) => i > rawIndex) ?? rawIndex;
     else next = enabled.filter((i) => i < rawIndex).pop() ?? rawIndex;
     setActive(filteredItems, next);
@@ -227,7 +273,7 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
         const down = event.key === 'ArrowDown';
         if (!isOpen) {
           setIsOpen(true);
-          const selectedAt = filteredItems.findIndex((item) => itemToKey(item) === selectedKey);
+          const selectedAt = indexOfSelected();
           const at =
             selectedAt >= 0 && !disabled(filteredItems[selectedAt]!)
               ? selectedAt
@@ -250,7 +296,8 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
         if (!isOpen) break;
         event.preventDefault();
         if (activeIndex >= 0) selectItem(filteredItems[activeIndex]!);
-        else if (typedText !== null && inputValue === '') {
+        // (Not from a search of its own: what was typed in the input before is not what Enter is about there.)
+        else if (query === undefined && typedText !== null && inputValue === '') {
           // Emptied text with no option to pick: clears the selection (`clearOnEmpty`) or restores it.
           revertText();
           close();
@@ -267,6 +314,8 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
         }
         break;
       case 'Tab':
+        // A list that is always in view has other controls around the search.
+        if (query !== undefined) break;
         // No preventDefault: the focus moves on; the blur reverts the text.
         close();
         break;
@@ -399,5 +448,117 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
     open,
     close,
     reset,
+    // Not public: for `useComboboxState`.
+    inputRef,
+    composing,
+    onKeyDown,
+    listboxId,
+    optionId,
+    setActiveKey,
+    selectItem,
+  };
+}
+
+/** The one place of the state of the Combobox, whichever form its list has: what the sheet adds to the hook. */
+export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: OverlayPresentationPreference): ComboboxState<T> {
+  const openState = useState(false);
+  const [isOpen] = openState;
+  const presentation = useOverlayPresentation(preference, isOpen);
+  const inSheet = presentation === 'sheet';
+  // Kept after the close, so the rows do not change while the sheet goes; emptied by the next opening.
+  const [query, setQuery] = useState('');
+  const core = useComboboxCore(options, { query: inSheet ? query : undefined, openState });
+  const { inputRef, composing, setActiveKey, selectItem } = core;
+  // The focus is in the sheet, or on its way back from it: for the application the field still has it, and a form that
+  // validates on blur has nothing to validate yet.
+  const away = useRef(false);
+
+  useEffect(() => {
+    // Disabled, the field has lost the focus for good, and no event says so.
+    if (inputRef.current?.disabled) away.current = false;
+  });
+  // Hidden by `<Activity>`, it keeps its refs.
+  useEffect(
+    () => () => {
+      away.current = false;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (isOpen || !away.current) return undefined;
+    // The sheet is leaving, and the user goes to something else than the field: that is when the field is left.
+    const onFocusIn = ({ target }: globalThis.FocusEvent) => {
+      const input = inputRef.current;
+      // A Dialog around the field takes the focus for a moment when the sheet is gone.
+      if (!away.current || !input || (target as Node).contains(input)) return;
+      away.current = false;
+      input.dispatchEvent(new window.FocusEvent('focusout', { bubbles: true, relatedTarget: target }));
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [isOpen, inputRef]);
+
+  const sheetListboxId = `${core.listboxId}-sheet`;
+
+  const getInputProps: ComboboxState<T>['getInputProps'] = (props = {}) => {
+    const input = core.getInputProps({
+      ...props,
+      onChange: (event) => {
+        props.onChange?.(event);
+        // With the sheet the input on the page is only what opens it.
+        if (inSheet) event.preventDefault();
+      },
+      onFocus: (event) => {
+        if (away.current) {
+          away.current = false;
+          keepFromField(event);
+        } else props.onFocus?.(event);
+      },
+      onBlur: (event) => {
+        if (inSheet && isOpen) {
+          away.current = true;
+          // A composition begun on the field ends with its focus, and not every engine says so.
+          composing.current = false;
+          keepFromField(event);
+          event.preventDefault();
+        } else props.onBlur?.(event);
+      },
+    });
+    if (!inSheet) return input;
+    return {
+      ...input,
+      'aria-haspopup': 'dialog',
+      'aria-controls': isOpen ? sheetListboxId : input['aria-controls'],
+      'aria-activedescendant': undefined,
+    };
+  };
+
+  return {
+    ...core,
+    open: () => {
+      setQuery('');
+      core.open();
+    },
+    presentation,
+    getInputProps,
+    getSearchProps: () => ({
+      value: query,
+      onValueChange: (text) => {
+        setQuery(text);
+        // No row is active until an arrow says which: a phone has an Enter key too, and it would choose a row nobody marked.
+        setActiveKey(null);
+      },
+      onKeyDown: core.onKeyDown,
+      onCompositionStart: () => {
+        composing.current = true;
+      },
+      onCompositionEnd: () => {
+        composing.current = false;
+      },
+      'aria-controls': sheetListboxId,
+      'aria-activedescendant': core.activeIndex >= 0 ? core.optionId(core.filteredItems[core.activeIndex]!) : undefined,
+    }),
+    sheetListboxId,
+    clear: () => selectItem(null),
   };
 }
