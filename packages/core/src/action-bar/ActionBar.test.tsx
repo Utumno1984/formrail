@@ -1707,4 +1707,10 @@ describe('ActionBar: a disabledReason that counts as none', () => {
     fireEvent.click(screen.getByRole('button', { name: 'aaaa' }));
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
+
+  it.each(NO_REASONS)('$name leaves `disabled` in charge: the button is disabled and holds no Tab stop', ({ value }) => {
+    render(<Bar actions={[action('aaaa', { disabled: true, disabledReason: value }), action('bbbb')]} />);
+    expect(screen.getByRole('button', { name: 'aaaa' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'bbbb' })).toHaveAttribute('tabindex', '0');
+  });
 });

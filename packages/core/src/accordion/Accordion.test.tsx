@@ -385,3 +385,24 @@ describe('AccordionItem: a disabledReason that counts as none', () => {
     expect(onValueChange).toHaveBeenCalledWith('a');
   });
 });
+
+describe('AccordionItem: a reason that comes and goes', () => {
+  it('keeps the same trigger and the focus', () => {
+    const accordion = (disabledReason: string | undefined) => (
+      <Accordion type="single" collapsible>
+        <AccordionItem value="a" disabledReason={disabledReason}>
+          <AccordionTrigger>Delivery</AccordionTrigger>
+          <AccordionContent>Address</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    );
+    const { rerender } = render(accordion(undefined));
+    const trigger = screen.getByRole('button', { name: 'Delivery' });
+    act(() => trigger.focus());
+    for (const reason of ['Not yet', undefined]) {
+      rerender(accordion(reason));
+      expect(screen.getByRole('button', { name: 'Delivery' })).toBe(trigger);
+      expect(trigger).toHaveFocus();
+    }
+  });
+});

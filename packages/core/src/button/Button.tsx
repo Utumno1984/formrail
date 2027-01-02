@@ -226,7 +226,8 @@ interface ButtonBaseProps
    *
    * Plain text only: a hint cannot hold a link or any other interactive content.
    * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
-   * With no reason the button works as without the prop. It wins over `disabled` (the button stays focusable), and passing both logs a development warning. Read at
+   * With no reason the button works as without the prop. A reason that counts wins over `disabled` (the button stays
+   * focusable), and passing both logs a development warning. Read at
    * every render: a reason that changes updates the description and an open hint, and a button that becomes
    * unavailable while it has the focus keeps it (the change is not announced: the reason is read on the next focus).
    * For that, keep the prop passed while the reason comes and goes (`disabledReason={busy ? 'Saving…' : undefined}`):

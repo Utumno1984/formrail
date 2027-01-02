@@ -4,6 +4,7 @@ export const NO_REASONS = [
   { name: 'false', value: false },
   { name: 'null', value: null },
   { name: 'undefined', value: undefined },
+  { name: 'an empty string', value: '' },
   { name: 'a blank string', value: '  ' },
 ] as const;
 

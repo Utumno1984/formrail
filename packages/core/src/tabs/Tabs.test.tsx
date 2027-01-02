@@ -1031,3 +1031,28 @@ describe('TabsTrigger: a disabledReason that counts as none', () => {
     expect(onValueChange).toHaveBeenCalledWith('b');
   });
 });
+
+describe('TabsTrigger: a reason that comes and goes', () => {
+  it('keeps the same node and the focus', () => {
+    const tabs = (disabledReason: string | undefined) => (
+      <Tabs defaultValue="a">
+        <TabsList aria-label="Parts">
+          <TabsTrigger value="a">A</TabsTrigger>
+          <TabsTrigger value="b" disabledReason={disabledReason}>
+            B
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="a">First</TabsContent>
+        <TabsContent value="b">Second</TabsContent>
+      </Tabs>
+    );
+    const { rerender } = render(tabs(undefined));
+    const tab = screen.getByRole('tab', { name: 'B' });
+    act(() => tab.focus());
+    for (const reason of ['Not yet', undefined]) {
+      rerender(tabs(reason));
+      expect(screen.getByRole('tab', { name: 'B' })).toBe(tab);
+      expect(tab).toHaveFocus();
+    }
+  });
+});
