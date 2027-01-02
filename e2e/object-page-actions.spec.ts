@@ -176,7 +176,9 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
             }
           }
         }
-        expect(wrapped, 'precondition: a label on two lines').toBeGreaterThan(back || text > 100 ? 0 : -1);
+        // At 100% the actions leave the row of the title before a label wraps.
+        if (text === 100) expect(wrapped).toBe(0);
+        else expect(wrapped, 'precondition: a label on two lines').toBeGreaterThan(0);
       });
     }
   }
@@ -462,7 +464,8 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-pinned');
       const seen = await row(page);
       expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0, own: false });
-      expect(seen.title).toBeGreaterThanOrEqual(4);
+      // The arrow, 4rem for the title and its status.
+      expect((await page.locator('.rop-op-header-identity').boundingBox())!.width / (0.16 * text)).toBeGreaterThanOrEqual(6);
       if (text === 200) expect(seen.lines, 'precondition: no room for the label on one line').toBe(2);
     });
   }
@@ -473,7 +476,8 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
     await setArgs(page, { labels: ['Delete~', 'Erase~'] });
     await textSize(page, 200);
     const [title, dots] = [(await page.locator('.rop-op-header h1').boundingBox())!, (await more(page).boundingBox())!];
-    expect(title.width - 8).toBeCloseTo(375 - 64, 0);
+    // 0.25rem on each side of the title, for its focus line.
+    expect(title.width - 16).toBeCloseTo(375 - 64, 0);
     expect(dots.y).toBeGreaterThan(title.y + title.height - 8);
   });
 
