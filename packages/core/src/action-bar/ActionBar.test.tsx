@@ -1802,7 +1802,7 @@ describe('ActionBar: the status of an action', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('in the menu, a key held down runs an action with a status once: its repeats do nothing', async () => {
+  it('in the menu, a key held down runs an action once, with a status or without: its repeats do nothing', async () => {
     const onSelect = vi.fn();
     render(<Bar maxVisible={1} actions={[action('aaaa'), action('bbbb', { onSelect, actionStatus: 'idle' }), action('cccc', { onSelect })]} />);
     await userEvent.click(more());
@@ -1818,10 +1818,13 @@ describe('ActionBar: the status of an action', () => {
     act(() => item('bbbb').focus());
     fireEvent.keyDown(item('bbbb'), { key: 'Enter' });
     expect(onSelect).toHaveBeenCalledTimes(1);
-    // With no status nothing changes: a repeat runs the action.
+    fireEvent.keyUp(document.activeElement!, { key: 'Enter' });
+    // The same with no status (#1259): a repeat runs nothing, a new press runs the action.
     await userEvent.click(more());
     act(() => item('cccc').focus());
     fireEvent.keyDown(item('cccc'), { key: 'Enter', repeat: true });
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(item('cccc'), { key: 'Enter' });
     expect(onSelect).toHaveBeenCalledTimes(2);
   });
 

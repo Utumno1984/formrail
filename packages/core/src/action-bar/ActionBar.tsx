@@ -388,8 +388,6 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
           aria-busy={pending || undefined}
           aria-disabled={pending || undefined}
           className={cn(opensAs === 'sheet' && TALL_ROW, pending && 'cursor-not-allowed')}
-          // As on the button: a key held down runs the action once.
-          onKeyDown={status && ((event) => void (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.preventDefault()))}
           onSelect={(event) => (pending ? event.preventDefault() : action.onSelect())}
         >
           {status ? (
