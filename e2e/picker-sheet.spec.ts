@@ -333,7 +333,8 @@ test.describe('a field that opens no keyboard, near the bottom of the screen', (
         await setKeyboard(keyboard);
         await frames(page);
         expectNear(await scrollY(page), before);
-        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${keyboard}px`);
+        // That keyboard is going: the page makes no room for it.
+        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe('0px');
       }
     });
   }

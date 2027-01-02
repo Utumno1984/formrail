@@ -722,6 +722,10 @@ describe('Combobox in the sheet', () => {
       press(search(), 'Escape');
       await settle();
       expect(field()).toHaveFocus();
+      // One that is still up is going: the page makes no room for it.
+      keyboard(200);
+      expect(inset()).toBe('0px');
+      view.width = 700;
       keyboard(200);
       expect(inset()).toBe('200px');
       act(() => field().blur());

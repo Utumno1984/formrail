@@ -418,7 +418,7 @@ describe('keyboard-safe focus', () => {
   });
 
   it.each([
-    ['none', ['300px', '0px']],
+    ['none', ['0px', '0px']],
     ['numeric', ['event', 'scroll', '300px', 'event', 'scroll', '0px']],
   ] as const)('a control with inputmode="%s" that is not in view, with a keyboard still up that then goes: %j', (inputMode, expected) => {
     Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true });
@@ -470,8 +470,10 @@ describe('keyboard-safe focus', () => {
     expect(resize({ height: 600 })).toEqual([]);
     expect(resize({ height: 500 })).toEqual([]);
     expect(resize({ width: 800, height: 400 })).toEqual(['event', 'scroll']);
-    // At the new width it stays again.
+    expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('400px');
+    // At the new width it stays again, and so does what the page keeps above the keyboard.
     expect(resize({ width: 800, height: 300 })).toEqual([]);
+    expect(document.documentElement.style.getPropertyValue('--rop-keyboard-inset')).toBe('0px');
   });
 
   it('with two controls in the Field, the one with the focus decides', () => {

@@ -139,9 +139,10 @@ function useKeyboardSafe(active: boolean, ref: RefObject<HTMLElement | null>, on
       if (vv.scale !== 1) return;
       // No keyboard comes for this control (it opens a sheet), and the one that is still up is going: a scroll, here or in
       // the Object Page, would take the field from under the finger, and its click with it.
-      // A screen that turns moves it out of view instead, as it does any field.
+      // Nor does the page make room for that keyboard: what is kept above it would go up and come down again.
+      // A screen that turns moves the field out of view instead, as it does any field.
       const still = (!width || vv.width === width) && document.activeElement!.getAttribute('inputmode') === 'none';
-      const covered = `${Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`;
+      const covered = `${still ? 0 : Math.max(0, window.innerHeight - vv.height - vv.offsetTop)}px`;
       if (covered !== published) {
         published = covered;
         root.style.setProperty(KEYBOARD_INSET, covered);
