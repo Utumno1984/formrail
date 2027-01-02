@@ -208,10 +208,13 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
   these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
   knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps
-  5rem, the actions the rest, wrapped between words and with no sideways scroll. "⋯" is always whole: when the longest word of the
-  main action asks for more (`--rop-overflow-least`, written after every split), the title gives up 1rem, then it goes on a line of its
-  own above the actions, as with a header narrower than 16rem (text at 200% on a phone); a word longer than that whole row takes
-  some of the padding of its button, and only then is broken. While the menu is open the actions stay where they are when the
+  8.5rem and the actions are beside it on one line, no label wrapped, with no sideways scroll. When there is no room for that
+  (`--rop-object-page-actions-line`, the natural width of the actions in view, written after every split) the title gives up 1rem, then it
+  goes on a line of its own above the actions, as with a header narrower than 16rem (text at 200% on a phone). In a window lower than
+  25rem two rows would not stay within the 40% that can be pinned: there the title keeps 5rem, or 4, and a label wraps first. "⋯" is always whole: a
+  word longer than that whole row (`--rop-overflow-least`) takes some of the padding of its button, and only then is broken. On a phone
+  "⋯" alone (only destructive actions) is beside the title, however long, in a header of 16rem or more, and the subtitle has the whole width of the header, under
+  the actions too. While the menu is open the actions stay where they are when the
   header gets narrower: with more than the main one beside "⋯", the title leaves them the row before a label wraps, and the ones that do not
   fit in it go on a second row, whole. A press that closes the menu is followed by the new split 400ms after the last click, so that
   a double click is always on one action; at once when the pressed action is gone, and then no action takes a click for 400ms.
