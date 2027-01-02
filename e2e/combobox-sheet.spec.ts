@@ -759,7 +759,7 @@ test.describe('a double tap on the field', () => {
   test('on the page above, the close button or "Clear" that came under it: the sheet stays, with its value @engines', async ({ page }) => {
     const at = await start(page, 'above:600;clearOnEmpty:!true');
     // Room to have the field at any height of the screen.
-    await page.addStyleTag({ content: 'body { padding-bottom: 100vh; }' });
+    await page.addStyleTag({ content: '#storybook-root { padding-bottom: 100vh; }' });
     await open(page);
     const places: [number, number][] = [[180, 20]];
     for (const button of [sheetOf(page).getByRole('button', { name: 'Close: Carrier' }), clearOf(page)]) {
