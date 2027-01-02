@@ -46,8 +46,10 @@ export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }
   useEffect(() => {
     const list = listRef.current;
     if (!list || !activeId) return;
-    const link = Array.from(list.querySelectorAll<HTMLElement>('a')).find((a) => a.dataset.sectionId === activeId);
-    if (!link) return;
+    const links = Array.from(list.querySelectorAll('a'));
+    const link = links.find((a) => a.dataset.sectionId === activeId);
+    // A link the keyboard is on keeps its place: the section can change without a key press (late content, a scroll that settles).
+    if (!link || links.some((a) => a !== link && a.matches(':focus-visible'))) return;
     const listBox = list.getBoundingClientRect();
     const linkBox = link.getBoundingClientRect();
     // Always centers, even when the link is already visible: the native focus scroll of a click centers

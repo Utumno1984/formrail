@@ -524,6 +524,54 @@ test.describe('the Anchor Bar that overflows (#1188)', () => {
     });
   }
 
+  for (const dir of ['ltr', 'rtl'] as const) {
+    for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+      test(`${dir}, motion ${reducedMotion}: a link focused with Tab keeps its place when the active section changes, and the active one is centred again once the focus leaves @engines`, async ({ page, browserName }) => {
+        await page.emulateMedia({ reducedMotion });
+        await page.setViewportSize({ width: 375, height: 700 });
+        if (dir === 'rtl') await rightToLeft(page);
+        await gotoStory(page, ANCHOR('scrollable'), 'sectionCount:10');
+        const list = page.locator(BAR_LIST);
+        const links = page.locator(`${BAR_LIST} a`);
+        const left = () => list.evaluate((el) => Math.round(el.scrollLeft));
+        // The page is scrolled by code: the section changes with no key press and no pointer. The change that follows
+        // proves the one before has been dealt with in full (React runs the effects of a render before the next one).
+        const activate = async (index: number) => {
+          await page.locator('[data-object-page-scroller]').evaluate((el, i) => {
+            const section = el.querySelectorAll('section')[i]!;
+            el.scrollTop += section.getBoundingClientRect().top - el.getBoundingClientRect().top - 60;
+          }, index);
+          await expect(links.nth(index)).toHaveAttribute('aria-current', 'location');
+          await expect(page.locator(`${BAR_LIST} a[aria-current]`)).toHaveCount(1);
+        };
+        await expect(links.first()).toHaveAttribute('aria-current', 'location');
+        await links.first().focus();
+        await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
+        const focused = links.nth(1);
+        await expect(focused).toBeFocused();
+        const before = await left();
+        await activate(7);
+        await activate(5);
+        await activate(6);
+        expect(await left()).toBe(before);
+        await expect(focused).toBeFocused();
+        const zone = await clearZone(page);
+        const box = (await focused.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(zone.left - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(zone.right + 1);
+
+        await focused.evaluate((el) => el.blur());
+        await activate(5);
+        await expect
+          .poll(async () => {
+            const [bar, link] = [(await list.boundingBox())!, (await links.nth(5).boundingBox())!];
+            return Math.abs(link.x + link.width / 2 - bar.x - bar.width / 2);
+          })
+          .toBeLessThanOrEqual(1);
+      });
+    }
+  }
+
   test('a press on a link half under an indicator does not move it: the click goes through', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 700 });
     await gotoStory(page, ANCHOR('scrollable'), 'sectionCount:10');
