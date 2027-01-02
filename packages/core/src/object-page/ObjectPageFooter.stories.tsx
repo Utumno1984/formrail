@@ -232,7 +232,7 @@ export const WarningMessage: Story = {
   render: (args) => (
     <div style={FRAME}>
       <ObjectPage>
-        <ObjectPageHeader title="Contract 2026/0142" subtitle="ACME srl" />
+        <ObjectPageHeader title="Contract 2026/0142" subtitle="Harbour lease" />
         <ObjectPageFooter visible={args.visible} message={args.message} messageTone={args.messageTone} label={args.label}>
           <Button variant="primary">Save</Button>
           <Button variant="secondary">Cancel changes</Button>
