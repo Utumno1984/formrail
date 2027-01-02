@@ -424,14 +424,15 @@ const ICON_LOOK = /^(--(?!icon-rop-)|color|opacity|fill|stroke|transform|transla
 /**
  * The one owner of the leading slot of a button with an `actionStatus` or a `pressedIcon`: the shape of the state, else the icon, else an empty
  * `<svg>`. At the size of the button (see `actionStatus` for what of the icon's own box still applies), and never the target of the pointer: a
- * press on a shape that changes before the release is still a click on the button.
+ * press on a shape that changes before the release is still a click on the button. `extra`: other props of the drawn `<svg>`.
+ * @internal Exported for the menu items of an `ActionBar`, which show the same status.
  */
-function slotIcon(shape: IconElement | undefined, icon: ReactNode, size: IconSize): ReactElement {
+export function slotIcon(shape: IconElement | undefined, icon: ReactNode, size: IconSize, { className = '', ...extra }: SVGProps<SVGSVGElement> = {}): ReactElement {
   const own = shape ?? iconElement(icon) ?? <svg />;
   const { style } = own.props;
   const look = style && Object.fromEntries(Object.entries(style).filter(([key]) => ICON_LOOK.test(key)));
   return (
-    <Icon size={size} className={`${iconClass(size)} pointer-events-none m-0 p-0 border-0 min-w-0 min-h-0 max-w-none max-h-none flex-none`} style={look}>
+    <Icon {...(extra as object)} size={size} className={`${iconClass(size)} pointer-events-none m-0 p-0 border-0 min-w-0 min-h-0 max-w-none max-h-none flex-none ${className}`} style={look}>
       {own}
     </Icon>
   );
