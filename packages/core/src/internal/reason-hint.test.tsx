@@ -119,11 +119,95 @@ describe('ReasonHint closeOnPress: a control that acts when pressed', () => {
     );
   }
   const control = () => screen.getByRole('button', { name: 'Hide' });
-  const enter = () => fireEvent.pointerEnter(control(), { pointerType: 'mouse' });
+  const arrive = (pointerType = 'mouse') => fireEvent.pointerEnter(control(), { pointerType });
+  const move = (pointerType = 'mouse') => fireEvent.pointerMove(control(), { pointerType });
+  // A pointer that comes onto the control: the entry and the first move.
+  const enter = () => {
+    arrive();
+    move();
+  };
   const leave = () => fireEvent.pointerLeave(control(), { pointerType: 'mouse' });
-  const press = (pointerType = 'mouse') => fireEvent.pointerDown(control(), { pointerType });
+  const press = (pointerType = 'mouse', button = 0) => fireEvent.pointerDown(control(), { pointerType, button });
   const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
   const hint = () => screen.queryByRole('tooltip');
+
+  it('an entry with no move (what the press opened closes over a pointer at rest) shows nothing; a move does', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    wait(HINT_DELAY);
+    press();
+    fireEvent.click(control());
+    leave();
+    wait(HINT_DELAY);
+    arrive();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+    move();
+    wait(HINT_DELAY);
+    expect(hint()).toHaveTextContent('Hide values');
+  });
+
+  it('the delay runs from the first move: later moves do not start it again', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive();
+    wait(HINT_DELAY);
+    move();
+    wait(HINT_DELAY - 1);
+    expect(hint()).toBeNull();
+    move();
+    wait(1);
+    expect(hint()).toHaveTextContent('Hide values');
+  });
+
+  it.each([
+    ['leaves', () => leave()],
+    ['presses', () => press()],
+    ['presses the right button', () => press('mouse', 2)],
+  ])('the pointer %s before its first move: a move after that starts nothing', (_, gesture) => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive();
+    gesture();
+    move();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('the right button closes the hint shown too', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    enter();
+    wait(HINT_DELAY);
+    expect(hint()).not.toBeNull();
+    press('mouse', 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('the move of a touch starts no hover', () => {
+    vi.useFakeTimers();
+    render(<Acting />);
+    arrive('touch');
+    move('touch');
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it.each([true, false])('closeOnPress=%s: the handlers of the consumer for the pointer and the click are called', (closeOnPress) => {
+    const handlers = { onPointerDown: vi.fn(), onPointerMove: vi.fn(), onClick: vi.fn() };
+    render(
+      <ReasonHint reason="Hide values" closeOnPress={closeOnPress} {...handlers}>
+        <button type="button">Hide</button>
+      </ReasonHint>,
+    );
+    press();
+    move();
+    fireEvent.click(control());
+    expect(handlers.onPointerDown).toHaveBeenCalledTimes(1);
+    expect(handlers.onPointerMove).toHaveBeenCalledTimes(1);
+    expect(handlers.onClick).toHaveBeenCalledTimes(1);
+  });
 
   it('a press cancels the hint waiting for its delay, before the click', () => {
     vi.useFakeTimers();

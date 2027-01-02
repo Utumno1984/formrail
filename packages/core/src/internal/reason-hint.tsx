@@ -21,7 +21,7 @@
 // stays open), on blur, when the pointer leaves the control and the hint, on a press elsewhere, and when a scroll moves
 // the control (see `movedBy`; a move with no scroll is followed instead). No motion: it appears and goes at once, like
 // the public `Tooltip`. On a control that acts when pressed (`closeOnPress`) the press ends the hint, shown or waiting,
-// and a tap opens none. The control describes itself with the same text (`aria-describedby` on a permanent hidden
+// a tap opens none, and the hover starts at a move over the control, not at the entry alone. The control describes itself with the same text (`aria-describedby` on a permanent hidden
 // node), so the hint is never referenced.
 import {
   forwardRef,
@@ -200,7 +200,9 @@ export interface ReasonHintProps extends HTMLAttributes<HTMLElement> {
   /**
    * For a control that acts when pressed, whose hint is only its name: what the press opens must not end up under the
    * hint. A press, and a click from any source (Enter, Space), closes the hint and cancels one still waiting for its
-   * delay; the hover opens it again only once the pointer has left the control and come back. A tap opens nothing.
+   * delay. The hover starts at the first move over the control after the pointer has entered it, never at the entry
+   * alone: after the press it takes leaving and coming back, and closing what the press opened (a menu, a dialog) with
+   * the pointer at rest on the control shows nothing. A tap opens nothing.
    * Default `false`: an unavailable control does nothing when pressed, so its reason stays, and a tap shows it.
    */
   closeOnPress?: boolean;
@@ -219,6 +221,7 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     isUserFocus,
     closeOnPress = false,
     onPointerEnter,
+    onPointerMove,
     onPointerLeave,
     onPointerDown,
     onClick,
@@ -256,8 +259,21 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
     later(HINT_CLOSE_GRACE, (current) => (current === 'hover' ? null : current));
   };
   const stay = () => clearTimeout(timer.current);
+  const hover = (event: PointerEvent<HTMLElement>) => {
+    // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
+    if (!hasReason || event.pointerType === 'touch') return;
+    // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
+    if (opensAtOnce()) {
+      clearTimeout(timer.current);
+      setOpenedBy((current) => current ?? 'hover');
+    } else later(HINT_DELAY, (current) => current ?? 'hover');
+  };
+  // With `closeOnPress` an entry only arms the hover, and the first move over the control starts it: what the press
+  // opened covers the control, and closing it gives the control an entry under a pointer that has not moved.
+  const armed = useRef(false);
   // Closes the hint shown and cancels the one waiting for its delay.
   const dismiss = () => {
+    armed.current = false;
     clearTimeout(timer.current);
     setOpenedBy(null);
   };
@@ -387,16 +403,18 @@ export const ReasonHint = /* @__PURE__ */ forwardRef<HTMLElement, ReasonHintProp
         ref={composed}
         onPointerEnter={(event: PointerEvent<HTMLElement>) => {
           onPointerEnter?.(event);
-          // A tap also enters: the tap opens the hint through the click, the hover is a fine pointer's.
-          if (!hasReason || event.pointerType === 'touch') return;
-          // Coming from a tooltip or another hint shown (or just gone): at once, and that one closes.
-          if (opensAtOnce()) {
-            clearTimeout(timer.current);
-            setOpenedBy((current) => current ?? 'hover');
-          } else later(HINT_DELAY, (current) => current ?? 'hover');
+          if (closeOnPress) armed.current = true;
+          else hover(event);
+        }}
+        onPointerMove={(event: PointerEvent<HTMLElement>) => {
+          onPointerMove?.(event);
+          if (!armed.current) return;
+          armed.current = false;
+          hover(event);
         }}
         onPointerLeave={(event: PointerEvent<HTMLElement>) => {
           onPointerLeave?.(event);
+          armed.current = false;
           leave(event);
         }}
         onPointerDown={(event: PointerEvent<HTMLElement>) => {
