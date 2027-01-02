@@ -227,6 +227,74 @@ describe('Anchor Bar scroll-spy', () => {
   });
 });
 
+describe('Anchor Bar centring of the active link', () => {
+  // Links 100 wide, one after the other, in a list 100 wide: the active link `i` is centred at `scrollLeft` 100 * i.
+  function renderBar() {
+    const { container } = render(<Page />);
+    const scroller = scrollerOf(container);
+    const list = screen.getByRole('navigation').querySelector('ul')!;
+    const box = (left: number) => ({ left, right: left + 100 }) as DOMRect;
+    list.getBoundingClientRect = () => box(0);
+    screen.getAllByRole('link').forEach((a, i) => (a.getBoundingClientRect = () => box(100 * i - list.scrollLeft)));
+    flushFrames();
+    return { scroller, list };
+  }
+  const active = () => current().map((a) => a.textContent);
+  /** The browser says whether a focused link shows its focus: yes after a key, no after a press. */
+  const focusFrom = (input: 'keyboard' | 'pointer', name: string) => {
+    const a = link(name);
+    const matches = a.matches.bind(a);
+    vi.spyOn(a, 'matches').mockImplementation((selector) => (selector === ':focus-visible' ? input === 'keyboard' && document.activeElement === a : matches(selector)));
+    act(() => a.focus());
+    expect(a).toHaveFocus();
+  };
+
+  it('a link focused from the keyboard keeps its place when another section becomes active', () => {
+    const { scroller, list } = renderBar();
+    focusFrom('keyboard', 'Sezione B');
+    list.scrollLeft = 70;
+    scrollTo(scroller, 900);
+    expect(active()).toEqual(['Sezione C']);
+    expect(list.scrollLeft).toBe(70);
+    scrollTo(scroller, 0);
+    expect(active()).toEqual(['Sezione A']);
+    expect(list.scrollLeft).toBe(70);
+  });
+
+  it('a link focused from the keyboard is centred when it is the one that becomes active', () => {
+    const { scroller, list } = renderBar();
+    focusFrom('keyboard', 'Sezione B');
+    list.scrollLeft = 70;
+    scrollTo(scroller, 500);
+    expect(active()).toEqual(['Sezione B']);
+    expect(list.scrollLeft).toBe(100);
+  });
+
+  it('the active link is centred with the focus elsewhere, or on a link that was pressed', () => {
+    const { scroller, list } = renderBar();
+    act(() => screen.getByLabelText('campo a').focus());
+    scrollTo(scroller, 900);
+    expect(active()).toEqual(['Sezione C']);
+    expect(list.scrollLeft).toBe(200);
+    focusFrom('pointer', 'Sezione A');
+    scrollTo(scroller, 500);
+    expect(active()).toEqual(['Sezione B']);
+    expect(list.scrollLeft).toBe(100);
+  });
+
+  it('once the keyboard focus has left the bar, the next change centres the active link again', () => {
+    const { scroller, list } = renderBar();
+    focusFrom('keyboard', 'Sezione A');
+    scrollTo(scroller, 900);
+    expect(list.scrollLeft).toBe(0);
+    act(() => screen.getByLabelText('campo b').focus());
+    expect(list.scrollLeft).toBe(0);
+    scrollTo(scroller, 500);
+    expect(active()).toEqual(['Sezione B']);
+    expect(list.scrollLeft).toBe(100);
+  });
+});
+
 describe('Anchor Bar navigation', () => {
   it('scrolls the scroller (not the document) below the bar, keeps the URL, focuses the title', () => {
     const { container } = render(<Page />);
