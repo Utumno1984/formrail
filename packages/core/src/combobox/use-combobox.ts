@@ -131,7 +131,10 @@ export function useCombobox<T>(options: UseComboboxOptions<T>): UseComboboxRetur
  * The state of both. `query` is the text of a search of its own, for a list that is always in view: it filters in place of
  * the text of the input, and the arrows start from the chosen option.
  */
-function useComboboxCore<T>(options: UseComboboxOptions<T>, query?: string, openState?: [boolean, (isOpen: boolean) => void]) {
+function useComboboxCore<T>(
+  options: UseComboboxOptions<T>,
+  { query, openState }: { query?: string | undefined; openState?: [boolean, (isOpen: boolean) => void] } = {},
+) {
   const {
     items,
     itemToString,
@@ -461,7 +464,7 @@ export function useComboboxState<T>(options: UseComboboxOptions<T>, preference: 
   const inSheet = presentation === 'sheet';
   // Kept after the close, so the rows do not change while the sheet goes; emptied by the next opening.
   const [query, setQuery] = useState('');
-  const core = useComboboxCore(options, inSheet ? query : undefined, openState);
+  const core = useComboboxCore(options, { query: inSheet ? query : undefined, openState });
   const { inputRef, composing, setActiveKey, selectItem } = core;
   // The focus is in the sheet, or on its way back from it: for the application the field still has it, and a form that
   // validates on blur has nothing to validate yet.
