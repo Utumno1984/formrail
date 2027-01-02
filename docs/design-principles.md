@@ -129,7 +129,7 @@ Layout Shift does not report it: [shifts within 500 ms of a click or a tap are l
 - **A new scroller reserves its scrollbar**, so its content does not reflow when the scrollbar appears:
   [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scrollbar-gutter),
   or `overflow-y: scroll` when the content can also be wider than the scroller. `scrollbar-gutter` is not Baseline Widely
-  available yet: it goes behind `@supports` or has a reviewed allowlist entry, as the
+  available yet: it goes behind `@supports`, as the
   [progressive-enhancement rule](planning/design-system-spec.md#1136-progressive-enhancement-rule) asks. No effect with
   scrollbars drawn over the content, which take no room.
 - **Selected or hovered text keeps its weight**, unless the width of the heavier weight is reserved, or the box has a
@@ -534,8 +534,9 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
 - **Standard icons may stay icon-only on every device, and their tooltip is optional**: their place says what they do.
   The list is closed: close, back, more ("⋯"), search, previous and next, the navigation menu in an application bar,
   the calendar inside a date field, plus and minus inside a number field, and the cross that clears the field it
-  sits in, clears the selection next to its count, or removes its entry. They keep their accessible name, and a 44 px
-  touch area where the component provides one (the others: planned in [#725](https://github.com/Utumno1984/formrail/issues/725) and
+  sits in, clears the selection next to its count, or removes the entry it belongs to. They keep their accessible
+  name, and a 44 px touch area where the component provides one (the others: planned in
+  [#725](https://github.com/Utumno1984/formrail/issues/725) and
   [#914](https://github.com/Utumno1984/formrail/issues/914)). Every other icon-only command shows its label under the
   rule above, with `labelDisplay="auto"` or as a text button.
 - **Always with a visible label, on every device**: the primary action of a block, and an action that has no icon in
