@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Button } from '../button/Button';
 import { Field } from '../field/Field';
 import { Input } from '../input/Input';
 import { ObjectPageSection } from '../object-page/ObjectPageSection';
+import { RecordActions } from './RecordActions';
 import type { RecordHeaderActionsProps, RecordModule, RecordSectionsProps } from './record-module';
 import { createRecordStore } from './record-store';
 import { RecordCrud } from './RecordCrud';
@@ -47,15 +47,17 @@ function ThingActions(props: RecordHeaderActionsProps<Thing, ThingValues>) {
   const [result, setResult] = useState('');
   return (
     <>
-      <Button
-        variant="secondary"
-        onClick={async () => {
-          const stored = await props.saveRecord({ ...props.record, state: 'closed' });
-          setResult(`stored ${stored.state}`);
-        }}
-      >
-        Close it
-      </Button>
+      <RecordActions
+        items={[
+          {
+            id: 'close',
+            label: 'Close it',
+            emphasis: 'primary',
+            onSelect: () => void props.saveRecord({ ...props.record, state: 'closed' }).then((stored) => setResult(`stored ${stored.state}`)),
+          },
+          ...props.actions,
+        ]}
+      />
       <span>{result}</span>
     </>
   );
@@ -110,7 +112,7 @@ const renderShell = (onSaved = vi.fn()) => {
       saveDelayMs={0}
       onNavigate={vi.fn()}
       onSaved={onSaved}
-      addons={{ things: { useAddons: () => ({ actions: <Button variant="secondary">Add-on action</Button> }) } }}
+      addons={{ things: { useAddons: () => ({ actions: [{ id: 'addon', label: 'Add-on action', onSelect: () => undefined }] }) } }}
     />,
   );
   return { onSaved };
@@ -136,13 +138,22 @@ describe('list.getSearchText (#523)', () => {
 });
 
 describe('form.HeaderActions (#523)', () => {
-  it('on an existing record: after the shell actions, before the add-on ones, with the form, the record and saveRecord', async () => {
+  it('on an existing record: one toolbar with the actions of the page and of the add-on, with the form, the record and saveRecord', async () => {
     const { onSaved } = renderShell();
     await waitFor(() => expect(links()).toContain('Bucket'));
     await userEvent.click(screen.getByRole('link', { name: 'Anvil' }));
     const close = await screen.findByRole('button', { name: 'Close it' });
     const header = screen.getByRole('heading', { level: 1 }).closest<HTMLElement>('.rop-op-header')!;
-    expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back to list', 'Delete', 'Close it', 'Add-on action']);
+    // No layout here: only the main action is on the line. The way back is never among the actions.
+    const buttons = (root: HTMLElement) => within(root).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(buttons(header)).toEqual(['Back to list', 'More actions, 2', 'Close it']);
+    expect(buttons(within(header).getByRole('toolbar', { name: 'Page actions' }))).toEqual(['More actions, 2', 'Close it']);
+    await userEvent.click(screen.getByRole('button', { name: 'More actions, 2' }));
+    // The destructive one last, and told from the others.
+    const items = screen.getAllByRole('menuitem');
+    expect(items.map((item) => item.textContent)).toEqual(['Add-on action', 'Delete']);
+    expect(screen.getByRole('separator')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
     const props = seen.at(-1)!;
     expect(props.record).toEqual(SEED[0]);
     expect(props.form.values).toEqual({ label: 'Anvil', place: 'Hamburg', state: 'open' });

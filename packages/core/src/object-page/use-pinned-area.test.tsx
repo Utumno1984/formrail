@@ -666,6 +666,71 @@ describe('usePinnedArea', () => {
         expect(new Set(asked)).toEqual(new Set(['(width < 40rem)']));
       });
 
+      it('tells the styles, before the row is measured, how tall the header can be with the bar pinned under it', () => {
+        const cap = () => header().style.getPropertyValue('--rop-object-page-header-cap');
+        const measured: string[] = [];
+        const set = Element.prototype.setAttribute;
+        vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, name, value) {
+          if (name === 'data-object-page-condensed' && value === 'row') measured.push(cap());
+          set.call(this, name, value);
+        });
+        const { rerender, unmount } = render(<Page />);
+        // 240 less the bar's 47.
+        expect(cap()).toBe('193px');
+        // Another row does not change it: it cannot follow the form it decides.
+        condensedRow = 80;
+        resize();
+        expect(cap()).toBe('193px');
+        clientHeight = 500;
+        resize();
+        expect(cap()).toBe('153px');
+        expect(measured).toEqual(['193px', '193px', '153px']);
+        // No bar.
+        rerender(<Page sections={0} />);
+        expect(cap()).toBe('200px');
+        const element = header();
+        unmount();
+        expect(element.style.getPropertyValue('--rop-object-page-header-cap')).toBe('');
+      });
+
+      it('a browser that moves the page for the instant the row is measured is put back; one that does not is left alone', () => {
+        render(<Page />);
+        const scroller = scrollerElement();
+        let top = 300;
+        const written: number[] = [];
+        let moves = true;
+        Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => written.push((top = value)) });
+        const remove = Element.prototype.removeAttribute;
+        vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, name) {
+          if (moves && name === 'data-object-page-condensed' && this.getAttribute(name) === 'row') top += 50;
+          remove.call(this, name);
+        });
+        resize();
+        expect([top, written]).toEqual([300, [300]]);
+        moves = false;
+        resize();
+        expect([top, written]).toEqual([300, [300]]);
+      });
+
+      it('the same when the window grows and the header, condensed until then, fits', () => {
+        phone = false;
+        clientHeight = 300;
+        render(<Page />);
+        watchers[0]!.report(false);
+        expect(isCondensed()).toBe(true);
+        let top = 300;
+        const written: number[] = [];
+        Object.defineProperty(scrollerElement(), 'scrollTop', { configurable: true, get: () => top, set: (value: number) => written.push((top = value)) });
+        const remove = Element.prototype.removeAttribute;
+        vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, name) {
+          if (name === 'data-object-page-condensed' && this.getAttribute(name) === '') top += 104;
+          remove.call(this, name);
+        });
+        clientHeight = 600;
+        resize();
+        expect([isCondensed(), top, written]).toEqual([false, 300, [300]]);
+      });
+
       it('a header as short as the row stays natural, and nobody watches it', () => {
         render(<Page actions={false} />);
         expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });

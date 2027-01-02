@@ -247,6 +247,7 @@ describe('RecordCrud (#519): the shell holds no word of a domain', () => {
 
   it('the shell files (every source file of the folder that is not a domain file) are the ones expected', () => {
     expect(shellFiles().sort()).toEqual([
+      'RecordActions.tsx',
       'RecordApp.tsx',
       'RecordCrud.tsx',
       'RecordListView.tsx',
@@ -551,7 +552,7 @@ describe('RecordCrud (#519): the add-ons are per module', () => {
   const ADDON_ACTION = 'Tasks add-on action';
   const tasksAddons = {
     reviewSave: () => ({ title: 'Review the tasks save', confirmLabel: 'Save' }),
-    useAddons: () => ({ actions: <button type="button">{ADDON_ACTION}</button> }),
+    useAddons: () => ({ actions: [{ id: 'addon', label: ADDON_ACTION, onSelect: () => undefined }] }),
   };
 
   async function openAndSavePerson() {

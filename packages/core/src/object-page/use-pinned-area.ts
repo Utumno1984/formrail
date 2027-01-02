@@ -20,6 +20,8 @@ export const CONDENSED_ATTR = 'data-object-page-condensed';
 export const RESERVED_VAR = '--rop-object-page-header-reserved';
 /** Written on such a header: the height of the one row. */
 export const ROW_VAR = '--rop-object-page-header-row';
+/** Written on such a header: how tall it can be with the bar still pinned under it. The styles take a second row only within it. */
+export const CAP_VAR = '--rop-object-page-header-cap';
 
 /** At most this share of the scroller's height in the window (above the virtual keyboard) is pinned. */
 const PINNED_SHARE = 0.4;
@@ -182,6 +184,13 @@ export function usePinnedArea(
     };
     /** How far the end of the content is: a condensed header that takes another height must not move it. */
     const end = () => scroller.scrollHeight - scroller.scrollTop;
+    // Puts the page back at that distance from its end. Nothing is written when it is there already: a write would end a smooth
+    // scroll. The header is as tall in all its forms, so a change of form moves nothing; WebKit takes it for content that moved
+    // when the header is a size container (actions given as data), and scrolls a page that is near its end.
+    const keep = (from: number) => {
+      const moved = end() - from;
+      if (moved) scroller.scrollTop += moved;
+    };
     const isCondensed = () => header?.hasAttribute(CONDENSED_ATTR);
     /** Where the row of actions was when the focused action was last brought into view. */
     let left = 0;
@@ -220,6 +229,7 @@ export function usePinnedArea(
       let away = 0;
       let row = 0;
       let height = 0;
+      let held = 0;
       if (header) {
         const identity = header.firstElementChild!;
         const [titleRow, subtitle] = identity.children;
@@ -259,6 +269,8 @@ export function usePinnedArea(
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
+          held = end();
+          set(CAP_VAR, visible * PINNED_SHARE - barHeight, header);
           // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
           header.setAttribute(CONDENSED_ATTR, 'row');
           // The row of actions has half the padding of its own, for the focus lines.
@@ -273,7 +285,9 @@ export function usePinnedArea(
         away = tall - inset - headerHeight;
         // It seems to fit: measured in its natural form, which it is about to take.
         if (!row && !fresh) {
+          held = end();
           header.removeAttribute(CONDENSED_ATTR);
+          keep(held);
           return measure(false, before);
         }
         set(RESERVED_VAR, row && reserved, header);
@@ -286,6 +300,7 @@ export function usePinnedArea(
           header.setAttribute(CONDENSED_ATTR, '');
         } else header.removeAttribute(CONDENSED_ATTR);
         placed ||= place;
+        if (held) keep(held);
       }
       set(HEADER_AWAY_VAR, away);
       const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
@@ -300,8 +315,7 @@ export function usePinnedArea(
       set(STICKY_OFFSET_VAR, pinnedHeight.current);
       // A browser with scroll anchoring does it by itself, and a write would end a smooth scroll. At the top of the page
       // nobody does: the title is whole there.
-      const moved = before && end() - before;
-      if (moved && scroller.scrollTop && !('overflowAnchor' in scroller.style)) scroller.scrollTop += moved;
+      if (before && scroller.scrollTop && !('overflowAnchor' in scroller.style)) keep(before);
       reveal(place);
       // Condensed by the position read above, which may still be corrected (here, or by the browser): the old observer has
       // already told that the header is in view and would not tell it again. A new one does.
@@ -360,7 +374,7 @@ export function usePinnedArea(
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
-      for (const name of [RESERVED_VAR, ROW_VAR]) header?.style.removeProperty(name);
+      for (const name of [RESERVED_VAR, ROW_VAR, CAP_VAR]) header?.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
       header?.removeAttribute(EDGE_ATTR);
       header?.removeAttribute(CONDENSED_ATTR);

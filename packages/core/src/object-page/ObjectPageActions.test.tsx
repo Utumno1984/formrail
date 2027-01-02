@@ -116,6 +116,8 @@ describe('ObjectPageActions', () => {
     const { rerender } = render(<Page items={items} />);
     const header = screen.getByRole('heading').closest<HTMLElement>('.rop-op-header')!;
     const least = () => header.style.getPropertyValue('--rop-overflow-least');
+    // How wide the same line is when no label wraps.
+    const line = () => header.style.getPropertyValue('--rop-object-page-actions-line');
     expect(onLine()).toHaveLength(3);
     expect(least()).toBe(`${hold + 200 + request}px`);
     page.resizeTo(hold + 36 + request + 8);
@@ -132,16 +134,20 @@ describe('ObjectPageActions', () => {
     page.layout.letter = 20;
     page.notify();
     expect(least()).toBe(`${80 + 36 + 2 * request}px`);
+    expect(line()).toBe(least());
     page.layout.letter = 10;
     page.notify();
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(() => expect(onLine()).toEqual(['More actions, 2', 'Request more information']));
     expect(least()).toBe(`${36 + 110}px`);
+    expect(line()).toBe(`${36 + request}px`);
     // A single action has no "⋯".
     rerender(<Page items={[action('Countersignature', { emphasis: 'primary' })]} />);
     expect(least()).toBe('160px');
+    expect(line()).toBe('160px');
     rerender(<Page items={[]} />);
     expect(least()).toBe('');
+    expect(line()).toBe('');
   });
 
   it('the width of all the actions, and of the ones in view, has a gap between each two, and none after the last', () => {

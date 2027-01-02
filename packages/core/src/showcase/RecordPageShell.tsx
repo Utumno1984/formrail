@@ -6,6 +6,7 @@
 // Spec §1.4: the editor is mounted already hydrated (`key` per record + `baseline` at mount); a fetch in flight is
 // a loading state, never an editor that is hydrated afterwards (no render with empty values before the data).
 import { useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import type { ActionBarAction } from '../action-bar/ActionBar';
 import { Button } from '../button/Button';
 import { ConfirmDialog } from '../confirm-dialog/ConfirmDialog';
 import { useConfirmDialog, type ConfirmOptions } from '../confirm-dialog/use-confirm-dialog';
@@ -19,6 +20,7 @@ import { useFocusFirstInvalidField } from '../object-page/use-focus-first-invali
 import { useObjectPageForm, type UseObjectPageFormReturn } from '../object-page/use-object-page-form';
 import { MessageStrip } from '../message-strip/MessageStrip';
 import { NOTICE_CAP_VAR, useNoticeCap } from './notice-cap';
+import { RecordActions } from './RecordActions';
 import { RecordAppContext, type RelatedRecords } from './record-app-context';
 import { capitalize, type RecordModule } from './record-module';
 import { RecordNotFoundError, type RecordStore } from './record-store';
@@ -62,7 +64,7 @@ export interface RecordEditorAddons<V> {
    */
   notice?: ReactNode;
   /** More header actions, after the editor's own. */
-  actions?: ReactNode;
+  actions?: readonly ActionBarAction[];
   /** A help text for the Field of a form path (`dueDate`, `lineItems.1.quantity`), linked with `aria-describedby`. */
   fieldHelp?: (path: string) => ReactNode;
   /** Replaces the `reviewSave` prop. */
@@ -515,6 +517,22 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
     onDeleteDone?.();
   }, [deleted, onDeleteDone]);
 
+  const headerActions: readonly ActionBarAction[] = [
+    ...(onDelete
+      ? [
+          {
+            id: 'delete',
+            label: 'Delete',
+            tone: 'danger' as const,
+            // With a reason the action keeps the focus, which its dialog gives back to it.
+            disabledReason: form.isSaving ? 'Wait for the save to finish.' : deleteBusy && `The ${noun.one} is being deleted.`,
+            onSelect: remove,
+          },
+        ]
+      : []),
+    ...(addons.actions ?? []),
+  ];
+
   // The save error, when there is one, wins over the summary (`||`, not `??`).
   const problem =
     errorText(form.saveError) ||
@@ -553,15 +571,11 @@ export function RecordEditor<T extends { id: string }, V extends object, D>({
             status={record ? definition.status?.(form.baseline) : undefined}
             back={{ label: 'Back to list', onNavigate: leave }}
             actions={
-              <>
-                {record && onDelete ? (
-                  <Button variant="secondary" onClick={remove} aria-disabled={form.isSaving || deleteBusy || undefined}>
-                    Delete
-                  </Button>
-                ) : null}
-                {record && HeaderActions ? <HeaderActions form={form} record={record} saveRecord={saveRecord} /> : null}
-                {addons.actions}
-              </>
+              !record ? undefined : HeaderActions ? (
+                <HeaderActions form={form} record={record} saveRecord={saveRecord} actions={headerActions} />
+              ) : (
+                <RecordActions items={headerActions} />
+              )
             }
           />
           <ObjectPageFooter

@@ -85,30 +85,41 @@ const expected: Record<string, string> = {
     'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
     'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
   'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
+  'rop-op-frame': 'relative flex flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky',
   // The Object Page header (#1185): its pinned, condensed and phone rules, and the title of a section.
   'rop-op-header':
-    'data-object-page-pinned:sticky ' +
-    'data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
+    'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +
     'data-object-page-pinned:z-rop-sticky print:static! data-object-page-edge:after:absolute ' +
     'data-object-page-edge:after:inset-x-0 data-object-page-edge:after:bottom-0 data-object-page-edge:after:border-b ' +
     'data-object-page-edge:after:border-rop-border print:after:hidden! not-print:data-object-page-condensed:grid ' +
     'not-print:data-object-page-condensed:h-(--rop-object-page-header-reserved) ' +
     'not-print:data-object-page-condensed:grid-cols-[minmax(0,1fr)_fit-content(50%)] ' +
-    'not-print:data-object-page-condensed:items-stretch ' +
-    '[&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)] ' +
+    'not-print:data-object-page-condensed:items-stretch [&:has(>*+:not(:empty))]:[--rop-object-page-header-lead:--spacing(1)] ' +
     '[&:has(.rop-op-actions)]:[container:rop-op-header/inline-size] ' +
     '[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-2rem)] ' +
     'sm:[&:has(.rop-op-actions)]:[contain-intrinsic-inline-size:calc(100vw-3rem)] ' +
     '[&:has(.rop-op-actions)]:[--rop-object-page-header-gap:0.75rem] ' +
     'sm:[&:has(.rop-op-actions)]:[--rop-object-page-header-gap:1rem] ' +
-    '[&:has(.rop-op-actions)]:[--rop-object-page-title-least:5rem] ' +
-    '[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-least:7rem] ' +
-    '[&:has(.rop-op-actions)]:[--rop-object-page-one-row:max(16rem,var(--rop-overflow-least,0px)+var(--rop-object-page-header-gap)+var(--rop-object-page-title-least)-1rem)] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-header-rows:calc((var(--rop-object-page-header-cap,0px)-4.25rem-16px)*9999)] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-title-least:calc(5rem+clamp(0px,var(--rop-object-page-header-rows),3.5rem))] ' +
+    '[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-least:calc(7rem+clamp(0px,var(--rop-object-page-header-rows),3.5rem))] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-actions-ask:calc(max(var(--rop-overflow-least,0px),min(var(--rop-object-page-actions-line,0px),var(--rop-object-page-header-rows)))+var(--rop-object-page-header-gap))] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-header-line:100cqi] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-title-ask:min(100cqi-1px,max(var(--rop-object-page-title-least)-3rem+clamp(0px,var(--rop-object-page-header-rows),2rem),min(var(--rop-object-page-title-least),100cqi-var(--rop-object-page-actions-ask)),min((16rem-100cqi)*9999,var(--rop-object-page-header-rows))))] ' +
+    'sm:[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-pad:2rem] ' +
+    'max-sm:[&:has(.rop-op-actions)]:[--rop-object-page-subtitle-least:0px] ' +
+    'max-sm:[&:has(.rop-op-actions)]:[--rop-object-page-subtitle-air:max(0px,20px-1rem)] ' +
+    'max-sm:[&:has(.rop-op-actions)]:[--rop-object-page-beside:calc(100cqi-var(--rop-object-page-actions-line,0px)-var(--rop-object-page-header-gap))] ' +
     'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:gap-x-0 ' +
-    'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:grid-cols-[minmax(max(min(var(--rop-object-page-title-least),100%-var(--rop-overflow-least,0px)-var(--rop-object-page-header-gap)),min((var(--rop-object-page-one-row)-100%)*9999,100%)),1fr)_auto]',
+    'not-print:data-object-page-condensed:[&:has(.rop-op-actions)]:grid-cols-[minmax(max-content,1fr)_minmax(1px,auto)]',
   'rop-op-header-identity':
-    'flex-[9999_1_content] max-sm:w-full sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
+    'flex-[9999_1_content] max-sm:w-full max-sm:[&:has(+*_[data-rop-overflow-more]:only-child)>:first-child]:min-w-full ' +
+    'max-sm:[&:has(+*_[data-rop-overflow-more]:only-child)>:first-child]:max-w-[max(8rem,(16rem-100cqi)*9999)] ' +
+    'sm:flex-[1_1_16rem] not-print:[&:is([data-object-page-condensed]_*)]:pb-0 ' +
     'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)]:min-w-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask)-0.1px)*9999,100cqi)] ' +
+    'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:min-w-full ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:max-w-[calc(min(var(--rop-object-page-title-ask),max(1px,(var(--rop-object-page-header-row,99rem)-2rem-16px)*9999))-var(--rop-object-page-title-pad,0px))]! ' +
     'sm:[&:has(>*>.rop-op-header-lead)]:basis-88 sm:[&:has(+*_.rop-op-actions)]:basis-[content]! ' +
     'sm:[&:has(+*_.rop-op-actions)>*]:min-w-full ' +
     'sm:[&:has(+*_.rop-op-actions)>*]:max-w-[max(16rem,(var(--rop-object-page-actions-all,0px)+17rem-100cqi)*9999)] ' +
@@ -120,14 +131,13 @@ const expected: Record<string, string> = {
     'not-print:max-sm:[&:is([data-object-page-condensed]_*)]:min-h-7 [&:is([data-object-page-pinned]>*>*)]:sticky ' +
     '[&:is([data-object-page-pinned]>*>*)]:-top-2 [&:is([data-object-page-pinned]>*>*)]:z-rop-sticky print:static! ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:absolute [&:is([data-object-page-pinned]>*>*)]:before:inset-x-0 ' +
+    'max-sm:[&:is([data-object-page-pinned]>*>*)]:before:end-[calc(100%-var(--rop-object-page-header-line,100%))] ' +
     '[&:is([data-object-page-pinned]>*>*)]:before:-top-4 [&:is([data-object-page-pinned]>*>*)]:before:-bottom-1 ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky ' +
-    '[&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface print:before:hidden! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
+    '[&:is([data-object-page-pinned]>*>*)]:before:-z-rop-sticky [&:is([data-object-page-pinned]>*>*)]:before:bg-rop-surface ' +
+    'print:before:hidden! not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap sm:not-print:[&:has(>.rop-op-header-lead)]:ps-8 ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(>.rop-op-header-lead)]:ps-8 ' +
-    '' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(var(--rop-object-page-one-row,0px)-100cqi)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
+    'not-print:[&:is([data-object-page-condensed]_*)]:pb-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask,0px)-0.1px)*9999,var(--rop-object-page-header-row,0px)-1.75rem)]',
   'rop-op-header-title':
     'max-sm:[&:is(h1)]:text-rop-title-md ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*)]:text-rop-title-sm ' +
@@ -159,48 +169,49 @@ const expected: Record<string, string> = {
     'bg-transparent p-0 [.rop-op-header-lead~&]:start-7 ' +
     'not-print:[&:is([data-object-page-condensed]_*,:focus)]:block!',
   'rop-op-header-status':
+    'max-sm:[&:is([data-object-page-condensed=row]_*)]:-ms-3 max-sm:[&:is([data-object-page-condensed=row]_*)]:w-0 ' +
     "not-print:max-sm:[&:is([data-object-page-condensed='']_*):not(:focus-within,:has(:is([aria-haspopup],[role=combobox])[aria-expanded=true]))]:sr-only " +
     'not-print:[&:is([data-object-page-condensed]_*)]:max-w-[max(50%,100%-5.75rem)] ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:truncate',
+    'not-print:[&:is([data-object-page-condensed]_*)]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)]:truncate',
   'rop-op-header-subtitle':
-    'max-sm:max-w-full max-sm:[&:not(:has(*))]:-me-80! max-sm:before:block max-sm:before:w-48 ' +
-    "max-sm:before:max-w-full max-sm:before:content-[''] max-sm:[&:not(:has(*))]:before:w-128 " +
-    'not-print:[&:is([data-object-page-condensed]_*)]:absolute ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:me-0! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:top-0 ' +
+    'max-sm:[&:is(:has(.rop-op-actions)>*>*)]:w-fit ' +
+    'max-sm:[&:is(:has(.rop-op-actions)>*>*)]:min-w-[clamp(0px,(100%-100cqi+1px)*9999,100cqi+1px)] ' +
+    'max-sm:max-w-[var(--rop-object-page-header-line,100%)] max-sm:me-[calc(-1*var(--rop-object-page-header-line,0px))]! ' +
+    'max-sm:[&:not(:has(*))]:me-[calc(-1*var(--rop-object-page-header-line,20rem))]! max-sm:before:block ' +
+    'max-sm:before:w-[var(--rop-object-page-subtitle-least,12rem)] ' +
+    'max-sm:before:pt-[clamp(0px,min(100%-var(--rop-object-page-beside,0px)-0.5px,100cqi+0.5px-100%)*9999,var(--rop-object-page-subtitle-air,0px))] ' +
+    "max-sm:before:max-w-full max-sm:before:content-[''] " +
+    'max-sm:[&:not(:has(*))]:before:w-[var(--rop-object-page-subtitle-least,32rem)] ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:absolute not-print:[&:is([data-object-page-condensed]_*)]:inset-x-4 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:me-0! not-print:[&:is([data-object-page-condensed]_*)]:top-0 ' +
     'sm:not-print:[&:is(:has(>.rop-op-header-lead)+*)]:ms-8!',
   'rop-op-header-actions':
     'empty:hidden flex-[1_0_auto] max-w-full self-start! h-auto! min-h-0! ' +
     'max-sm:[&>:not(hr,[role=separator],[aria-hidden=true],:is([aria-label],[aria-labelledby]):has(>svg,>img):not(:has(>:not(svg,img,[hidden]))))]:grow ' +
     'sm:ml-auto sm:flex-none [&:is([data-object-page-pinned]>*)]:sticky [&:is([data-object-page-pinned]>*)]:-top-2 ' +
-    'print:static! not-print:[&:is([data-object-page-condensed]_*)]:-top-3! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
+    'max-sm:[&:is([data-object-page-pinned]>*):has(.rop-op-actions)]:z-rop-sticky print:static! ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:-top-3! not-print:[&:is([data-object-page-condensed]_*)]:box-content ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:h-[var(--rop-object-page-header-row,min-content)]! ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:max-w-none ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:-m-1 not-print:[&:is([data-object-page-condensed]_*)]:max-w-none ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:flex-nowrap ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:overflow-x-auto ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 ' +
-    'not-print:[&:is([data-object-page-condensed]_*)>*]:min-w-min ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:overflow-y-hidden not-print:[&:is([data-object-page-condensed]_*)]:p-1 ' +
+    'not-print:[&:is([data-object-page-condensed]_*)>*]:shrink-0 not-print:[&:is([data-object-page-condensed]_*)>*]:min-w-min ' +
     'not-print:[&:is([data-object-page-condensed]_*)>*]:[overflow-wrap:break-word] ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:pointer-events-none ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:z-rop-sticky ' +
-    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:ms-[clamp(-100cqi-0.25rem,(100cqi-var(--rop-object-page-one-row))*9999+var(--rop-object-page-header-gap)-0.25rem,var(--rop-object-page-header-gap)-0.25rem)]',
+    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:ms-[max(clamp(100%-100cqi-0.25rem,(100%-var(--rop-object-page-actions-ask)+0.1px)*9999,var(--rop-object-page-header-gap)-0.25rem),var(--rop-object-page-header-gap)-0.25rem-100%*9999)]',
   'rop-op-actions':
-    'pointer-events-auto [&>button]:pointer-events-auto min-w-0! grow-0! shrink! items-stretch! justify-end ' +
-    '[&:has(>:nth-child(3))]:flex-wrap! [&>button]:relative [&>button]:min-h-0! [&>button]:min-w-min! [&>button]:whitespace-normal! ' +
-    '[&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] [&>button:not([data-rop-overflow-more])]:shrink ' +
+    'pointer-events-auto [&>button]:pointer-events-auto sm:[&:not([data-object-page-condensed]_*)]:w-auto min-w-0! grow-0! ' +
+    'shrink! items-stretch! justify-end [&:has(>:nth-child(3))]:flex-wrap! [&>button]:relative [&>button]:min-h-0! ' +
+    '[&>button]:min-w-min! [&>button]:whitespace-normal! [&>button]:[overflow-wrap:var(--rop-overflow-wrap,anywhere)] ' +
+    '[&>button:not([data-rop-overflow-more])]:shrink ' +
     '[&>button:not([data-rop-overflow-more])]:px-[clamp(0.25rem,(100cqi-var(--rop-overflow-least,0px)-1px)/2+0.875rem,0.875rem)] ' +
     'max-sm:[&>button:not([data-rop-overflow-more])]:grow pointer-coarse:[&>button]:after:absolute ' +
     'pointer-coarse:[&>button]:after:-inset-[5px] [&>[data-rop-overflow-more]]:h-auto ' +
-    '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! ' +
-    '[&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] [&>[data-rop-overflow-more]>svg]:size-6 ' +
-    'print:[&>[data-rop-overflow-more]]:hidden ' +
-    'not-print:[&:is([data-object-page-condensed]_*)]:pt-[clamp(0px,(var(--rop-object-page-one-row)-100cqi)*9999,2rem)] ' +
+    '[&>[data-rop-overflow-more]]:min-h-[calc(--spacing(5)+16px)]! [&>[data-rop-overflow-more]]:w-[calc(--spacing(5)+16px)] ' +
+    '[&>[data-rop-overflow-more]>svg]:size-6 print:[&>[data-rop-overflow-more]]:hidden ' +
+    'not-print:[&:is([data-object-page-condensed]_*)]:pt-[clamp(0px,(100%-100cqi+2px)*9999,2rem)] ' +
     'not-print:[&:is([data-object-page-condensed]_*)]:pointer-events-none',
   'rop-op-header-share':
     'invisible absolute start-0 top-0 h-0 w-[calc((100%-2rem)*0.4)] sm:w-[calc((100%-3rem)*0.4)]',

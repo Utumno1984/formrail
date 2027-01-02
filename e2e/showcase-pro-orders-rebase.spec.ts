@@ -684,10 +684,12 @@ test.describe('Pro showcase, sales orders: focus not obscured by the notice (WCA
       await page.setViewportSize(viewport);
       await openOrder(page);
       await delivery(page).fill('2026-07-01');
-      // Keyboard navigation to the button (Tab from the previous header action): its focus indicator is shown, and
-      // it was whole in view when it received the focus (what SC 2.4.11 asks).
-      await page.getByRole('button', { name: 'Delete' }).focus();
+      // Keyboard navigation to the button (the actions are a toolbar: Tab to it, then the arrow): its focus indicator is
+      // shown, and it was whole in view when it received the focus (what SC 2.4.11 asks).
+      await page.getByRole('button', { name: 'Back to list' }).focus();
       await page.keyboard.press('Tab');
+      await expect(page.getByRole('button', { name: 'More actions, 1' })).toBeFocused();
+      await page.keyboard.press('ArrowRight');
       const simulate = page.getByRole('button', { name: 'Simulate server update' });
       await expect(simulate).toBeFocused();
       // What the user sees after the Tab: the page's own clearance of the focused control has run (see `settle`).

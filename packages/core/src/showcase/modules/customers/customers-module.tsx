@@ -5,8 +5,8 @@
 // with an archived state. Everything here belongs to customers only; the flow is the shell's. Customers are not
 // created nor deleted here: they are archived (status "Archived", then Save) and restored ("Restore" in the header).
 // Not exported by the package.
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Button } from '../../../button/Button';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ActionBarAction } from '../../../action-bar/ActionBar';
 import { Combobox } from '../../../combobox/Combobox';
 import { Field } from '../../../field/Field';
 import { Input } from '../../../input/Input';
@@ -35,6 +35,7 @@ import { ObjectPageSection } from '../../../object-page/ObjectPageSection';
 import { Select } from '../../../select/Select';
 import { StatusBadge } from '../../../status-badge/StatusBadge';
 import { createCustomerStore, type StoredCustomer } from '../../customer-store';
+import { RecordActions } from '../../RecordActions';
 import type { RecordHeaderActionsProps, RecordModule, RecordSectionsProps } from '../../record-module';
 import { helpProps } from '../field-help';
 import { CustomerContacts } from './CustomerContacts';
@@ -238,13 +239,13 @@ function CustomerSections({ form, record, help, savingLock }: RecordSectionsProp
  * failure keeps the customer archived, says so and keeps the focus on the button. Once restored the button is gone:
  * the focus goes to the first field, "Name", and a live region says the customer was restored.
  */
-function CustomerHeaderActions({ form, record, saveRecord }: RecordHeaderActionsProps<StoredCustomer, CustomerValues>) {
+function CustomerHeaderActions({ form, record, saveRecord, actions }: RecordHeaderActionsProps<StoredCustomer, CustomerValues>) {
   const archived = form.baseline.status === 'archived';
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [restored, setRestored] = useState(0);
-  // The page the button belongs to, kept at the click: once restored the button is gone, the fields are still there.
-  const scopeRef = useRef<HTMLElement | null>(null);
+  // Always in the header of the page whose fields get the focus.
+  const messageRef = useRef<HTMLSpanElement | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -254,7 +255,7 @@ function CustomerHeaderActions({ form, record, saveRecord }: RecordHeaderActions
   }, []);
   useEffect(() => {
     if (restored === 0) return;
-    scopeRef.current?.querySelector<HTMLElement>('[data-rop-name="name"]')?.focus();
+    messageRef.current?.closest('[data-object-page-scroller]')?.querySelector<HTMLElement>('[data-rop-name="name"]')?.focus();
   }, [restored]);
   // A Save that archived the customer (its saved status turned archived on this page, never at mount): said in the
   // same live region, since every field just became disabled under the user.
@@ -264,10 +265,8 @@ function CustomerHeaderActions({ form, record, saveRecord }: RecordHeaderActions
     wasArchived.current = archived;
   }, [archived, record.code]);
 
-  const restore = async (event: MouseEvent<HTMLButtonElement>) => {
-    // `aria-disabled` does not block a click.
+  const restore = async () => {
     if (busy || form.isSaving || !archived) return;
-    scopeRef.current = event.currentTarget.closest<HTMLElement>('[data-object-page-scroller]');
     setBusy(true);
     setMessage(null);
     try {
@@ -283,15 +282,19 @@ function CustomerHeaderActions({ form, record, saveRecord }: RecordHeaderActions
     }
   };
 
+  const own: ActionBarAction = {
+    id: 'restore',
+    label: busy ? 'Restoring…' : 'Restore',
+    emphasis: 'primary',
+    // Its text says that it runs. The shape of an `actionStatus` would make it 22px wider still, next to a title that has no more room on a phone.
+    disabledReason: busy ? 'The customer is being restored.' : form.isSaving && 'Wait for the save to finish.',
+    onSelect: () => void restore(),
+  };
   return (
     <>
-      {archived ? (
-        <Button variant="primary" onClick={restore} aria-disabled={busy || form.isSaving || undefined}>
-          {busy ? 'Restoring…' : 'Restore'}
-        </Button>
-      ) : null}
+      <RecordActions items={archived ? [own, ...actions] : actions} />
       {/* Always mounted: the text changes after mount, so it is announced. The error is shown too. */}
-      <span role="status" className={message?.error ? 'text-rop-error' : 'sr-only'}>
+      <span ref={messageRef} role="status" className={message?.error ? 'text-rop-error' : 'sr-only'}>
         {message?.text ?? ''}
       </span>
     </>

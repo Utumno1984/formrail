@@ -424,7 +424,7 @@ describe('Record editing integrity, customers: archived on the server while open
     expect(footer()).toBeNull();
   }, 30_000);
 
-  it('the focus elsewhere (on a button) when the archiving lands: it stays there', async () => {
+  it('the focus elsewhere (on a header action) when the archiving lands: it stays among the actions', async () => {
     const { store } = renderCustomer();
     await opened();
     await retype(textbox('City'), 'Modena');
@@ -432,7 +432,10 @@ describe('Record editing integrity, customers: archived on the server while open
     simulate.focus();
     await serverUpdate(store, serverChangeOf('archive'));
     expect(archivedStrip()).not.toBeNull();
-    expect(simulate).toHaveFocus();
+    // "Restore" is now the main action, and no other one has room here (no layout): the button went behind "⋯" with the
+    // focus on it, which has it now. Not the message, not the page.
+    expect(simulate).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More actions, 1' })).toHaveFocus();
   }, 30_000);
 
   it('archived while my save is in flight: my save landed first, then the archiving; nothing unsaved', async () => {

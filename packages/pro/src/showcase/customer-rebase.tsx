@@ -10,7 +10,7 @@
 // copied) and can no longer be saved: the server of this showcase refuses a write to an archived customer other than
 // "Restore" (`withArchivedGuard`). The choices of a conflict still open are no longer offered then.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { MessageStrip, Button } from '@formrail/core';
+import { MessageStrip } from '@formrail/core';
 import { deepEqual } from '../../../core/src/object-page/equal';
 import type { CustomerStore, StoredCustomer } from '../../../core/src/showcase/customer-store';
 import type { CustomerValues } from '../../../core/src/showcase/modules/customers/customer-form';
@@ -333,11 +333,7 @@ export function useCustomerRebase({ form, record, store, toValues, scrollerRef }
 
   return {
     notice,
-    actions: options.simulateServerUpdate ? (
-      <Button variant="secondary" onClick={simulate}>
-        Simulate server update
-      </Button>
-    ) : null,
+    actions: options.simulateServerUpdate ? [{ id: 'simulate', label: 'Simulate server update', onSelect: simulate }] : [],
     fieldHelp,
     reviewSave,
   };

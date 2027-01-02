@@ -207,11 +207,16 @@ save-bar**, a **dirty-guard** (warning before leaving with unsaved changes), a *
   again. "⋯" does not show the status of an action behind it.
   From 640px the header is never taller than with the same actions as buttons: where those would all be beside the title, so are
   these; where they would be under it, these are beside it only when the title and the status fit on one line there. The header
-  knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the title keeps
-  5rem, the actions the rest, wrapped between words and with no sideways scroll. "⋯" is always whole: when the longest word of the
-  main action asks for more (`--rop-overflow-least`, written after every split), the title gives up 1rem, then it goes on a line of its
-  own above the actions, as with a header narrower than 16rem (text at 200% on a phone); a word longer than that whole row takes
-  some of the padding of its button, and only then is broken. While the menu is open the actions stay where they are when the
+  knows from `--rop-object-page-actions-all`, the width of all the actions, written at every measure. In the condensed row the actions
+  are beside the title on one line, no label wrapped, with no sideways scroll. The title goes on a line of its own above them only when it would be cut there
+  with less than 7.5rem (in a header narrower than 16rem, text at 200% on a phone, whenever it would be cut) or a label would wrap
+  (`--rop-object-page-actions-line`, the natural width of the actions in view, written after every split): a short title that is whole stays in the row.
+  The status does not count: on a phone it is out of sight there. The second row is taken only when it fits, with the Anchor Bar, in the 40% that
+  can be pinned (`--rop-object-page-header-cap`, written by the page from the height of the window and of the bar alone, so that it cannot feed back):
+  otherwise a label wraps and the title gives up to 2rem first, and the bar stays pinned. "⋯" is always whole: a
+  word longer than that whole row (`--rop-overflow-least`) takes some of the padding of its button, and only then is broken. On a phone
+  "⋯" alone (only destructive actions) is beside the title, however long, in a header of 16rem or more, and the subtitle has the whole width of the header, under
+  the actions too, 4px below them when it reaches them. While the menu is open the actions stay where they are when the
   header gets narrower: with more than the main one beside "⋯", the title leaves them the row before a label wraps, and the ones that do not
   fit in it go on a second row, whole. A press that closes the menu is followed by the new split 400ms after the last click, so that
   a double click is always on one action; at once when the pressed action is gone, and then no action takes a click for 400ms.

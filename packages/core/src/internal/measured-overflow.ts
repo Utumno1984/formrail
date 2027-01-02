@@ -117,10 +117,11 @@ function measure(container: HTMLElement, given?: Element | null): OverflowMeasur
  * The least room of the line as it is, whatever could still leave it: with one item, its longest word and the trigger;
  * with more, their natural width, as they go on more rows before a label wraps.
  */
-function leastOf(container: HTMLElement, line: OverflowMeasure, given: boolean): number {
-  const { widths, more } = line.widths.length > 1 ? line : itemsOf(container, 'min-content', given);
-  return (more ? [...widths, more] : widths).reduce((sum, width) => sum + width + line.gap, -line.gap);
-}
+const leastOf = (container: HTMLElement, line: OverflowMeasure, given: boolean) =>
+  lengthOf(line.widths.length > 1 ? line : { ...itemsOf(container, 'min-content', given), gap: line.gap });
+
+/** The items on the line and the trigger, if there, one after the other. */
+const lengthOf = ({ widths, more, gap }: Omit<OverflowMeasure, 'room'>) => (more ? [...widths, more] : widths).reduce((sum, width) => sum + width + gap, -gap);
 
 const sameList = (a: readonly number[], b: readonly number[]) =>
   a.length === b.length && a.every((value, index) => Math.abs(value - b[index]!) <= TOLERANCE);
@@ -204,9 +205,10 @@ export interface MeasuredOverflowOptions extends OverflowRules {
   roomOf?: (container: HTMLElement) => Element | null;
   /**
    * Told after every split, and while it is `frozen` when an item changes: the last measure with all the items on the page,
-   * the same for the same items, whatever the room, and `least`, the least room of the line as it is now (see `leastOf`).
+   * the same for the same items, whatever the room; `least`, the least room of the line as it is now (see `leastOf`); and
+   * `line`, how wide that line is when no label wraps.
    */
-  onMeasure?: (measure: OverflowMeasure, least: number) => void;
+  onMeasure?: (measure: OverflowMeasure, least: number, line: number) => void;
   /** Room to spare, in px, for an item to come back to the line (see `splitWithSlack`). */
   slack?: number;
   /** What goes into the menu before the first measure (on a server). */
@@ -246,7 +248,7 @@ export function useMeasuredOverflow({ containerRef, menuRef, leastRef, count, si
     if (!enabled) setSplit(null);
     if (!enabled || !container) return;
     const { count: items, initial: first, primary: main, slack: spare, rules: current } = input.current;
-    const tell = (line: OverflowMeasure) => full.current && input.current.onMeasure?.(full.current.measure, leastOf(container, line, !!given.current));
+    const tell = (line: OverflowMeasure) => full.current && input.current.onMeasure?.(full.current.measure, leastOf(container, line, !!given.current), lengthOf(line));
     if (input.current.frozen) {
       // The items on the line can change all the same. Not what a resize is compared with: one that came meanwhile counts later.
       tell(measure(container, given.current));

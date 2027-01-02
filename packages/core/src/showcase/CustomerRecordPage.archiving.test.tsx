@@ -233,7 +233,7 @@ describe('Restore, as a component: never while a save is in flight (#523)', () =
       reset: vi.fn(),
     } as unknown as UseObjectPageFormReturn<CustomerValues>;
     const saveRecord = vi.fn(async (r: typeof record) => r);
-    render(<HeaderActions form={form} record={record} saveRecord={saveRecord} />);
+    render(<HeaderActions form={form} record={record} saveRecord={saveRecord} actions={[]} />);
     const restore = screen.getByRole('button', { name: 'Restore' });
     expect(restore).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(restore);

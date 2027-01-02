@@ -130,8 +130,8 @@ export interface ActionBarInternalProps {
   /** The element whose width is the room of the bar (higher in the page than the bar, and there as long as it is), and the room to spare for an action to come back (see `useMeasuredOverflow`). */
   roomOf?: (bar: HTMLElement) => Element | null;
   slack?: number;
-  /** Told the natural widths of all the actions, and the least room of the line as it is, with the menu open too (see `useMeasuredOverflow`). */
-  onMeasure?: (measure: OverflowMeasure, least: number) => void;
+  /** Told the natural widths of all the actions, and the least room and the natural width of the line as it is, with the menu open too (see `useMeasuredOverflow`). */
+  onMeasure?: (measure: OverflowMeasure, least: number, line: number) => void;
   /** The button of the menu is its icon alone, with this name: given how many actions are in the menu. */
   moreName?: (count: number) => string;
   /** What the menu opens as, asked at each opening and kept until the next. The rows of a `sheet` are at least 44px tall, under a mouse too. */
