@@ -1236,10 +1236,10 @@ describe('PickerSheet', () => {
 
   describe('a double tap on the field: the panel comes under the second tap', () => {
     const PLACE = [100, 100] as const;
-    /** What a pointer does at a time and a place. `false`: its default was prevented. */
+    /** What a pointer does at a time and a place. `false`: its default was prevented. Later than the clock of the page, which the Sheet reads. */
     const send = (type: string, el: Element, timeStamp: number, [clientX, clientY]: readonly [number, number], init: object = {}) => {
       const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY, detail: type === 'click' ? 1 : 0 });
-      for (const [key, value] of Object.entries({ timeStamp, pointerId: 7, isPrimary: true, pointerType: 'touch', ...init })) Object.defineProperty(event, key, { value });
+      for (const [key, value] of Object.entries({ timeStamp: 1e8 + timeStamp, pointerId: 7, isPrimary: true, pointerType: 'touch', ...init })) Object.defineProperty(event, key, { value });
       return fireEvent(el, event);
     };
     const tap = (el: Element, time: number, place: readonly [number, number] = PLACE, init?: object) => {
@@ -1283,8 +1283,7 @@ describe('PickerSheet', () => {
       // A tap of its own.
       expect(tap(rome, time + 600, PLACE, { pointerType })).toEqual(DONE);
       expect(pressed).toHaveBeenCalledTimes(1);
-      // After the opening by the clock of the page too, which the Sheet reads.
-      tap(backdrop, 1e9, [300, 10], { pointerType });
+      tap(backdrop, time + 700, [300, 10], { pointerType });
       await act(() => new Promise((resolve) => setTimeout(resolve)));
       expect(isOpen()).toBe(false);
     });

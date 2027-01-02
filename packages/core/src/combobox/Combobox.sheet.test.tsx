@@ -129,7 +129,7 @@ describe('Combobox in the sheet', () => {
     fireEvent.paste(search());
     fireEvent.cut(search());
     // React makes its `onBeforeInput` from this one.
-    fireEvent(search(), Object.assign(new Event('textInput', { bubbles: true }), { data: 'p' }));
+    fireEvent.keyPress(search(), { key: 'p', charCode: 112 });
     expect(screen.getAllByRole('option')).toHaveLength(3);
     expect(container.querySelector('form')).toHaveAttribute('data-dirty', 'false');
     expect(heard).toEqual([]);

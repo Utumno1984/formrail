@@ -131,7 +131,7 @@ const KEPT = {
 export const isCharacter = ({ key, ctrlKey, altKey, metaKey }: KeyboardEvent) =>
   key.length === 1 && key !== ' ' && !metaKey && ctrlKey === altKey;
 
-/** The press that opened the last panel, then each one of the same series: a double tap, and a third. Not for a key. */
+/** The press that opened the last panel, then each one of the same series: a double tap, and a third. A key has no place, and no press is second to it. */
 let opening: Tap | undefined;
 
 /** The panel has come under the finger, or the page above it: that press is still for the field. */
@@ -152,7 +152,7 @@ export function openInGesture(
   target: RefObject<HTMLElement | null>,
   field: RefObject<HTMLElement | null>,
 ): void {
-  opening = nativeEvent.type === 'click' ? (nativeEvent as MouseEvent) : undefined;
+  opening = nativeEvent as MouseEvent;
   field.current?.focus({ preventScroll: true });
   flushSync(open);
   target.current?.focus({ preventScroll: true });
@@ -309,7 +309,7 @@ function watchPress(panel: HTMLElement, press: Press, onTaken: () => void) {
     pressed.set(control, undefined);
     if (control) return;
     for (const near of panel.querySelectorAll(TABBABLE)) {
-      if (!pressed.has(near) && controlOf(near) === near && !near.matches('[role="option"]')) pressed.set(near, near.getBoundingClientRect());
+      if (!pressed.has(near) && !near.matches('[role="option"]')) pressed.set(near, near.getBoundingClientRect());
     }
   };
   const isPressed = (control: Element | null) => {
