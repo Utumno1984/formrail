@@ -56,6 +56,7 @@ const meta = {
     trailingIcon: { control: false },
     pressed: { control: 'inline-radio', options: [undefined, false, true] },
     pressedIcon: { control: false },
+    labelDisplay: { control: 'inline-radio', options: ['visible', 'auto'] },
     children: { control: 'text' },
   },
   args: { variant: 'secondary', size: 'md', disabled: false, disabledReason: '', children: 'Save', onClick: fn() },
@@ -71,7 +72,7 @@ export const Example: Story = {
 };
 
 /**
- * Controls: variant, size, disabled, label, `actionStatus`, `pressed` (`undefined`: not a toggle; for a toggle pick `secondary` or `ghost`). The play function drives what the Controls toggle: a
+ * Controls: variant, size, disabled, label, `labelDisplay` (`auto`: an icon alone with a mouse and no touch screen), `actionStatus`, `pressed` (`undefined`: not a toggle; for a toggle pick `secondary` or `ghost`). The play function drives what the Controls toggle: a
  * click reaches the Actions panel while enabled, and a disabled button receives neither focus from
  * Tab nor clicks. With `actionStatus` set to `pending` the button keeps the focus and the click runs nothing.
  */
@@ -140,6 +141,64 @@ export const DisabledReason: Story = {
     await userEvent.keyboard(' ');
     await expect(args.onClick).not.toHaveBeenCalled();
     await expect(exportButton).toHaveFocus();
+  },
+};
+
+const toolIcon = (d: string) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+    <path d={d} />
+  </svg>
+);
+const refreshIcon = toolIcon('M20 11a8 8 0 1 0-2 6M20 5v6h-6');
+const printIcon = toolIcon('M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z');
+const hideIcon = toolIcon('M4 4l16 16M10 6.2A9 9 0 0 1 21 12a14 14 0 0 1-2.4 3M6.5 7.5A14 14 0 0 0 3 12a9.6 9.6 0 0 0 13 5M10 10a3 3 0 0 0 4 4');
+
+/**
+ * `labelDisplay="auto"`: the tools of a page keep their label where a finger may need it, and become an icon with the label
+ * in a hint where every pointer is a mouse or a trackpad. The form follows the input, not the width of the window: resize it
+ * and nothing changes; emulate a phone and reload, and the text is there. The main action keeps its text always. The play
+ * function reads the form first, then checks the hint (compact), or that there is none (text), and that a press runs the action.
+ */
+export const AdaptiveLabel: Story = {
+  tags: ['visual'],
+  args: { labelDisplay: 'auto', variant: 'secondary', leadingIcon: hideIcon, children: 'Hide values' },
+  argTypes: { size: { control: 'radio', options: ['sm', 'md', 'lg'] }, asChild: { table: { disable: true } } },
+  render: (args) => {
+    const tool = { variant: args.variant, size: args.size, labelDisplay: args.labelDisplay, onClick: args.onClick } as ButtonProps;
+    return (
+      <div style={{ ...row, gap: 8, paddingTop: 48 }}>
+        <Button {...args} />
+        <Button {...tool} leadingIcon={refreshIcon}>
+          Refresh
+        </Button>
+        <Button {...tool} leadingIcon={printIcon} disabledReason="Nothing to print yet">
+          Print…
+        </Button>
+        <Button variant="primary" size={args.size as ButtonTextSize}>
+          New order
+        </Button>
+      </div>
+    );
+  },
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const page = within(canvasElement.ownerDocument.body);
+    const label = String(args.children);
+    const button = canvas.getByRole('button', { name: label });
+    const { width, height } = button.getBoundingClientRect();
+    const compact = Math.abs(width - height) < 1;
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    if (args.disabled || args.disabledReason) return;
+    if (compact) {
+      await expect(await page.findByRole('tooltip')).toHaveTextContent(label);
+      await expect(button).not.toHaveAccessibleDescription();
+      await userEvent.keyboard('{Escape}');
+    }
+    await expect(page.queryByRole('tooltip')).toBeNull();
+    await userEvent.keyboard('{Enter}');
+    await expect(args.onClick).toHaveBeenCalledTimes(1);
+    await expect(page.queryByRole('tooltip')).toBeNull();
   },
 };
 
