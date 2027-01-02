@@ -247,6 +247,7 @@ describe('RecordCrud (#519): the shell holds no word of a domain', () => {
 
   it('the shell files (every source file of the folder that is not a domain file) are the ones expected', () => {
     expect(shellFiles().sort()).toEqual([
+      'RecordActions.tsx',
       'RecordApp.tsx',
       'RecordCrud.tsx',
       'RecordListView.tsx',
