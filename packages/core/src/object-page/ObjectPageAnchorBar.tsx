@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, type MouseEvent, type RefObject } from 'react';
+import { SCROLL_EDGES_BOX, SCROLL_EDGES_LIST, useScrollEdges } from '../internal/scroll-edges';
 import { cn } from '../utils/cn';
 import { useObjectPageContext } from './ObjectPageContext';
 import {
@@ -57,6 +58,8 @@ export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }
     list.scrollLeft += (linkBox.left + linkBox.right) / 2 - (listBox.left + listBox.right) / 2;
   }, [activeId]);
 
+  const edges = useScrollEdges(listRef);
+
   const navigate = (event: MouseEvent<HTMLAnchorElement>, id: string) => {
     // Modified clicks keep their default (new tab, copy link...); the href is real.
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -83,24 +86,31 @@ export function ObjectPageAnchorBar({ label, barRef, pinnedHeight, belowHeader }
 
   return (
     <nav ref={barRef} aria-label={label} data-object-page-anchor-bar="" className={cn(anchorBarClass, belowHeader ? anchorBarBelowHeaderClass : anchorBarFirstClass)}>
-      <ul ref={listRef} className={anchorBarListClass}>
-        {sections.map(({ id, title }) => {
-          const active = id === activeId;
-          return (
-            <li key={id} className={anchorBarItemClass}>
-              <a
-                href={'#' + id}
-                data-section-id={id}
-                aria-current={active ? 'location' : undefined}
-                className={cn(anchorBarLinkClass, active ? anchorBarLinkActiveClass : anchorBarLinkIdleClass)}
-                onClick={(event) => navigate(event, id)}
-              >
-                {title}
-              </a>
-            </li>
-          );
-        })}
-      </ul>
+      <div className={SCROLL_EDGES_BOX}>
+        <ul ref={listRef} className={cn(anchorBarListClass, SCROLL_EDGES_LIST)}>
+          {sections.map(({ id, title }) => {
+            const active = id === activeId;
+            return (
+              <li key={id} className={anchorBarItemClass}>
+                <a
+                  href={'#' + id}
+                  data-section-id={id}
+                  aria-current={active ? 'location' : undefined}
+                  className={cn(anchorBarLinkClass, active ? anchorBarLinkActiveClass : anchorBarLinkIdleClass)}
+                  // From the keyboard only: clear of the indicators at the edges. A press must not move the link under the pointer.
+                  onFocus={({ currentTarget: link }) => {
+                    if (link.matches(':focus-visible')) link.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+                  }}
+                  onClick={(event) => navigate(event, id)}
+                >
+                  {title}
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+        {edges}
+      </div>
     </nav>
   );
 }
