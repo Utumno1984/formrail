@@ -200,7 +200,7 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*)>*]:[overflow-wrap:break-word] ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:pointer-events-none ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:z-rop-sticky ' +
-    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:ms-[max(clamp(100%-100cqi-0.25rem,(100%-var(--rop-object-page-actions-ask)+1px)*9999,var(--rop-object-page-header-gap)-0.25rem),var(--rop-object-page-header-gap)-0.25rem-100%*9999)]',
+    'not-print:[&:is([data-object-page-condensed]_*):has(.rop-op-actions)]:ms-[max(clamp(100%-100cqi-0.25rem,(100%-var(--rop-object-page-actions-ask)+0.1px)*9999,var(--rop-object-page-header-gap)-0.25rem),var(--rop-object-page-header-gap)-0.25rem-100%*9999)]',
   'rop-op-actions':
     'pointer-events-auto [&>button]:pointer-events-auto sm:[&:not([data-object-page-condensed]_*)]:w-auto min-w-0! grow-0! ' +
     'shrink! items-stretch! justify-end [&:has(>:nth-child(3))]:flex-wrap! [&>button]:relative [&>button]:min-h-0! ' +
