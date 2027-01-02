@@ -116,7 +116,13 @@ async function android() {
       await sleep(60);
       await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     },
-    type: async (text) => { shell(`input text ${text}`); return 'adb shell input text'; },
+    // `touch`: the keys of the keyboard of this image (portrait, 1080x2400), touched one by one.
+    type: async (text, log, touch) => {
+      const keys = { m: [860, 2025], a: [112, 1870], r: [379, 1715] };
+      if (!touch || [...text].some((c) => !keys[c])) { shell(`input text ${text}`); return 'adb shell input text'; }
+      for (const c of text) { shell(`input touchscreen swipe ${keys[c].join(' ')} ${keys[c].join(' ')} 60`); await sleep(250); }
+      return 'keys of the on-screen keyboard, touched';
+    },
     keyboardShown: async () => {
       const state = shell('dumpsys input_method');
       return /mInputShown=true/.test(state);
@@ -211,10 +217,17 @@ async function ios() {
     await wd('POST', `${s}/context`, { name: 'NATIVE_APP' });
     const close = await wd('POST', `${s}/elements`, { using: '-ios predicate string', value: "type == 'XCUIElementTypeButton' AND (name ==[c] 'close' OR label ==[c] 'close' OR name ==[c] 'xmark')" });
     console.log(`Safari tips to close: ${close.length}`);
-    for (const element of close) await wd('POST', `${s}/element/${Object.values(element)[0]}/click`, {});
+    for (const element of close) await wd('POST', `${s}/element/${Object.values(element)[0]}/click`, {}).catch((error) => console.log(`tip: ${error.message.slice(0, 200)}`));
     await wd('POST', `${s}/context`, { name: web });
   } catch (error) {
     console.log(`closing the Safari tip: ${error.message.slice(0, 300)}`);
+  }
+  // Whatever happened there, back to the page.
+  for (let i = 0; i < 20; i++) {
+    const contexts = await wd('GET', `${s}/contexts`).catch(() => []);
+    const web = contexts.find((c) => c !== 'NATIVE_APP');
+    if (web && (await wd('POST', `${s}/context`, { name: web }).then(() => evaluate('location.href')).catch(() => ''))) break;
+    await sleep(3000);
   }
   return {
     info: { browser: `Safari ${sim.ios} (version in the user agent)`, os: `iOS ${sim.ios}`, device: `Simulator, ${sim.name}` },
@@ -246,6 +259,12 @@ async function ios() {
     // The keys of the on-screen keyboard, touched one by one: `mobile: keys` has no effect on an iPhone.
     type: async (text, log) => inNative(async () => {
       const how = [];
+      // On its side the keyboard gives its keys in upright coordinates.
+      const [keyboard] = await find("type == 'XCUIElementTypeKeyboard'");
+      const frame = keyboard ? await wd('GET', `${s}/element/${keyboard}/rect`) : null;
+      const turned = !!frame && frame.height > frame.width;
+      const short = turned ? (await wd('GET', `${s}/window/rect`)) : null;
+      log('keyboard frame', JSON.stringify(frame), 'window', JSON.stringify(short));
       for (const letter of text) {
         const keys = await find(`type == 'XCUIElementTypeKey' AND (name ==[c] '${letter}' OR label ==[c] '${letter}')`);
         if (!keys.length) {
@@ -256,8 +275,10 @@ async function ios() {
           continue;
         }
         const r = await wd('GET', `${s}/element/${keys[0]}/rect`);
-        await execute('mobile: tap', [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
-        how.push(`${letter}: key touched at ${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`);
+        const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+        const [x, y] = turned ? [cy, Math.min(short.width, short.height) - cx] : [cx, cy];
+        await execute('mobile: tap', [{ x, y }]);
+        how.push(`${letter}: key touched at ${Math.round(x)},${Math.round(y)}`);
         await sleep(250);
       }
       log('typed', how.join('; '));
@@ -282,7 +303,11 @@ async function ios() {
         const buttons = await find("type == 'XCUIElementTypeButton' AND visible == 1 AND (name ==[c] 'done' OR label ==[c] 'done')");
         if (!buttons.length) return false;
         const r = await wd('GET', `${s}/element/${buttons[0]}/rect`);
-        await execute('mobile: tap', [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+        const w = await wd('GET', `${s}/window/rect`);
+        const short = Math.min(w.width, w.height);
+        const [cx, cy] = [r.x + r.width / 2, r.y + r.height / 2];
+        const turned = w.width > w.height && cy > short;
+        await execute('mobile: tap', [turned ? { x: cy, y: short - cx } : { x: cx, y: cy }]);
         return true;
       }).catch((error) => { log(`Done: ${error.message.slice(0, 200)}`); return false; });
       await sleep(1500);

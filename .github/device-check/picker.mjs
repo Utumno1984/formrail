@@ -16,11 +16,13 @@ const INSTALL = `(() => {
       (el.dataset && el.dataset.testid ? '#' + el.dataset.testid : '') + ' "' + (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 28) + '"';
   };
   const now = () => Math.round(performance.now());
-  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'focusin', 'focusout', 'input', 'keydown', 'compositionstart'])
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click', 'focusin', 'focusout', 'input', 'keydown', 'compositionstart'])
     window.addEventListener(type, (e) => {
       const r = { t: now(), type, target: name(e.target) };
       if ('clientX' in e) Object.assign(r, { x: Math.round(e.clientX * 10) / 10, y: Math.round(e.clientY * 10) / 10 });
       if (type === 'pointerdown') Object.assign(r, { w: Math.round(e.width), h: Math.round(e.height), pt: e.pointerType, ox: visualViewport.offsetLeft, oy: visualViewport.offsetTop, s: visualViewport.scale });
+      // What is drawn at that point, whatever the browser says the target is.
+      if ('clientX' in e) r.under = name(document.elementFromPoint(e.clientX, e.clientY));
       if (type === 'input') r.value = e.target.value;
       if (type === 'keydown') r.key = e.key + '/' + e.keyCode;
       if (dc.ev.length < 3000) dc.ev.push(r);
@@ -86,14 +88,16 @@ export async function runPicker(b, { out, device, url, result }) {
   const note = (name, detail) => check(name, null, detail);
   const photo = async (name) => { const file = `${String(++shot).padStart(2, '0')}-${name}.png`; try { await b.screenshot(`${out}/${file}`); } catch (e) { log('photo failed', e.message.slice(0, 200)); } (current ?? {}).photos?.push(file); };
   const measure = async (name) => {
-    let last, text;
-    await sleep(700);
-    for (let i = 0; i < 16; i++) {
+    // Still for 1.5 s: the first keyboard of a device comes late, and the page follows it a moment later.
+    let last, text, since = Date.now();
+    const end = Date.now() + 15000;
+    await sleep(500);
+    while (Date.now() < end) {
       const next = await b.evaluate(MEASURE);
       const t = JSON.stringify(next);
-      if (t === text) break;
-      last = next; text = t;
-      await sleep(400);
+      if (t === text && Date.now() - since > 1500) break;
+      if (t !== text) { last = next; text = t; since = Date.now(); }
+      await sleep(300);
     }
     last.keyboard = { native: await b.keyboardShown().catch((e) => `? ${e.message.slice(0, 120)}`), covers: Math.round(last.innerHeight - last.vv.height * last.vv.scale) };
     last.keyboardUp = last.keyboard.native === true && last.keyboard.covers > 100;
@@ -206,7 +210,7 @@ export async function runPicker(b, { out, device, url, result }) {
 
   await step('b typing mar', async () => {
     await drain();
-    current.typing = await b.type('mar', log);
+    current.typing = await b.type('mar', log, true);
     await sleep(800);
     await drain('typing');
     const m = await measure('after mar');
@@ -231,8 +235,8 @@ export async function runPicker(b, { out, device, url, result }) {
   });
 
   await step('d closing without a choice', async () => {
-    await fresh();
     for (const way of ['x', 'page above']) {
+      await fresh();
       const { before: b0, after } = await openSheet(`open for ${way}`);
       check(`${way}: open, keyboard up`, after.panelState === 'open' && after.keyboardUp, { state: after.panelState, ...after.keyboard });
       let point = after.close && centre(after.close);
@@ -247,6 +251,75 @@ export async function runPicker(b, { out, device, url, result }) {
       note(`${way}: what the page received`, t.ev.filter((e) => /pointer|click/.test(e.type)).map((e) => `${e.type} ${e.x},${e.y} ${e.target}`));
       check(`${way}: nothing chosen`, has(m.log, 'value') === 0 && m.fieldValue === 'Meridian Haulage', { log: m.log, field: m.fieldValue });
       closedChecks(m, m.log, b0);
+    }
+  });
+
+  // The field has the focus after a close: does a touch on it open the sheet again?
+  await step('i opening again', async () => {
+    await fresh();
+    await openSheet('first opening');
+    for (const part of [0.5, 0.2, 0.9, 0.5]) {
+      let m = await measure();
+      if (m.panelState === 'open') { await tap(...centre(m.close), 'x, to open again', { wait: 2500 }); m = await measure(); }
+      const tries = [];
+      for (let i = 0; i < 4; i++) {
+        const f = (await b.evaluate(MEASURE)).field;
+        const t = await tap(f.left + f.width * part, (f.top + f.bottom) / 2, `again at ${part}, touch ${i + 1}`, { wait: 1800 });
+        const n = await measure();
+        tries.push({ click: t.clicks.map((e) => e.target), down: t.down?.target, state: n.panelState, keyboard: n.keyboardUp });
+        if (i === 0) await photo(`i-again-${part}`);
+        if (n.panelState === 'open') break;
+      }
+      check(`a touch at ${part} of the field, which has the focus, opens`, tries[0].state === 'open', tries);
+    }
+    // For comparison: an ordinary input, touched when it has the focus.
+    await fresh();
+    for (let i = 0; i < 3; i++) {
+      const r = await b.evaluate(`(() => { const all = [...document.querySelectorAll('form input')]; const r = all[0].getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+      const t = await tap(...centre(r), `plain input, touch ${i + 1}`, { wait: 2500 });
+      note(`plain input, touch ${i + 1}`, { clicks: t.clicks.map((e) => e.target), scrollY: (await b.evaluate(MEASURE)).scrollY });
+    }
+  });
+
+  const kinds = [['finger', undefined], ...(b.wideTap ? [['wide finger (DevTools, radius 12)', b.wideTap]] : [])];
+  // One touch beside a button; true when the sheet has to be opened again.
+  const probe = async (kind, send, button, m, c, side, d) => {
+    const [cx, cy] = centre(c);
+    const [x, y] = side === 'top' ? [cx, c.top - d] : side === 'bottom' ? [cx, c.bottom + d] : side === 'left' ? [c.left - d, cy] : [c.right + d, cy];
+    if (x < 0 || x >= m.innerWidth || y < 0) return false;
+    const logBefore = m.log;
+    const t = await tap(x, y, `${kind} ${button} ${side} ${d}`, { send, wait: 1600 });
+    const after = await measure();
+    const mine = (e) => (button === 'Clear' ? /button "Clear"/ : /button "Close: /).test(e);
+    const of = (type) => t.ev.filter((e) => e.type === type).map((e) => `${e.x ?? ''},${e.y ?? ''} ${e.target}${e.under && e.under !== e.target ? ` (drawn there: ${e.under})` : ''}`);
+    const acted = button === 'Clear' ? has(after.log, 'value undefined') > has(logBefore, 'value undefined') : after.panelState !== 'open';
+    const on = (type) => t.ev.some((e) => e.type === type && mine(e.target));
+    const row = {
+      kind, button, side, d, keyboardBefore: m.keyboardUp, keyboardAfter: after.keyboardUp, offBy: t.error,
+      pointerdown: of('pointerdown'), pointerup: of('pointerup'), mousedown: of('mousedown'), click: of('click'),
+      downOnButton: on('pointerdown'), clickOnButton: on('click'), acted, log: after.log, panel: after.panelState, focus: `${m.active} -> ${after.active}`,
+      verdict: `${on('pointerdown') ? 'down ON the button' : t.down ? 'down beside' : 'NO touch'}, ${on('click') ? 'click ON the button' : t.clicks.length ? 'click beside' : 'no click'}, ${acted ? 'acts' : on('click') ? 'LOST' : 'no action'}`
+    };
+    (current.probes ??= []).push(row);
+    log('PROBE', JSON.stringify(row));
+    return acted || after.panelState !== 'open';
+  };
+
+  await step('e2 beside the close button', async () => {
+    for (const up of [true, false]) {
+      let again = true;
+      for (const [kind, send] of kinds) {
+        for (const [side, d] of [['left', 2], ['left', 4], ['left', 6], ['left', 9], ['left', 12], ['left', 20], ['top', 2], ['top', 5], ['right', 2], ['bottom', 1]]) {
+          if (again) { await fresh(); await openSheet('open for the close button'); }
+          let m = await measure();
+          if (up && !m.keyboardUp) { await tap(...centre(m.search), 'search, for the keyboard', { wait: 1500 }); m = await measure(); }
+          if (!up && m.keyboard.covers > 60) {
+            await b.lowerKeyboard(log, async () => { await tap(m.panel.left + 40, m.panel.top + 20, 'the title, to lower the keyboard'); });
+            m = await measure();
+          }
+          again = await probe(kind, send, 'x', m, m.close, side, d);
+        }
+      }
     }
   });
 
@@ -275,28 +348,12 @@ export async function runPicker(b, { out, device, url, result }) {
     await photo('e-clear-visible');
     check('Clear is visible without the keyboard', m.clearWhole, { clear: m.clear, panel: m.panel, vv: m.vv });
     const probes = [];
-    for (const side of ['top', 'left', 'right']) for (const d of [2, 6, 12]) probes.push([side, d]);
-    current.probes = [];
-    const kinds = [['finger', undefined], ...(b.wideTap ? [['wide finger (DevTools, radius 12)', b.wideTap]] : [])];
+    for (const d of [2, 4, 6, 9, 12]) probes.push(['top', d]);
+    for (const side of ['left', 'right']) for (const d of [2, 4, 6, 9, 12, 15]) probes.push([side, d]);
     for (const [kind, send] of kinds) {
       for (const [side, d] of probes) {
         m = await ready();
-        const c = m.clear;
-        const [cx, cy] = centre(c);
-        const [x, y] = side === 'top' ? [cx, c.top - d] : side === 'left' ? [c.left - d, cy] : [c.right + d, cy];
-        const focusBefore = m.active;
-        const t = await tap(x, y, `${kind} ${side} ${d}`, { send, wait: 1600 });
-        const after = await measure();
-        const acted = has(after.log, 'value undefined');
-        const onButton = t.clicks.some((e) => /"Clear"/.test(e.target));
-        const row = {
-          kind, side, d, down: t.down ? `${t.down.x},${t.down.y} ${t.down.target} ${t.down.w}x${t.down.h}` : null, offBy: t.error,
-          click: t.clicks.map((e) => `${e.x},${e.y} ${e.target}`), clickOnButton: onButton, acted, chosen: after.log, panel: after.panelState, focus: `${focusBefore} -> ${after.active}`,
-          verdict: acted ? 'acts' : onButton ? 'LOST: the click went to the button and nothing happened' : t.clicks.length ? 'click elsewhere, no action' : t.down ? 'no click at all' : 'no touch received'
-        };
-        current.probes.push(row);
-        log('PROBE', JSON.stringify(row));
-        if (acted || after.panelState !== 'open') wantFresh = true;
+        if (await probe(kind, send, 'Clear', m, m.clear, side, d)) wantFresh = true;
       }
     }
     wantFresh = true;
@@ -315,7 +372,8 @@ export async function runPicker(b, { out, device, url, result }) {
     check('open, keyboard up', after.panelState === 'open' && after.keyboardUp, { state: after.panelState, ...after.keyboard });
     const drag = async (name, dir, speed) => {
       const m = await b.evaluate(MEASURE);
-      const top = Math.max(m.list.top, m.search.bottom) + 6, bottom = Math.min(m.list.bottom, m.vv.top + m.vv.height) - 6;
+      // Away from the keyboard: on iOS the strip above it does not pass the touch on.
+      const top = Math.max(m.list.top, m.search.bottom) + 8, bottom = Math.min(m.list.bottom, m.vv.top + m.vv.height) - 30;
       const x = m.innerWidth * 0.5;
       const [from, to] = dir > 0 ? [bottom, top] : [top, bottom];
       await drain();
@@ -365,11 +423,18 @@ export async function runPicker(b, { out, device, url, result }) {
     await photo('g-landscape-search');
     check('a touch on the search: keyboard up, search visible', s.keyboardUp && s.searchWhole && s.active === 'SEARCH', { ...s.keyboard, search: s.search, active: s.active, rows: s.visibleOptions });
     current.typing = await b.type('pol', log);
-    const p = await measure('landscape, pol');
+    let p = await measure('landscape, pol');
     await photo('g-landscape-pol');
     check('typing filters', p.options === 1 && p.firstOptions[0] === 'Polar Line', { value: p.searchValue, options: p.firstOptions });
+    note('room for the rows with the keyboard up', { visible: p.visibleOptions, list: p.list, searchBottom: p.search.bottom, vv: p.vv, listScroll: p.listScroll, panelScroll: p.panelScroll });
+    if (!p.visibleOptions.includes('Polar Line')) {
+      current.lowered = await b.lowerKeyboard(log, async () => { const now = await b.evaluate(MEASURE); await tap(now.panel.left + 40, now.search.top + 20, 'the title, to lower the keyboard'); });
+      p = await measure('landscape, pol, keyboard lowered');
+      await photo('g-landscape-pol-lowered');
+    }
     check('the row is visible', p.visibleOptions.includes('Polar Line'), { visible: p.visibleOptions, list: p.list, vv: p.vv });
     const r = await b.evaluate(`(() => { const r = document.querySelector('[role=dialog] [role=option]').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+    if (!p.visibleOptions.length) throw new Error('no whole row to touch');
     await tap(...centre(r), 'row, turned', { wait: 2500 });
     const e = await measure('landscape, chosen');
     await photo('g-landscape-chosen');
@@ -408,7 +473,7 @@ export async function runPicker(b, { out, device, url, result }) {
   const cell = (v) => (typeof v === 'string' ? v : JSON.stringify(v) ?? '').replaceAll('|', '/').slice(0, 260);
   for (const s of steps) {
     for (const c of s.checks) rows.push(`| ${s.name} | ${c.name} | ${c.ok === true ? 'pass' : c.ok === null ? 'info' : 'FAIL'} | ${cell(c.detail)} |`);
-    for (const p of s.probes ?? []) rows.push(`| ${s.name} | ${p.kind}, ${p.side} ${p.d}px | ${p.verdict} | ${cell(p)} |`);
+    for (const p of s.probes ?? []) rows.push(`| ${s.name} | ${p.kind}, ${p.button} ${p.side} ${p.d}px, keyboard ${p.keyboardBefore ? 'up' : 'down'} | ${p.verdict} | ${cell(p)} |`);
     if (s.error) rows.push(`| ${s.name} | error | ERROR | ${cell(s.error)} |`);
   }
   console.log(rows.join('\n'));
