@@ -226,6 +226,19 @@ describe('Menu, the keys that are not held back', () => {
   });
 });
 
+it('a field of the application inside the menu keeps its repeats: a Space held down types spaces', async () => {
+  render(
+    <Demo>
+      <input aria-label="Filter" />
+      <MenuItem>First</MenuItem>
+    </Demo>,
+  );
+  await openOn('First');
+  act(() => screen.getByRole('textbox').focus());
+  expect(keyDown(' ')).toBe(true);
+  expect(keyDown(' ', true)).toBe(true);
+});
+
 describe('Menu, an item that opens a dialog', () => {
   function OpensDialog() {
     const [open, setOpen] = useState(false);
@@ -237,7 +250,8 @@ describe('Menu, an item that opens a dialog', () => {
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent aria-describedby={undefined}>
             <DialogTitle>Delete?</DialogTitle>
-            <button>Confirm</button>
+            {/* A control that keeps its keys for itself: the repeats are cancelled before they reach it. */}
+            <button onKeyDown={(event) => event.stopPropagation()}>Confirm</button>
           </DialogContent>
         </Dialog>
       </>
