@@ -317,7 +317,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
 
   for (const width of [320, 375]) {
     for (const back of [false, true]) {
-      test(`text at 200% at ${width}px${back ? ', with the arrow' : ''}: no broken word, and the title keeps 7.5rem in the one row @engines`, async ({ page }) => {
+      test(`text at 200% at ${width}px${back ? ', with the arrow' : ''}: no broken word, and the title has a line of its own @engines`, async ({ page }) => {
         await size(page, width, 667);
         await gotoStory(page, DATA, `back:!${back}`);
         await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -326,8 +326,9 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         expect(await row(page)).toMatchObject({ sideways: 0, covered: 0, out: 0, broken: false, page: 0 });
         await condense(page);
         const seen = await row(page);
-        expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
-        expect(seen.title).toBeGreaterThanOrEqual(7.5);
+        expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0, own: true });
+        // The whole line, but the arrow.
+        expect(seen.title).toBeGreaterThanOrEqual((width - 64) / 32 - (back ? 2 : 0) - 0.05);
       });
     }
   }
@@ -392,7 +393,8 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
                 // The title at 7.5rem, the gap, and the arrow.
                 const beside = room - (line + 8.25 * rem + (back ? 2 * rem : 0));
                 if (Math.abs(beside) > 1) expect(own, where).toBe(room < 16 * rem || beside < 0);
-                expect(seen.title, where).toBeGreaterThanOrEqual(7.45);
+                // On a line of its own it has the whole line, but the arrow: 6rem of it at 320px with the text at 200%.
+                expect(seen.title, where).toBeGreaterThanOrEqual(own ? Math.min(7.45, room / rem - (back ? 2 : 0) - 0.05) : 7.45);
                 if (!own) expect(seen.lines, where).toBe(1);
                 forms.add(own ? (seen.broken ? 'broken' : 'own row') : seen.title < 8.5 ? 'title of 7.5rem' : 'one row');
               }
