@@ -4,10 +4,11 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { runJump } from './jump.mjs';
 import { runPicker } from './picker.mjs';
 
 const [device, url] = process.argv.slice(2);
-const isPicker = process.env.SCENARIO === 'picker';
+const isPicker = ['picker', 'jump'].includes(process.env.SCENARIO);
 const out = `out/${device}`;
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -387,7 +388,7 @@ try {
   result.screen = await browser.evaluate('({ width: screen.width, height: screen.height, devicePixelRatio })');
 
   if (isPicker) {
-    await runPicker(browser, { out, device, url, result });
+    await (process.env.SCENARIO === 'jump' ? runJump : runPicker)(browser, { out, device, url, result });
   } else {
   const stop = async (name, data) => {
     await browser.screenshot(`${out}/${name}.png`);

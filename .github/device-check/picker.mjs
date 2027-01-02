@@ -5,7 +5,7 @@ import { appendFileSync, writeFileSync } from 'node:fs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const INSTALL = `(() => {
+export const INSTALL = `(() => {
   if (window.__dc) return true;
   const dc = window.__dc = { ev: [], vv: [] };
   const name = (n) => {
@@ -34,9 +34,9 @@ const INSTALL = `(() => {
   return true;
 })()`;
 
-const DRAIN = `(() => { const d = window.__dc; if (!d) return { ev: [], vv: [], lost: true }; const r = { ev: d.ev, vv: d.vv }; d.ev = []; d.vv = []; return r; })()`;
+export const DRAIN = `(() => { const d = window.__dc; if (!d) return { ev: [], vv: [], lost: true }; const r = { ev: d.ev, vv: d.vv }; d.ev = []; d.vv = []; return r; })()`;
 
-const MEASURE = `(() => {
+export const MEASURE = `(() => {
   const n = (v) => Math.round(v * 10) / 10;
   const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { top: n(r.top), bottom: n(r.bottom), left: n(r.left), right: n(r.right), width: n(r.width), height: n(r.height) }; };
   const vv = visualViewport;

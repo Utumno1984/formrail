@@ -1,5 +1,5 @@
 {
-  "scenario": "picker",
+  "scenario": "jump",
   "ref": "b7397ef893c9d041f63f10ba296702678575d745",
   "story": "internal-comboboxsheetfixture--manual",
   "args": "clearOnEmpty:!true;above:300",

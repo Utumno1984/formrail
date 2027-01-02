@@ -93,6 +93,7 @@ jobs:
           TARGET_REF: ${{ needs.target.outputs.ref }}
         run: |
           if [ -n "$TARGET_REF" ]; then
+            cp .github/device-check/minimal.html "$RUNNER_TEMP/storybook/"
             python3 -m http.server 8080 --bind 127.0.0.1 --directory "$RUNNER_TEMP/storybook" >/dev/null 2>&1 &
             server=$!
             trap 'kill $server' EXIT
@@ -160,6 +161,7 @@ jobs:
           TARGET_REF: ${{ needs.target.outputs.ref }}
         run: |
           if [ -n "$TARGET_REF" ]; then
+            cp .github/device-check/minimal.html "$RUNNER_TEMP/storybook/"
             python3 -m http.server 8080 --bind 127.0.0.1 --directory "$RUNNER_TEMP/storybook" >/dev/null 2>&1 &
             server=$!
             trap 'kill $server' EXIT

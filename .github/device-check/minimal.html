@@ -1,0 +1,13 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>minimal</title>
+<style>body{margin:0;padding:0 16px;font:16px sans-serif;height:2400px}input,button{display:block;font-size:16px;height:36px;box-sizing:border-box;width:300px;margin:0 0 24px}#a{margin-top:330px}</style></head>
+<body><h1 style="position:absolute;top:0">Minimal page</h1><input id="a" value="first"><input id="b" value="second" data-testid="carrier"><button id="go">Go</button>
+<script>
+const q = new URLSearchParams(location.search), b = document.getElementById('b');
+if (q.get('mode') !== 'text') b.inputMode = 'none';
+if (q.get('ro')) b.readOnly = true;
+document.getElementById('go').addEventListener('click', () => {
+  document.activeElement.blur();
+  const to = q.get('to') === 'button' ? document.getElementById('go') : b;
+  setTimeout(() => to.focus(q.get('ps') ? { preventScroll: true } : undefined), 300);
+});
+</script></body></html>
