@@ -146,10 +146,11 @@ const LIST =
   // A background, not a pseudo-element: it does not scroll with the tabs, so a gap between them keeps its line.
   'data-[orientation=vertical]:bg-[linear-gradient(var(--color-rop-border-subtle),var(--color-rop-border-subtle))] ' +
   'data-[orientation=vertical]:bg-size-[2px_100%] data-[orientation=vertical]:bg-position-(--rop-tabs-line-side) data-[orientation=vertical]:bg-no-repeat ' +
-  'data-[orientation=vertical]:print:[print-color-adjust:exact] ' +
+  'data-[orientation=vertical]:supports-[print-color-adjust:exact]:print:[print-color-adjust:exact] ' +
   // Forced colours drop a gradient unless the list opts out; its children opt in again.
   'forced-colors:data-[orientation=vertical]:bg-[linear-gradient(CanvasText,CanvasText)] ' +
-  'forced-colors:data-[orientation=vertical]:[forced-color-adjust:none] forced-colors:data-[orientation=vertical]:[&>*]:[forced-color-adjust:auto]';
+  'supports-[forced-color-adjust:none]:forced-colors:data-[orientation=vertical]:[forced-color-adjust:none] ' +
+  'supports-[forced-color-adjust:auto]:forced-colors:data-[orientation=vertical]:[&>*]:[forced-color-adjust:auto]';
 const TRIGGER = /* @__PURE__ */ (() =>
   'relative inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent bg-clip-padding ' +
   'px-3 py-2 font-rop-sans text-rop-body font-medium text-rop-text-muted ' +
