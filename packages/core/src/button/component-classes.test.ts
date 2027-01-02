@@ -78,6 +78,7 @@ const expected: Record<string, string> = {
     'rop-hover:bg-rop-surface-subtle active:bg-rop-surface-subtle ' +
     'data-selected:bg-rop-primary-subtle data-selected:rop-hover:bg-rop-primary-subtle-hover data-selected:active:bg-rop-primary-subtle-hover',
   'rop-list-node': 'has-[label>:only-child_input:focus-visible]:overflow-visible',
+  'rop-op-frame': 'relative flex flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky',
   // The Object Page header (#1185): its pinned, condensed and phone rules, and the title of a section.
   'rop-op-header':
     'data-object-page-pinned:sticky data-object-page-pinned:top-[calc(-1.5rem-var(--rop-object-page-header-away,0px))] ' +

@@ -12,7 +12,7 @@ export const rootClass = 'flex h-full min-h-0 min-w-0 max-w-full flex-col font-r
 // Dialog or Sheet with the keyboard open, which gives one (`OBJECT_PAGE_ROOM` in `internal/modal.tsx`) and scrolls the
 // page past it (#615).
 export const scrollerFrameClass = /* @__PURE__ */ (() =>
-  'relative flex min-h-[var(--rop-object-page-min-height,0px)] flex-1 flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky ' +
+  'rop-op-frame min-h-[var(--rop-object-page-min-height,0px)] flex-1 ' +
   FOCUS_RING_INSET_OVER_CHILD)();
 
 // The one scroller: header and sections scroll together inside it. A single-column grid with a zero

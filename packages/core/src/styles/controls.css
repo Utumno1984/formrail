@@ -113,6 +113,11 @@
  * box a consumer `className` may override (padding, background, gap) stays plain utilities on the header.
  */
 
+/* The box around the scroller of the page (the reasons are in object-page/object-page-styles.ts). */
+@utility rop-op-frame {
+  @apply relative flex flex-col after:pointer-events-none after:absolute after:inset-0 after:z-rop-sticky;
+}
+
 /* The header: pinned, with its bottom line, and condensed to one row. The reasons are in object-page/object-page-styles.ts.
  * It tells its parts whether it has actions, by a property (WebKit does not update a `:has()` on an ancestor in a rule for
  * a pseudo-element): the room above the title on a phone.

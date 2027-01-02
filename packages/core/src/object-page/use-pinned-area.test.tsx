@@ -693,6 +693,25 @@ describe('usePinnedArea', () => {
         expect(element.style.getPropertyValue('--rop-object-page-header-cap')).toBe('');
       });
 
+      it('a browser that moves the page for the instant the row is measured is put back; one that does not is left alone', () => {
+        render(<Page />);
+        const scroller = scrollerElement();
+        let top = 300;
+        const written: number[] = [];
+        let moves = true;
+        Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => written.push((top = value)) });
+        const remove = Element.prototype.removeAttribute;
+        vi.spyOn(Element.prototype, 'removeAttribute').mockImplementation(function (this: Element, name) {
+          if (moves && name === 'data-object-page-condensed' && this.getAttribute(name) === 'row') top += 50;
+          remove.call(this, name);
+        });
+        resize();
+        expect([top, written]).toEqual([300, [300]]);
+        moves = false;
+        resize();
+        expect([top, written]).toEqual([300, [300]]);
+      });
+
       it('a header as short as the row stays natural, and nobody watches it', () => {
         render(<Page actions={false} />);
         expect(pinned()).toEqual({ header: '', bar: '', edge: false, offset: '95px' });

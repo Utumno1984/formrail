@@ -222,6 +222,7 @@ export function usePinnedArea(
       let away = 0;
       let row = 0;
       let height = 0;
+      let held = 0;
       if (header) {
         const identity = header.firstElementChild!;
         const [titleRow, subtitle] = identity.children;
@@ -261,6 +262,7 @@ export function usePinnedArea(
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
+          held = end();
           set(CAP_VAR, visible * PINNED_SHARE - barHeight, header);
           // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
           header.setAttribute(CONDENSED_ATTR, 'row');
@@ -289,6 +291,10 @@ export function usePinnedArea(
           header.setAttribute(CONDENSED_ATTR, '');
         } else header.removeAttribute(CONDENSED_ATTR);
         placed ||= place;
+        // The header is as tall in both forms, so the instant in the other one moves nothing. WebKit takes it for content that moved
+        // when the header is a size container (actions given as data), and goes to the end of a page that is near it.
+        held &&= end() - held;
+        if (held) scroller.scrollTop += held;
       }
       set(HEADER_AWAY_VAR, away);
       const barPinned = !!bar && arrangement !== 'header' && arrangement !== 'condensed';
