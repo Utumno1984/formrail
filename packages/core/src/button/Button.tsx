@@ -323,7 +323,6 @@ interface LabelDisplay {
    * paragraph): the text sizes. The square icon-only sizes (`icon-xs` 24px, `icon-sm`
    * 32px, `icon-md` 36px) are never implied: pass one explicitly, together with `aria-label` or
    * `aria-labelledby` (there is no visible text).
-   * @default 'md'
    */
   size?: Exclude<ButtonTextSize, 'inline'>;
   /** Accessible name. Required with the `icon-*` sizes (this or `aria-labelledby`): they have no visible text. */
