@@ -194,11 +194,12 @@ test.describe('the form of the list', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: PHONE });
 
-  test('the stories play', async ({ page }) => {
-    for (const story of ['playground', 'base', 'no-results', 'with-error', 'long-list', 'long-labels', 'focus-state', 'inside-dialog', 'inside-sheet', 'adaptive-presentation', 'headless-hook']) {
+  // One test each: together they are too long for one on a slow machine.
+  for (const story of ['playground', 'base', 'no-results', 'with-error', 'long-list', 'long-labels', 'focus-state', 'inside-dialog', 'inside-sheet', 'adaptive-presentation', 'headless-hook']) {
+    test(`the story ${story} plays`, async ({ page }) => {
       await expectPlayToPass(page, `forms-combobox--${story}`);
-    }
-  });
+    });
+  }
 
   test('choosing is one call, the same again none; both close @engines', async ({ page }) => {
     await goto(page);
