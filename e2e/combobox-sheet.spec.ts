@@ -556,6 +556,24 @@ test.describe('on a phone', () => {
       }
     });
 
+    test('one that is still up at the close does not move what the page keeps above a keyboard @engines', async ({ page }) => {
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page);
+      // As the toasts and the shell of an application do.
+      await page.addStyleTag({ content: '[aria-label="Demo"] { position: fixed; bottom: var(--rop-keyboard-inset, 0px); }' });
+      const bar = page.getByRole('group', { name: 'Demo', includeHidden: true });
+      const before = await rect(bar);
+      await open(page);
+      await setKeyboard(300);
+      await page.keyboard.press('Escape');
+      await closed(page);
+      for (const keyboard of [300, 150, 0]) {
+        await setKeyboard(keyboard);
+        await frames(page);
+        expect(await rect(bar), `keyboard of ${keyboard}px`).toEqual(before);
+      }
+    });
+
     for (const fromBottom of [40, 50, 60]) {
       test(`the first press opens it, ${fromBottom}px from the bottom @engines`, async ({ page }) => {
         await stubKeyboard(page);
@@ -698,6 +716,48 @@ test.describe('on a phone', () => {
 });
 
 // Two taps in a row on the field: the sheet has come under the second one.
+test.describe('the focus back on the field', () => {
+  test.use({ viewport: { width: 412, height: 740 } });
+
+  // On an iPhone Safari centres a text field that takes the focus, also one in view. The engines here do not: what is
+  // checked is how the focus is given.
+  test('in view it takes it with no scroll @engines', async ({ page }) => {
+    await page.addInitScript(() => {
+      const calls: unknown[] = [];
+      const real = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+        if (this.dataset.testid === 'carrier') calls.push(options ?? null);
+        real.call(this, options);
+      };
+      Object.assign(window, { focusCalls: calls });
+    });
+    await goto(page);
+    for (const way of ['a choice', 'Escape']) {
+      await open(page);
+      await page.evaluate(() => void ((window as unknown as { focusCalls: unknown[] }).focusCalls.length = 0));
+      if (way === 'Escape') await page.keyboard.press('Escape');
+      else await rowOf(page, 'Polar Line').click();
+      await closed(page);
+      expect(await page.evaluate(() => (window as unknown as { focusCalls: unknown[] }).focusCalls), way).toEqual([{ preventScroll: true }]);
+    }
+  });
+
+  test('out of view, in a phone turned with the sheet open, it comes into view @engines', async ({ page }) => {
+    await goto(page, 'above:420');
+    await open(page);
+    await page.setViewportSize({ width: 740, height: 412 });
+    await frames(page);
+    await expect(sheetOf(page)).toBeVisible();
+    expect((await rect(fieldOf(page))).top, 'out of view').toBeGreaterThan(412);
+    await page.keyboard.press('Escape');
+    await closed(page);
+    await frames(page);
+    const { top, bottom } = await rect(fieldOf(page));
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(bottom).toBeLessThanOrEqual(412);
+  });
+});
+
 test.describe('a double tap on the field', () => {
   test.use({ viewport: PHONE, hasTouch: true });
   const X = 120;
