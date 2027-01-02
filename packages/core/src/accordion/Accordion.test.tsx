@@ -1,7 +1,8 @@
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
 import { createRef, useState } from 'react';
 import { renderToString } from 'react-dom/server';
 import { hydrateRoot } from 'react-dom/client';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { Input } from '../input/Input';
@@ -361,5 +362,47 @@ describe('Accordion', () => {
     expect(onValueChange).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('value=""'));
     errors.mockRestore();
+  });
+});
+
+describe('AccordionItem: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the item works', async ({ value }) => {
+    const onValueChange = vi.fn();
+    const accordion = (props: { disabledReason?: string | false | null | undefined }) => (
+      <Accordion type="single" collapsible onValueChange={onValueChange}>
+        <AccordionItem value="a" {...props}>
+          <AccordionTrigger>Delivery</AccordionTrigger>
+          <AccordionContent>Address</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    );
+    render(accordion({}));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(accordion({ disabledReason: value }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    await userEvent.click(screen.getByRole('button', { name: 'Delivery' }));
+    expect(onValueChange).toHaveBeenCalledWith('a');
+  });
+});
+
+describe('AccordionItem: a reason that comes and goes', () => {
+  it('keeps the same trigger and the focus', () => {
+    const accordion = (disabledReason: string | undefined) => (
+      <Accordion type="single" collapsible>
+        <AccordionItem value="a" disabledReason={disabledReason}>
+          <AccordionTrigger>Delivery</AccordionTrigger>
+          <AccordionContent>Address</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    );
+    const { rerender } = render(accordion(undefined));
+    const trigger = screen.getByRole('button', { name: 'Delivery' });
+    act(() => trigger.focus());
+    for (const reason of ['Not yet', undefined]) {
+      rerender(accordion(reason));
+      expect(screen.getByRole('button', { name: 'Delivery' })).toBe(trigger);
+      expect(trigger).toHaveFocus();
+    }
   });
 });

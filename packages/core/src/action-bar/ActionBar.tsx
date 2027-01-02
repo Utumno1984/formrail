@@ -56,9 +56,10 @@ export interface ActionBarAction {
   disabled?: boolean;
   /**
    * Why the action is unavailable right now. The button, or the menu item, can still be reached and explains itself,
-   * but does nothing (as `disabledReason` of `Button` and `MenuItem`). Plain text; a blank one counts as none.
+   * but does nothing (as `disabledReason` of `Button` and `MenuItem`). Plain text only.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /**
    * `auto`: in the menu when it does not fit. `always`: in the menu at every width. `never`: always on the line; keep
    * these few, they have to fit the narrowest container. Default `auto`, `always` with `tone: 'danger'`.

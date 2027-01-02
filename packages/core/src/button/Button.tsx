@@ -224,15 +224,16 @@ interface ButtonBaseProps
    * - the reason is shown in a hint (a small tooltip) on hover, on keyboard focus and on a tap (never at mount),
    *   and Escape hides it; the tap that opens it runs nothing. Do not also wrap the button in a `Tooltip`.
    *
-   * Plain text only: a hint cannot hold a link or any other interactive content. `undefined`, a non-string and a
-   * blank string count as no reason (the button works as without the prop, so `!selected && reason` can be passed as
-   * is). It wins over `disabled` (the button stays focusable), and passing both logs a development warning. Read at
+   * Plain text only: a hint cannot hold a link or any other interactive content.
+   * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
+   * With no reason the button works as without the prop. A reason that counts wins over `disabled` (the button stays
+   * focusable), and passing both logs a development warning. Read at
    * every render: a reason that changes updates the description and an open hint, and a button that becomes
    * unavailable while it has the focus keeps it (the change is not announced: the reason is read on the next focus).
    * For that, keep the prop passed while the reason comes and goes (`disabledReason={busy ? 'Saving…' : undefined}`):
    * adding or removing the prop itself remounts the button.
    */
-  disabledReason?: string;
+  disabledReason?: string | false | null | undefined;
   /**
    * The status of the asynchronous action this button runs. Controlled: you set it. A spinner (`pending`), a circled check
    * (`success`), a circled cross (`error`) or a warning triangle (`partial`) takes the place of `leadingIcon` (of the whole

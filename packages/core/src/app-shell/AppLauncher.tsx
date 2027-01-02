@@ -12,6 +12,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
+import { presentReason } from '../internal/disabled-reason';
 import { handleNavigationClick, hasNavigableHref, isAppNavigationClick } from '../internal/navigation';
 import { Skeleton } from '../skeleton/Skeleton';
 import { StatusBadge } from '../status-badge/StatusBadge';
@@ -549,7 +550,7 @@ export const AppLauncher = /* @__PURE__ */ forwardRef<HTMLElement, AppLauncherPr
               const key = keys[i]!;
               const id = `${baseId}-${i}`;
               const disabled = !!app.disabled;
-              const reason = disabled && app.disabledReason ? app.disabledReason : undefined;
+              const reason = disabled ? presentReason(app.disabledReason) : undefined;
               return renderTile({
                 key,
                 id,

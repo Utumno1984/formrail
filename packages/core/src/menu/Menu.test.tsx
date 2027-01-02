@@ -1,4 +1,5 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { NO_REASONS, withStableIds } from '../../test/helpers/no-reason';
+import { fireEvent, act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useRef, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -1155,5 +1156,30 @@ describe('Menu', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  });
+});
+
+describe('MenuItem: a disabledReason that counts as none', () => {
+  it.each(NO_REASONS)('$name gives the markup of no reason, and the item works', ({ value }) => {
+    const activated = vi.fn();
+    const menu = (props: { disabledReason?: string | false | null | undefined }) => (
+      <Menu defaultOpen>
+        <MenuTrigger asChild>
+          <button type="button">Actions</button>
+        </MenuTrigger>
+        <MenuContent>
+          <MenuItem onSelect={activated} {...props}>
+            Billing
+          </MenuItem>
+        </MenuContent>
+      </Menu>
+    );
+    render(menu({}));
+    const expected = withStableIds(document.body.innerHTML);
+    cleanup();
+    render(menu({ disabledReason: value }));
+    expect(withStableIds(document.body.innerHTML)).toBe(expected);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Billing' }));
+    expect(activated).toHaveBeenCalledTimes(1);
   });
 });

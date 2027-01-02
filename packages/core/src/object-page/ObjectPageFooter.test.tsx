@@ -2,6 +2,7 @@ import { createRef, useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MessageStrip } from '../message-strip/MessageStrip';
 import { ObjectPage } from './ObjectPage';
 import { ObjectPageFooter } from './ObjectPageFooter';
 import { ObjectPageHeader } from './ObjectPageHeader';
@@ -241,6 +242,57 @@ describe('ObjectPageFooter message', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Success: x');
   });
 
+  it('warning tone: its icon in the warning colour and the hidden name, which toneLabel replaces', () => {
+    const page = (props: { toneLabel?: string; messageTone: 'warning' | 'info'; message?: string }) => (
+      <ObjectPage>
+        <ObjectPageFooter visible {...props} />
+      </ObjectPage>
+    );
+    const info = render(page({ messageTone: 'info', message: 'x' }));
+    const infoIcon = screen.getByRole('status').querySelector('svg')!.innerHTML;
+    info.unmount();
+    const { rerender } = render(page({ messageTone: 'warning' }));
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    rerender(page({ messageTone: 'warning', message: 'Check the date' }));
+    // The same region, mounted before the message: polite, never an alert.
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(status).toHaveTextContent('Warning: Check the date');
+    expect(status.querySelector('svg')!.innerHTML).not.toBe(infoIcon);
+    expect(status.innerHTML).toContain('text-rop-warning');
+    rerender(page({ messageTone: 'warning', message: 'Check the date', toneLabel: 'Attenzione' }));
+    expect(status).toHaveTextContent('Attenzione: Check the date');
+  });
+
+  it('warning tone: the icon, the colour and the hidden name are those of MessageStrip', () => {
+    render(
+      <>
+        <ObjectPage>
+          <ObjectPageFooter visible message="x" messageTone="warning" />
+        </ObjectPage>
+        <div data-testid="strip">
+          <MessageStrip tone="warning" live={false}>
+            x
+          </MessageStrip>
+        </div>
+      </>,
+    );
+    const footer = screen.getByRole('region', { name: 'Save actions' });
+    const strip = screen.getByTestId('strip');
+    const parts = (root: HTMLElement) => {
+      const svg = root.querySelector('svg')!;
+      return {
+        icon: svg.innerHTML,
+        colour: root.innerHTML.includes('text-rop-warning'),
+        name: root.querySelector('.sr-only')!.textContent,
+      };
+    };
+    expect(parts(footer)).toEqual(parts(strip));
+    expect(parts(footer).colour).toBe(true);
+  });
+
   it('takes a custom tone label', () => {
     render(
       <ObjectPage>
@@ -348,7 +400,7 @@ describe('ObjectPageFooter error details', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const LONG = 'Save failed: the server rejected the change because the invoice was updated by another user.';
-  const page = (message: React.ReactNode, tone: 'error' | 'info' | 'success' = 'error', extra = {}) => (
+  const page = (message: React.ReactNode, tone: 'error' | 'info' | 'success' | 'warning' = 'error', extra = {}) => (
     <ObjectPage>
       <ObjectPageFooter visible message={message} messageTone={tone} {...extra}>
         <button>Save</button>
@@ -434,6 +486,7 @@ describe('ObjectPageFooter error details', () => {
     for (const [name, next, tone, expected] of [
       ['info', 'Heads up', 'info', (): HTMLElement => screen.getByText('Heads up')],
       ['success', 'Saved', 'success', (): HTMLElement => screen.getByText('Saved')],
+      ['warning', 'Check the date', 'warning', (): HTMLElement => screen.getByText('Check the date')],
       ['no message', null, 'error', (): HTMLElement => screen.getByRole('region', { name: 'Save actions' })],
     ] as const) {
       it(`the focus never falls to <body> when the details control goes away (${panel ? 'panel open' : 'closed'}): ${name}`, async () => {

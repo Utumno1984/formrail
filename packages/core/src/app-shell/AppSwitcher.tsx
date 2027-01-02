@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../icon/Icon';
+import { presentReason } from '../internal/disabled-reason';
 import { contentBox } from '../internal/content-box';
 import { internalIcons } from '../internal/icons';
 import { ModalRoot } from '../internal/modal';
@@ -346,7 +347,7 @@ export const AppSwitcher = /* @__PURE__ */ forwardRef<HTMLButtonElement, AppSwit
   const triggerName = current ? labels.trigger(current.label) : labels.noCurrent;
   const shownForm: Form = open ? form : presentation === 'sheet' ? 'sheet' : 'menu';
   const hasIcon = (app: AppDescriptor) => app.icon !== undefined && app.icon !== null;
-  const reasonOf = (app: AppDescriptor) => (app.disabled && app.disabledReason ? app.disabledReason : undefined);
+  const reasonOf = (app: AppDescriptor) => (app.disabled ? presentReason(app.disabledReason) : undefined);
 
   // Every activation of an enabled app with the rule of `internal/navigation`: the current app only closes the
   // list; another app goes to `onNavigate` after the list has closed.
