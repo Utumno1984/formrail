@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ConfirmDialog } from '../confirm-dialog/ConfirmDialog';
 import { Dialog, DialogContent, DialogTitle } from '../dialog/Dialog';
 import { Menu, MenuContent, MenuItem, MenuLinkItem, MenuTrigger, type MenuPresentation } from './Menu';
 
@@ -212,7 +213,9 @@ describe('Menu, the keys that are not held back', () => {
 
   it('the handlers of the application get every event, repeats included', async () => {
     const seen: string[] = [];
-    const log = (part: string) => (event: KeyboardEvent) => void seen.push(`${part}${event.repeat ? ' repeat' : ''}`);
+    // A repeat is noted with what the handler finds: cancelled already, or not yet.
+    const log = (part: string) => (event: KeyboardEvent) =>
+      void seen.push(event.repeat ? `${part} repeat, ${event.defaultPrevented ? 'cancelled' : 'not cancelled'}` : part);
     render(
       <Menu>
         <MenuTrigger onKeyDown={log('trigger')}>Actions</MenuTrigger>
@@ -232,7 +235,14 @@ describe('Menu, the keys that are not held back', () => {
     keyDown('Enter', true);
     act(() => item('Page').focus());
     keyDown('Enter', true);
-    expect(seen).toEqual(['trigger repeat', 'trigger', 'item repeat', 'content repeat', 'link repeat', 'content repeat']);
+    expect(seen).toEqual([
+      'trigger repeat, not cancelled',
+      'trigger',
+      'item repeat, cancelled',
+      'content repeat, cancelled',
+      'link repeat, cancelled',
+      'content repeat, cancelled',
+    ]);
   });
 });
 
@@ -250,35 +260,51 @@ it('a field of the application inside the menu keeps its repeats: a Space held d
 });
 
 describe('Menu, an item that opens a dialog', () => {
-  function OpensDialog() {
+  function OpensDialog({ onConfirmKey }: { onConfirmKey: (event: KeyboardEvent) => void }) {
     const [open, setOpen] = useState(false);
     return (
       <>
         <Demo>
           <MenuItem onSelect={() => setOpen(true)}>Delete…</MenuItem>
+          <MenuItem onSelect={() => setOpen(true)}>Archive…</MenuItem>
         </Demo>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogContent aria-describedby={undefined}>
             <DialogTitle>Delete?</DialogTitle>
             {/* A control that keeps its keys for itself: the repeats are cancelled before they reach it. */}
-            <button onKeyDown={(event) => event.stopPropagation()}>Confirm</button>
+            <button
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                onConfirmKey(event);
+              }}
+            >
+              Confirm
+            </button>
           </DialogContent>
         </Dialog>
       </>
     );
   }
 
-  async function openDialog(key: string) {
-    render(<OpensDialog />);
-    await openOn('Delete…');
+  async function openDialog(key: string, name = 'Delete…', onConfirmKey: (event: KeyboardEvent) => void = () => undefined) {
+    render(<OpensDialog onConfirmKey={onConfirmKey} />);
+    await openOn(name);
     keyDown(key);
     await waitFor(() => expect(screen.getByRole('dialog')).toContainElement(document.activeElement as HTMLElement));
   }
 
-  it.each(['Enter', ' '])('the repeats of "%s" are cancelled in the dialog until the key is released', async (key) => {
-    await openDialog(key);
+  it.each([
+    ['Enter', 'Delete…'],
+    [' ', 'Delete…'],
+    ['Enter', 'Archive…'],
+    [' ', 'Archive…'],
+  ])('the repeats of "%s" on "%s" are cancelled in the dialog until the key is released', async (key, name) => {
+    const heard = vi.fn();
+    await openDialog(key, name, (event) => heard(event.repeat));
     expect(keyDown(key, true)).toBe(false);
     expect(keyDown(key, true)).toBe(false);
+    // Cancelled, not withheld: the control still hears them.
+    expect(heard.mock.calls).toEqual([[true], [true]]);
     keyUp(key);
     // Over with the release itself, not only with the next press.
     expect(keyDown(key, true)).toBe(true);
@@ -298,5 +324,62 @@ describe('Menu, an item that opens a dialog', () => {
     await openDialog('Enter');
     expect(keyDown('Enter')).toBe(true);
     expect(keyDown('Enter', true)).toBe(true);
+  });
+});
+
+describe('Menu, an item that opens a ConfirmDialog whose confirm button takes the focus', () => {
+  // jsdom presses no button from the keyboard. As in a browser: Enter clicks on a `keydown` that was not cancelled, Space
+  // on the release of a button that had such a `keydown`.
+  let armed: Element | null = null;
+  function down(key: string, repeat = false) {
+    const target = document.activeElement!;
+    if (!keyDown(key, repeat) || !(target instanceof HTMLButtonElement)) return;
+    if (key === ' ') armed = target;
+    else fireEvent.click(target);
+  }
+  function up(key: string) {
+    const target = document.activeElement!;
+    if (keyUp(key) && key === ' ' && armed === target) fireEvent.click(target);
+    armed = null;
+  }
+
+  function OpensConfirm({ onConfirm }: { onConfirm: () => void }) {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <Demo>
+          <MenuItem onSelect={() => setOpen(true)}>Approve…</MenuItem>
+        </Demo>
+        <ConfirmDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Approve?"
+          confirmLabel="Approve order"
+          tone="default"
+          onConfirm={onConfirm}
+        />
+      </>
+    );
+  }
+
+  it.each(['Enter', ' '])('"%s" held down does not confirm, a new press confirms once', async (key) => {
+    const onConfirm = vi.fn();
+    render(<OpensConfirm onConfirm={onConfirm} />);
+    await openOn('Approve…');
+    down(key);
+    const confirm = () => screen.getByRole('button', { name: 'Approve order' });
+    await waitFor(() => expect(confirm()).toHaveFocus());
+    for (let i = 0; i < 4; i += 1) {
+      down(key, true);
+      await settled();
+    }
+    up(key);
+    await settled();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(confirm()).toHaveFocus();
+    down(key);
+    up(key);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
