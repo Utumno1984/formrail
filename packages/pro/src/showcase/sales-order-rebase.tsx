@@ -4,7 +4,7 @@
 // `RebaseNotice` shows the result above the page, a Field in conflict says so, and the "Review changes" dialog names
 // the server changes a save would overwrite. The rows of a conflict are named by the engine (`itemLabel`, #534).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, MessageStrip } from '@formrail/core';
+import { MessageStrip } from '@formrail/core';
 import { addDays } from '../../../core/src/calendar/date-math';
 import { DEMO_REFERENCE_POOL, makeProducts, type DemoSalesOrderStatus } from '../../../core/src/internal/demo-data';
 import type { SalesOrderValues } from '../../../core/src/showcase/modules/sales-orders/sales-orders-module';
@@ -330,11 +330,9 @@ export function useSalesOrderRebase({ form, record, store, toValues, scrollerRef
 
   return {
     notice,
-    actions: options.simulateServerUpdate ? (
-      <Button variant="secondary" onClick={simulate} aria-disabled={deleted || undefined}>
-        Simulate server update
-      </Button>
-    ) : null,
+    actions: options.simulateServerUpdate
+      ? [{ id: 'simulate', label: 'Simulate server update', onSelect: simulate, disabledReason: deleted && 'The order was deleted on the server.' }]
+      : [],
     fieldHelp,
     reviewSave,
     // #583: one source, the deletion the store announced, whenever it landed: before Save was pressed (the review

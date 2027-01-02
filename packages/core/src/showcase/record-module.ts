@@ -5,6 +5,7 @@
 // literal, written once per domain: no runtime registry of fields, no form generated from a schema, the fields
 // of the page stay explicit JSX in the module (it is the part a reader copies). Not exported by the package.
 import type { ComponentType, ReactNode } from 'react';
+import type { ActionBarAction } from '../action-bar/ActionBar';
 import type { ListReportLabels } from '../list-report/ListReport';
 import type { ListReportColumn, ListReportFilter } from '../list-report/types';
 import type { FieldErrors } from '../object-page/field-errors';
@@ -78,6 +79,8 @@ export interface RecordHeaderActionsProps<T extends { id: string }, V extends ob
    * with the result (e.g. `form.reset(toValues(stored))`, which takes it as the new baseline).
    */
   saveRecord: (record: T) => Promise<T>;
+  /** The page's other actions (its "Delete", the ones of an add-on): rendered here, with the module's own, as one `RecordActions`. */
+  actions: readonly ActionBarAction[];
 }
 
 /** The record page of a module: how a record becomes the values of a form, how they are checked and saved. */
@@ -100,8 +103,8 @@ export interface RecordModuleForm<T extends { id: string }, V extends object> {
    */
   Sections: ComponentType<RecordSectionsProps<T, V>>;
   /**
-   * #523: more header actions of the module's own, after the shell's ("Delete") and before those of
-   * an add-on. Rendered on the page of an existing record only. Absent: none.
+   * #523: more header actions of the module's own, before the page's (which it is given, and renders with its own).
+   * Rendered on the page of an existing record only. Absent: none.
    */
   HeaderActions?: ComponentType<RecordHeaderActionsProps<T, V>>;
   /**

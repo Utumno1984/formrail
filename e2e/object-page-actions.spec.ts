@@ -274,6 +274,10 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         out: buttons.filter((b) => b.left < 0 || b.right > innerWidth || b.top < 0).length,
         // 4px of room on each side of the title, for its focus line.
         title: (title.width - 8) / rem,
+        // The title on a line of its own, over the actions.
+        own: title.top + rem < buttons[0]!.top,
+        /** The most lines of text in an action. */
+        lines: Math.max(...buttons.map((b) => Math.round((b.height - 16) / (1.25 * rem)))),
         // Past the edge of the row they are in, at its start too, where no scroll gets to.
         cut: buttons.filter((b) => b.left < slot.getBoundingClientRect().left - 0.5 || b.right > slot.getBoundingClientRect().right + 0.5).length,
         over: buttons.filter((b) => b.left < title.right - 4.5 && b.right > title.left + 4.5 && b.top < title.bottom - 4.5 && b.bottom > title.top + 4.5).length,
@@ -284,7 +288,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
 
   for (const [width, height] of [[320, 667], [375, 667], [412, 830], [667, 375]] as const) {
     for (const back of [false, true]) {
-      test(`the one row at ${width}x${height}${back ? ', with the arrow' : ''}: the actions are whole and the title keeps 5rem @engines`, async ({ page }) => {
+      test(`the one row at ${width}x${height}${back ? ', with the arrow' : ''}: the actions are whole no label wraps beside the title, which keeps 7.5rem @engines`, async ({ page }) => {
         await size(page, width, height);
         await gotoStory(page, DATA, `back:!${back}`);
         for (const labels of [['Approve and pay the bills!', 'Edit', 'Duplicate'], ['Request more information!', 'Put on hold', 'Print the summary sheet', 'Export', 'Delete~'], ['Approve!']]) {
@@ -292,7 +296,8 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
           await condense(page);
           const seen = await row(page);
           expect(seen, labels.join()).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
-          expect(seen.title, labels.join()).toBeGreaterThanOrEqual(5);
+          expect(seen.title, labels.join()).toBeGreaterThanOrEqual(7.5);
+          expect(seen.lines === 1 || seen.own, labels.join()).toBe(true);
           await scrollTo(page, 0);
           await expect(page.locator('.rop-op-header')).not.toHaveAttribute('data-object-page-condensed');
         }
@@ -312,7 +317,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
 
   for (const width of [320, 375]) {
     for (const back of [false, true]) {
-      test(`text at 200% at ${width}px${back ? ', with the arrow' : ''}: no broken word, and the title keeps 5rem in the one row @engines`, async ({ page }) => {
+      test(`text at 200% at ${width}px${back ? ', with the arrow' : ''}: no broken word, and the title keeps 7.5rem in the one row @engines`, async ({ page }) => {
         await size(page, width, 667);
         await gotoStory(page, DATA, `back:!${back}`);
         await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
@@ -322,7 +327,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         await condense(page);
         const seen = await row(page);
         expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0 });
-        expect(seen.title).toBeGreaterThanOrEqual(5);
+        expect(seen.title).toBeGreaterThanOrEqual(7.5);
       });
     }
   }
@@ -341,7 +346,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
           const forms = new Set<string>();
           for (const word of WORDS) {
             await setArgs(page, { labels: [`${word}!`, 'Edit', 'Duplicate', 'Delete~'] });
-            // One word at every 6px too: the title between 5rem and 4 is a matter of 16px, which the four widths can miss.
+            // One word at every 6px too: the title between 8.5rem and 7.5 is a matter of 16px, which the four widths can miss.
             const every = text === 100 && word === 'Telecommunications' ? Array.from({ length: 21 }, (_, i) => 290 + 6 * i) : [];
             for (const width of [320, 360, 375, 412, ...every]) {
               await size(page, width, 667);
@@ -350,6 +355,15 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
               const least = await button(page, word).evaluate((el) => {
                 const copy = el.cloneNode(true) as HTMLElement;
                 copy.style.cssText = 'position:absolute;padding-inline:0!important;min-width:0!important;width:min-content;overflow-wrap:normal;white-space:normal';
+                el.ownerDocument.body.append(copy);
+                const { width } = copy.getBoundingClientRect();
+                copy.remove();
+                return width;
+              }) + 1.25 * rem + 16 + 0.5 * rem;
+              // The same with the whole label on one line, and its padding.
+              const line = await button(page, word).evaluate((el) => {
+                const copy = el.cloneNode(true) as HTMLElement;
+                copy.style.cssText = 'position:absolute;padding-inline:0.875rem!important;width:max-content;white-space:nowrap!important';
                 el.ownerDocument.body.append(copy);
                 const { width } = copy.getBoundingClientRect();
                 copy.remove();
@@ -375,21 +389,93 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
                   expect(title.y, where).toBeGreaterThanOrEqual(0);
                   expect(title.y + title.height, where).toBeLessThanOrEqual(actions.y + 4.5);
                 }
-                // The title at 4rem, the gap, and the arrow.
-                const beside = room - (least + 1.75 * rem + 4.75 * rem + (back ? 2 * rem : 0));
+                // The title at 7.5rem, the gap, and the arrow.
+                const beside = room - (line + 8.25 * rem + (back ? 2 * rem : 0));
                 if (Math.abs(beside) > 1) expect(own, where).toBe(room < 16 * rem || beside < 0);
-                expect(seen.title, where).toBeGreaterThanOrEqual(own ? 5 : 4);
-                forms.add(own ? (seen.broken ? 'broken' : 'own row') : seen.title < 5 ? 'title of 4rem' : 'one row');
+                expect(seen.title, where).toBeGreaterThanOrEqual(7.45);
+                if (!own) expect(seen.lines, where).toBe(1);
+                forms.add(own ? (seen.broken ? 'broken' : 'own row') : seen.title < 8.5 ? 'title of 7.5rem' : 'one row');
               }
             }
           }
           // Each step is there, or this proves nothing of it.
-          if (text === 100) expect([...forms].sort()).toEqual(['one row', 'own row', 'title of 4rem']);
+          if (text === 100) expect([...forms].sort()).toEqual(['one row', 'own row', 'title of 7.5rem']);
           if (text >= 175) expect([...forms].sort()).toEqual(['broken', 'own row']);
         });
       }
     }
   }
+
+  test('only destructive actions: "⋯" is at the top, beside a long title, in both directions @engines', async ({ page }) => {
+    for (const dir of ['', ';dir:rtl']) {
+      await size(page, 375, 667);
+      await gotoStory(page, DATA, `back:!true${dir}`);
+      await setArgs(page, { labels: ['Delete~', 'Erase~'] });
+      for (const [width, text] of [[320, 100], [375, 100], [412, 100], [639, 100], [320, 200], [375, 200]] as const) {
+        await size(page, width, 667);
+        await textSize(page, text);
+        const where = `${width}px, text at ${text}%${dir}`;
+        const [title, dots, header] = [(await page.locator('.rop-op-header h1').boundingBox())!, (await more(page).boundingBox())!, (await page.locator('.rop-op-header').boundingBox())!];
+        expect(title.height, `precondition: a title on two lines or more, ${where}`).toBeGreaterThan((50 * text) / 100);
+        const rem = (16 * text) / 100;
+        expect(dots.y - header.y, where).toBeCloseTo(rem, 0);
+        // At the other end of the row, clear of the title.
+        expect(dir ? dots.x - header.x : header.x + header.width - dots.x - dots.width, where).toBeCloseTo(rem, 0);
+        expect(dir ? title.x + 4.5 - dots.x - dots.width : dots.x - title.x - title.width + 4.5, where).toBeGreaterThan(0);
+        expect(await row(page), where).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, page: 0 });
+      }
+    }
+  });
+
+  for (const dir of ['', ';dir:rtl']) {
+    test(`on a phone the subtitle has the whole width of the header, under the actions beside a short title${dir && ', right to left'} @engines`, async ({ page }) => {
+      await size(page, 412, 830);
+      await gotoStory(page, DATA, `back:!true;title:REC-0042${dir}`);
+      await setArgs(page, { labels: ['Edit', 'Approve!', 'Delete~'] });
+      const subtitle = page.locator('[data-object-page-subtitle]');
+      let beside = 0;
+      for (const [width, height] of [[320, 667], [360, 740], [375, 667], [412, 830], [639, 800]] as const) {
+        await size(page, width, height);
+        const [text, actions, title] = [(await subtitle.boundingBox())!, (await bar(page).boundingBox())!, (await page.locator('.rop-op-header h1').boundingBox())!];
+        expect(text.width, `${width}px`).toBeCloseTo(width - 32, 0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+        if (actions.y > title.y + title.height) continue;
+        beside += 1;
+        expect(text.y, `${width}px`).toBeGreaterThanOrEqual(actions.y + actions.height - 0.5);
+        // One line: the date is whole.
+        expect(text.height, `${width}px`).toBe(20);
+      }
+      expect(beside, 'precondition: actions beside the title').toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  test('the subtitle goes behind the actions too while the page starts to scroll @engines', async ({ page }) => {
+    await size(page, 412, 830);
+    await gotoStory(page, DATA, 'back:!true;title:REC-0042');
+    await setArgs(page, { labels: ['Edit', 'Approve!', 'Delete~'] });
+    const subtitle = page.locator('[data-object-page-subtitle]');
+    // As long as the row, so that its end is under the actions.
+    await subtitle.evaluate((el) => (el.textContent = 'Owner: Jurgen Wagner, the northern office, due 2026-01-18'));
+    let hidden = 0;
+    for (let top = 0; top <= 40; top += 4) {
+      await scrollTo(page, top);
+      if (await page.locator('.rop-op-header').evaluate((el) => el.hasAttribute('data-object-page-condensed'))) break;
+      const seen = await page.evaluate(() => {
+        const text = document.querySelector('[data-object-page-subtitle]')!.getBoundingClientRect();
+        const actions = document.querySelector('[role="toolbar"]')!.getBoundingClientRect();
+        const buttons = [...document.querySelectorAll('[role="toolbar"] > button')].map((el) => el.getBoundingClientRect());
+        const y = text.top + 2;
+        const under = y < actions.bottom && y > 0;
+        // Between the two buttons, where nothing but an opaque layer hides the text.
+        const x = (buttons[0]!.right + buttons[1]!.left) / 2;
+        return { under, text: under && document.elementsFromPoint(x, y)[0] === document.querySelector('[data-object-page-subtitle]'), button: document.elementFromPoint(buttons[1]!.left + 8, actions.top + 8)?.closest('button')?.textContent };
+      });
+      expect(seen.text, `scrolled by ${top}`).toBe(false);
+      expect(seen.button, `scrolled by ${top}`).toBe('Approve');
+      if (seen.under) hidden += 1;
+    }
+    expect(hidden, 'precondition: the subtitle was behind the actions').toBeGreaterThan(0);
+  });
 
   test('right to left: the primary at the end, "⋯" before it, in both forms @engines', async ({ page }) => {
     await size(page, 375, 667);

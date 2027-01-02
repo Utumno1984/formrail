@@ -33,6 +33,8 @@ const Bar = ActionBar as ComponentType<ActionBarProps & ActionBarInternalProps>;
 
 /** Written on the header: how wide the actions would be with none behind "⋯". Read by the styles alone, for the place of the actions. */
 export const ALL_ACTIONS_VAR = '--rop-object-page-actions-all';
+/** The same for the ones in view: how wide they are on one line, when no label wraps. */
+export const LINE_VAR = '--rop-object-page-actions-line';
 
 /** Room to spare, in px, for an action to come back: more than a scrollbar that comes takes away from the share. */
 const SLACK = 8;
@@ -52,7 +54,7 @@ const presentation = () => (window.matchMedia?.('(width < 40rem)').matches ? 'sh
  */
 export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', labels }: ObjectPageActionsProps) {
   const probe = useRef<HTMLElement | null>(null);
-  /** What the header is told: how wide all the actions are on one line, and the least room the ones in view can do with. */
+  /** What the header is told: how wide all the actions are on one line, and the ones in view, and the least room these can do with. */
   const told = useRef<Record<string, string>>({});
   // Kept for a header that is hidden and shown again (Activity), which measures nothing when its width is the same.
   const tell = () => Object.entries(told.current).forEach(([name, value]) => probe.current?.parentElement?.style.setProperty(name, value));
@@ -73,14 +75,14 @@ export function ObjectPageActions({ items, 'aria-label': name = 'Page actions', 
     }
     return probe.current;
   }, []);
-  const onMeasure = useCallback(({ widths, gap }: OverflowMeasure, least: number) => {
-    told.current = { [ALL_ACTIONS_VAR]: `${widths.reduce((sum, width) => sum + width + gap, -gap)}px`, [LEAST_ROOM]: `${least}px` };
+  const onMeasure = useCallback(({ widths, gap }: OverflowMeasure, least: number, line: number) => {
+    told.current = { [ALL_ACTIONS_VAR]: `${widths.reduce((sum, width) => sum + width + gap, -gap)}px`, [LEAST_ROOM]: `${least}px`, [LINE_VAR]: `${line}px` };
     tell();
   }, []);
   const empty = items.length === 0;
   useIsomorphicLayoutEffect(
     () => () => {
-      for (const name of [ALL_ACTIONS_VAR, LEAST_ROOM]) probe.current?.parentElement?.style.removeProperty(name);
+      for (const name of [ALL_ACTIONS_VAR, LEAST_ROOM, LINE_VAR]) probe.current?.parentElement?.style.removeProperty(name);
       probe.current?.remove();
       probe.current = null;
     },

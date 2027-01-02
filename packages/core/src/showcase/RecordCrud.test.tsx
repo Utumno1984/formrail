@@ -551,7 +551,7 @@ describe('RecordCrud (#519): the add-ons are per module', () => {
   const ADDON_ACTION = 'Tasks add-on action';
   const tasksAddons = {
     reviewSave: () => ({ title: 'Review the tasks save', confirmLabel: 'Save' }),
-    useAddons: () => ({ actions: <button type="button">{ADDON_ACTION}</button> }),
+    useAddons: () => ({ actions: [{ id: 'addon', label: ADDON_ACTION, onSelect: () => undefined }] }),
   };
 
   async function openAndSavePerson() {
