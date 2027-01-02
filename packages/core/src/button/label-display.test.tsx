@@ -121,18 +121,16 @@ describe('Button labelDisplay: which buttons take the compact form', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('the types take it with sm, md and lg only', () => {
-    const ok: ButtonProps[] = [
-      { labelDisplay: 'auto' },
-      { size: 'sm', labelDisplay: 'auto' },
-      { size: 'inline' },
-      { size: 'icon-md', 'aria-label': 'Save' },
+  // The types take it with every size (at runtime `inline` and the icon-only sizes keep the text and warn): a wrapper
+  // that spreads the props of a Button and sets the size itself must compile (`tsc` checks this file).
+  it('the types let a wrapper spread the props and set any size', () => {
+    const wrappers = [
+      (p: Omit<ButtonProps, 'size'>) => <Button {...p} size="inline" />,
+      (p: Omit<ButtonProps, 'size'>) => <Button {...p} size="icon-md" aria-label="x" />,
+      ({ size, ...p }: ButtonProps) => <Button {...p} size={size as 'sm' | 'inline'} />,
+      ({ compact, ...p }: ButtonProps & { compact?: boolean }) => <Button {...p} size={compact ? 'sm' : 'inline'} />,
     ];
-    // @ts-expect-error not with `inline`
-    const inline: ButtonProps = { size: 'inline', labelDisplay: 'auto' };
-    // @ts-expect-error not with an icon-only size
-    const iconOnly: ButtonProps = { size: 'icon-md', 'aria-label': 'Save', labelDisplay: 'auto' };
-    expect([...ok, inline, iconOnly]).toHaveLength(6);
+    expect(wrappers).toHaveLength(4);
   });
 
   it('the server markup is the client markup, and hydrates with nothing logged, also in StrictMode', async () => {
@@ -341,6 +339,45 @@ describe('Button labelDisplay: the hint', () => {
     leave();
     wait(800);
     expect(hint()).toHaveTextContent(/^Hide values$/);
+  });
+
+  it('disabled with a reason, compact: focusable, and its hint names it and says why', async () => {
+    render(
+      <Compact disabled disabledReason="Archived">
+        Delete
+      </Compact>,
+    );
+    await userEvent.tab();
+    expect(button('Delete')).toHaveFocus();
+    expect(hint()).toHaveTextContent(/^Delete: Archived$/);
+  });
+
+  it('a hover still waiting does not reopen the hint that Tab opened and Escape closed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    render(<Compact />);
+    wait(10);
+    enter();
+    wait(100);
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => button().focus());
+    expect(hint()).not.toBeNull();
+    fireEvent.keyDown(button(), { key: 'Escape' });
+    expect(hint()).toBeNull();
+    wait(HINT_DELAY * 2);
+    expect(hint()).toBeNull();
+  });
+
+  it('with a reason and no labelDisplay, a click on the hint reaches what contains the button, as before', async () => {
+    const onCard = vi.fn();
+    render(
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+      <div onClick={onCard}>
+        <Button disabledReason="Already hidden">Hide values</Button>
+      </div>,
+    );
+    await userEvent.tab();
+    fireEvent.click(hint()!);
+    expect(onCard).toHaveBeenCalledTimes(1);
   });
 
   it('a button with a reason and no labelDisplay shows its reason as ever, whatever it inherits', async () => {

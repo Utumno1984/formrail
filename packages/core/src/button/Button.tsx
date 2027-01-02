@@ -297,20 +297,19 @@ interface ButtonBaseProps
    * `actionStatus`, whose status is drawn instead of either.
    */
   pressedIcon?: IconElement | undefined;
-}
-
-interface LabelDisplay {
   /**
    * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
    * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
    * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
    * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
-   * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
-   *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
-   *   component (a translation component) is not plain text: pass the translated string.
+   * - Takes effect on the sizes `sm`, `md` and `lg`, with a `leadingIcon` and a label in plain text. It has no effect on
+   *   `inline` and on the icon-only sizes, without one of the two, or with `asChild`: the button is as without the prop
+   *   and a development warning says so. A label rendered by a component (a translation component) is not plain text:
+   *   pass the translated string.
    * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
    * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
-   *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
+   *   layer as the library; a height class (`h-12`) makes it larger, and a `max-w-*` class below the height deforms the
+   *   square. Inline styles and `!important` win.
    * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
    *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
    * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
@@ -318,17 +317,6 @@ interface LabelDisplay {
    * @default 'visible'
    */
   labelDisplay?: 'visible' | 'auto' | undefined;
-  /**
-   * Height scale (`sm` 32px, `md` 36px, `lg` 44px) or `inline` (one text line, for use inside a
-   * paragraph): the text sizes. The square icon-only sizes (`icon-xs` 24px, `icon-sm`
-   * 32px, `icon-md` 36px) are never implied: pass one explicitly, together with `aria-label` or
-   * `aria-labelledby` (there is no visible text).
-   */
-  size?: Exclude<ButtonTextSize, 'inline'>;
-  /** Accessible name. Required with the `icon-*` sizes (this or `aria-labelledby`): they have no visible text. */
-  'aria-label'?: string | undefined;
-  /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
-  'aria-labelledby'?: string | undefined;
 }
 
 type AccessibleName =
@@ -365,25 +353,7 @@ export type ButtonProps = ButtonBaseProps &
         'aria-label'?: string | undefined;
         /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
         'aria-labelledby'?: string | undefined;
-        /**
-         * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
-         * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
-         * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
-         * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
-         * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
-         *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
-         *   component (a translation component) is not plain text: pass the translated string.
-         * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
-         * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
-         *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
-         * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
-         *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
-         * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
-         * - To change it later, keep the prop passed (`'visible'` and `'auto'`): adding or removing the prop itself remounts the button.
-         */
-        labelDisplay?: undefined;
       }
-    | LabelDisplay
     | ({
         /**
          * Height scale (`sm` 32px, `md` 36px, `lg` 44px) or `inline` (one text line, for use inside a
@@ -392,23 +362,6 @@ export type ButtonProps = ButtonBaseProps &
          * `aria-labelledby` (there is no visible text).
          */
         size: ButtonIconSize;
-        /**
-         * `auto`: where every pointer is precise and can hover (a mouse or a trackpad, no touch screen), the button is a square as high as
-         * it is with its text, with a larger `leadingIcon` and the label in a hint, on hover and on keyboard focus. Everywhere else
-         * (a phone, a tablet, a laptop that also has a touch screen) and in print it shows icon and text, and no hint. CSS decides
-         * before the first paint, by the input and never by the width of the window. The accessible name is the same in both.
-         * - Sizes `sm`, `md` and `lg` only (not `inline`, not the icon-only sizes), with a `leadingIcon` and a label in plain
-         *   text. Without them, or with `asChild`, the text stays in view and a development warning says so. A label rendered by a
-         *   component (a translation component) is not plain text: pass the translated string.
-         * - Only the shape changes: colours, pressed look and focus line stay. A `trailingIcon` shows with the text only.
-         * - Width, minimum width, padding and flex classes in `className` do not deform the square while they are in the same CSS
-         *   layer as the library; a height class (`h-12`) makes it larger. Inline styles and `!important` win.
-         * - The hint closes when the button is pressed. With `disabledReason` it says both ("Delete: Already archived"). Disabled with
-         *   no reason there is no hint, so nothing on screen names the button: prefer `disabledReason`.
-         * - Do not also wrap the button in a `Tooltip`. `ActionBar` and `ObjectPageActions` do not take it.
-         * - To change it later, keep the prop passed (`'visible'` and `'auto'`): adding or removing the prop itself remounts the button.
-         */
-        labelDisplay?: undefined;
       } & AccessibleName)
   );
 
