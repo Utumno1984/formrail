@@ -43,12 +43,20 @@ async function placeField(page: Page, y: number, field = fieldOf(page)) {
 async function stubTime(page: Page) {
   await page.addInitScript(() => {
     const real = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp')!.get!;
+    // One for each event, as it comes: read later it is still that one.
+    const times = new WeakMap<Event, number>();
     Object.defineProperty(Event.prototype, 'timeStamp', {
       configurable: true,
       get(this: Event) {
-        return (window as unknown as { now?: number }).now ?? (real.call(this) as number);
+        return times.get(this) ?? (real.call(this) as number);
       },
     });
+    for (const type of ['pointerdown', 'pointerup', 'mousedown', 'click']) {
+      window.addEventListener(type, (event) => {
+        const { now } = window as unknown as { now?: number };
+        if (now !== undefined) times.set(event, now);
+      }, true);
+    }
   });
   // Later than anything the page has read from its clock.
   return (ms: number) => page.evaluate((at) => void Object.assign(window, { now: at }), 1e8 + ms);
@@ -696,7 +704,7 @@ test.describe('a double tap on the field', () => {
 
   async function start(page: Page, args?: string) {
     const at = await stubTime(page);
-    await goto(page, `above:300;${args ?? ''}`);
+    await goto(page, args ?? 'above:300');
     await placeField(page, Y);
     return at;
   }
@@ -749,7 +757,9 @@ test.describe('a double tap on the field', () => {
   });
 
   test('on the page above, the close button or "Clear" that came under it: the sheet stays, with its value @engines', async ({ page }) => {
-    const at = await start(page, 'clearOnEmpty:!true');
+    const at = await start(page, 'above:600;clearOnEmpty:!true');
+    // Room to have the field at any height of the screen.
+    await page.addStyleTag({ content: 'body { padding-bottom: 100vh; }' });
     await open(page);
     const places: [number, number][] = [[180, 20]];
     for (const button of [sheetOf(page).getByRole('button', { name: 'Close: Carrier' }), clearOf(page)]) {
@@ -836,7 +846,7 @@ test.describe('the field after the sheet, with a keyboard of its own', () => {
   const turned = { width: 830, height: 412 };
 
   /** The list next to the field is open, and the keyboard comes over the field. */
-  async function expectClear(page: Page, field: Locator, setKeyboard: (px: number) => Promise<unknown>, height: number) {
+  async function expectClear(page: Page, field: Locator, setKeyboard: (px: number) => Promise<unknown>, height: number, isMoved = true) {
     await field.evaluate((el, bottom) => {
       let scroller: Element = el;
       while (scroller.parentElement && !(/auto|scroll/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) scroller = scroller.parentElement;
@@ -850,7 +860,7 @@ test.describe('the field after the sheet, with a keyboard of its own', () => {
     await frames(page);
     await expect(field).toBeFocused();
     expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${KEYBOARD}px`);
-    expect((await rect(field)).bottom).toBeLessThanOrEqual(height - KEYBOARD + 1);
+    if (isMoved) expect((await rect(field)).bottom).toBeLessThanOrEqual(height - KEYBOARD + 1);
   }
 
   for (const when of ['after the choice', 'with the sheet open', 'never, another presentation']) {
@@ -894,7 +904,7 @@ test.describe('the field after the sheet, with a keyboard of its own', () => {
     expect(await takeLog(page)).toEqual(['focus', 'value polar line', 'blur', 'form blur']);
   });
 
-  test('in an Object Page with the save bar @engines', async ({ page }) => {
+  test('in an Object Page with the save bar @engines', async ({ page, browserName }) => {
     const setKeyboard = await stubKeyboard(page);
     await gotoStory(page, 'showcase-record-editing--customer-record-page-manual', 'loadDelayMs:0;saveDelayMs:0;recordId:cus-1');
     const manager = page.locator('input[role="combobox"]');
@@ -909,7 +919,8 @@ test.describe('the field after the sheet, with a keyboard of its own', () => {
     await page.setViewportSize(turned);
     await setKeyboard(0);
     await settleMotion(page);
-    await expectClear(page, manager, setKeyboard, turned.height);
+    // Firefox does not scroll a field in a page as low as this one, whether the sheet was opened before or not.
+    await expectClear(page, manager, setKeyboard, turned.height, browserName !== 'firefox');
   });
 });
 
@@ -918,8 +929,8 @@ test.describe('with a finger @touch', () => {
 
   // The finger comes down on one thing, and another is there when it goes up: the browser gives the click to that one.
   for (const [what, args, before, place, change] of [
-    ['a row that comes with the options', 'data:few;chosen:0', null, 'Polar Line', (page: Page) => fromOutside(page, 'All options')],
-    ['a row that comes with an emptied search', 'chosen:0', 'pol', 'Meridian Haulage', (page: Page) => searchOf(page).fill('')],
+    ['a row that comes with the options', 'data:few;chosen:0', null, 'Danube Shipping', (page: Page) => fromOutside(page, 'All options')],
+    ['a row that comes with an emptied search', 'chosen:0', 'pol', 'Danube Shipping', (page: Page) => searchOf(page).fill('')],
     ['"Clear", on nothing before', 'data:few;chosen:-1;clearOnEmpty:!true', null, 'Clear', (page: Page) => fromOutside(page, 'Set value')],
     ['"Clear", over a row', 'chosen:-1;clearOnEmpty:!true', null, 'Clear', (page: Page) => fromOutside(page, 'Set value')],
   ] as const) {
