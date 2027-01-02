@@ -120,7 +120,7 @@ Layout Shift does not report it: [shifts within 500 ms of a click or a tap are l
   causes no layout shift, does not truncate a label that fitted before, and does not move the visual axis (the line
   on which titles and actions are aligned stays where it was).
 - **Replace, don't add.** A status (spinner, check, cross) takes the place of the leading icon; it is never added next
-  to the label. An action without an icon reserves the slot in every state.
+  to the label. An action that can show a status and has no icon reserves the slot in every state.
 - **A label that must change has the room of the longest one**: both labels in one grid cell, the inactive one with
   `visibility: hidden`. Otherwise the state moves to the icon. A toggle with a fixed label (see
   [principle 8](#8-contextual-actions-and-action-hierarchy)) does not need it.
@@ -128,9 +128,12 @@ Layout Shift does not report it: [shifts within 500 ms of a click or a tap are l
   (`font-variant-numeric: tabular-nums`).
 - **A new scroller reserves its scrollbar**, so its content does not reflow when the scrollbar appears:
   [`scrollbar-gutter: stable`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/scrollbar-gutter),
-  or `overflow-y: scroll` when the content can also be wider than the scroller. No effect with scrollbars drawn over the
-  content, which take no room.
-- **Selected or hovered text keeps its weight**, unless the width of the heavier weight is reserved.
+  or `overflow-y: scroll` when the content can also be wider than the scroller. `scrollbar-gutter` is not Baseline Widely
+  available yet: it goes behind `@supports` or has a reviewed allowlist entry, as the
+  [progressive-enhancement rule](planning/design-system-spec.md#1136-progressive-enhancement-rule) asks. No effect with
+  scrollbars drawn over the content, which take no room.
+- **Selected or hovered text keeps its weight**, unless the width of the heavier weight is reserved, or the box has a
+  set size with room for it (a day of `Calendar`).
 
 ### How to verify
 
@@ -145,7 +148,8 @@ Layout Shift does not report it: [shifts within 500 ms of a click or a tap are l
   `scrollWidth <= clientWidth`.
 - The interacted control: after `document.fonts.ready`, record the boxes of the control and of its neighbours. Click or
   tap it, wait for every state it goes through (pressed, pending, outcome), then click or tap it again. Every box is
-  unchanged within 0.5 px, at 375, 768 and 1280 px, also with the longest translation available. When a story shows the
+  unchanged within 0.5 px (stricter than the 1 px above: the control is pressed again in place), at 375, 768 and
+  1280 px, also with the longest translation available. When a story shows the
   states side by side, compare the width and the height of the same control across them. Precedents:
   [`e2e/button-action-status.spec.ts`](../e2e/button-action-status.spec.ts) and
   [`e2e/button-pressed.spec.ts`](../e2e/button-pressed.spec.ts).
@@ -197,12 +201,15 @@ Layout Shift does not report it: [shifts within 500 ms of a click or a tap are l
   `scrollbarGutter="stable"` keeps the room of the vertical scrollbar
   ([#1120](https://github.com/Utumno1984/formrail/issues/1120)). It is opt-in: the default is `auto`.
 - [`packages/core/src/internal/picker-parts.tsx`](../packages/core/src/internal/picker-parts.tsx): a chosen option turns
-  bold in the room of an unseen bold copy of its label. `Tabs` has one weight in every state.
+  bold in the room of an unseen bold copy of its label (internal, not used by a public component
+  yet). `Tabs` has one weight in every state.
 - The rule on a label that changes binds new components: no component of the library reserves the room of a second
   label yet.
 - Known deviations: `ConfirmDialog` adds a spinner next to its label while pending, until
   [#849](https://github.com/Utumno1984/formrail/issues/849); the current link of `ObjectPageAnchorBar` is heavier than
-  the others with no width reserved, until [#727](https://github.com/Utumno1984/formrail/issues/727).
+  the others with no width reserved, until [#727](https://github.com/Utumno1984/formrail/issues/727); so are the
+  current link of `AppShellNav` and the current application of `AppSwitcher`, and the row count and the selection count
+  of the List Report have no tabular figures, until [#1268](https://github.com/Utumno1984/formrail/issues/1268).
 
 ### Related rules
 
@@ -526,9 +533,9 @@ is also what WCAG asks for in 2.1.1 Keyboard, 2.4.7 Focus Visible and 2.4.11 Foc
   both forms. Showing the keyboard shortcut in the tooltip, when there is one, is recommended.
 - **Standard icons may stay icon-only on every device, and their tooltip is optional**: their place says what they do.
   The list is closed: close, back, more ("⋯"), search, previous and next, the navigation menu in an application bar,
-  the calendar inside a date field, plus and minus inside a number field, and the cross that clears the field or
-  removes the entry it sits in. They keep their accessible name, and a 44 px touch area where the component provides
-  one (the others: planned in [#725](https://github.com/Utumno1984/formrail/issues/725) and
+  the calendar inside a date field, plus and minus inside a number field, and the cross that clears the field it
+  sits in, clears the selection next to its count, or removes its entry. They keep their accessible name, and a 44 px
+  touch area where the component provides one (the others: planned in [#725](https://github.com/Utumno1984/formrail/issues/725) and
   [#914](https://github.com/Utumno1984/formrail/issues/914)). Every other icon-only command shows its label under the
   rule above, with `labelDisplay="auto"` or as a text button.
 - **Always with a visible label, on every device**: the primary action of a block, and an action that has no icon in
@@ -778,9 +785,11 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   Button the ink is `--color-rop-control-ink` (the text mixed 80% with the surface, 7.39:1 on the surface), the border
   is `currentColor` and 1px goes with a 400 label (maintainer decision, 2026-12-07); disabled, all of them are
   `--color-rop-disabled-content`.
-- **A two-state control says its state once.** It has either a fixed label with `aria-pressed`, or a label that
-  changes and no `aria-pressed`; never both
-  ([WAI-ARIA APG, Button](https://www.w3.org/WAI/ARIA/apg/patterns/button/)).
+- **A two-state button says its state once.** A button that turns something on or off has either a fixed label with
+  `aria-pressed`, or a label that changes and no `aria-pressed`; never both
+  ([WAI-ARIA APG, Button](https://www.w3.org/WAI/ARIA/apg/patterns/button/)). The rule is not about a `Switch` or a
+  checkbox, which have a checked state of their own, nor about a button that opens content, which has `aria-expanded`
+  ([principle 7](#7-progressive-disclosure)).
 - **The icon says what the label says.** With a fixed label the icon shows the current state; with a label that
   changes it shows the action ([state-switch controls](https://www.nngroup.com/articles/state-switch-buttons/)). The
   icons of the two states have the same size and slot.
@@ -790,8 +799,8 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   looks like the primary action; `primary` and `danger` are not used for toggles.
 - **Switch or toggle button.** A `Switch` is for a setting in a form or a list; a two-state command in a header or a
   toolbar is a toggle `Button` (`pressed`).
-- A toggle stays outside `ActionBar`: in its overflow menu it would have to be a `menuitemcheckbox`, which is not
-  available yet.
+- A toggle goes next to an `ActionBar`, not among its actions: in its overflow menu it would have to be a
+  `menuitemcheckbox`, which is not available yet.
 
 ### How to verify
 
@@ -819,9 +828,9 @@ set by one pair of tokens, so the order filled primary > outlined secondary > gh
   control joins the check with a cell in the story `Internal/ControlInk` and one entry in the list. The contrast of the
   ink on every background a secondary is drawn on (at least 4.5:1) is pinned in
   [`packages/core/src/styles/tokens.contrast.test.ts`](../packages/core/src/styles/tokens.contrast.test.ts).
-- Two-state controls: press the control twice. Either its accessible name is the same and `aria-pressed` changes, or
+- Two-state buttons: press the button twice. Either its accessible name is the same and `aria-pressed` changes, or
   the name changes and there is no `aria-pressed`. The icon changes in the same box, and the fill of the pressed
-  control is at least 3:1 on the colour behind it. Precedent:
+  button is at least 3:1 on the colour behind it. Precedent:
   [`e2e/button-pressed.spec.ts`](../e2e/button-pressed.spec.ts).
 - Automatic checks: development warnings with the `[formrail] design:` prefix (planned in
   [#776](https://github.com/Utumno1984/formrail/issues/776)) and the story guard
