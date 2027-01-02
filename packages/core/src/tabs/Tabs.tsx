@@ -143,13 +143,16 @@ const ROOT =
 const LIST =
   'flex min-w-0 shrink-0 data-[orientation=horizontal]:flex-row ' +
   'data-[orientation=vertical]:flex-col data-[orientation=vertical]:overflow-y-auto ' +
-  // A background, not a pseudo-element: it does not scroll with the tabs, so a gap between them keeps its line.
+  // A background, not a pseudo-element, so a gap between the tabs keeps its line. `local`: laid out on the content, as the
+  // tabs are; on the box, a scrollbar that takes room would cover it.
   'data-[orientation=vertical]:bg-[linear-gradient(var(--color-rop-border-subtle),var(--color-rop-border-subtle))] ' +
-  'data-[orientation=vertical]:bg-size-[2px_100%] data-[orientation=vertical]:bg-position-(--rop-tabs-line-side) data-[orientation=vertical]:bg-no-repeat ' +
+  'data-[orientation=vertical]:bg-size-[2px_100%] data-[orientation=vertical]:bg-position-(--rop-tabs-line-side) data-[orientation=vertical]:bg-no-repeat data-[orientation=vertical]:bg-local ' +
   'data-[orientation=vertical]:supports-[print-color-adjust:exact]:print:[print-color-adjust:exact] ' +
-  // Forced colours drop a gradient unless the list opts out; its children opt in again.
+  // Forced colours drop a gradient unless the list opts out; its children opt in again. Opted out, the list would keep a
+  // background colour of the consumer under text in system colours: it takes `Canvas`.
   'forced-colors:data-[orientation=vertical]:bg-[linear-gradient(CanvasText,CanvasText)] ' +
   'supports-[forced-color-adjust:none]:forced-colors:data-[orientation=vertical]:[forced-color-adjust:none] ' +
+  'supports-[forced-color-adjust:none]:forced-colors:data-[orientation=vertical]:bg-[Canvas]! ' +
   'supports-[forced-color-adjust:auto]:forced-colors:data-[orientation=vertical]:[&>*]:[forced-color-adjust:auto]';
 const TRIGGER = /* @__PURE__ */ (() =>
   'relative inline-flex max-w-64 min-w-0 shrink-0 cursor-pointer items-center border-0 border-solid border-transparent bg-transparent bg-clip-padding ' +

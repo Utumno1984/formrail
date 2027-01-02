@@ -735,14 +735,14 @@ describe('Tabs: overflow edge indicators (horizontal)', () => {
     }
   });
 
-  it('the scroll step follows the rendered width of the indicator (text zoom), not a fixed 48px', async () => {
+  it('the scroll step follows the rendered width of the indicator (a consumer style), not a fixed 48px', async () => {
     const user = userEvent.setup();
     const scrollBy = vi.fn();
     render(<Demo />);
     const list = screen.getByRole('tablist');
     Object.defineProperty(list, 'scrollBy', { configurable: true, value: scrollBy });
     setGeometry(list, { scrollWidth: 900, clientWidth: 300, scrollLeft: 150 });
-    // `w-12` at a 20px root font size (text zoom): 60px, not 48.
+    // Restyled to 60px, not 48.
     for (const side of ['start', 'end'] as const) Object.defineProperty(edge(side)!, 'offsetWidth', { configurable: true, value: 60 });
     await user.click(edge('end')!);
     await user.click(edge('start')!);

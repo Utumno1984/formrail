@@ -210,7 +210,7 @@ const expected: Record<string, string> = {
     'relative isolate flex min-w-0 shrink-0 flex-col ' +
     'before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:border-b-2 before:border-rop-border-subtle forced-colors:before:border-[CanvasText]!',
   'rop-scroll-edge':
-    'absolute top-0 bottom-0.5 z-rop-sticky flex w-12 cursor-pointer select-none items-center text-rop-text-muted ' +
+    'absolute top-0 bottom-0.5 z-rop-sticky flex w-[48px] cursor-pointer select-none items-center text-rop-text-muted ' +
     'from-rop-surface from-50% to-transparent ' +
     'forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden',
 };

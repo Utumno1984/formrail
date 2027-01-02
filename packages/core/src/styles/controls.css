@@ -279,9 +279,10 @@
 /* An edge indicator: a fade towards the hidden items ending in a chevron, shown only on the side where items are hidden.
    Pointer affordance (a click scrolls one view towards that side); keyboard users reach every item without it, so it is
    `aria-hidden` and never focusable. It stops above the 2px line, which stays continuous under it. The chevron sits at the
-   outer edge, on the opaque half; the inner half fades the hidden item out. No padding: the library has no box-sizing
-   reset, so the 3rem must be its full width (the scroll padding of the list); the chevron's own margin keeps it off the
-   edge. Not on paper: nothing scrolls there, and without its background the chevron would sit on the text. */
+   outer edge, on the opaque half; the inner half fades the hidden item out. In px: with
+   the text at 200% on a phone, two indicators that grow with it would cover the item between them. No padding: the library
+   has no box-sizing reset, so the 48px must be its full width (the scroll padding of the list); the chevron's own margin
+   keeps it off the edge. Not on paper: nothing scrolls there, and without its background the chevron would sit on the text. */
 @utility rop-scroll-edge {
-  @apply absolute top-0 bottom-0.5 z-rop-sticky flex w-12 cursor-pointer select-none items-center text-rop-text-muted from-rop-surface from-50% to-transparent forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden;
+  @apply absolute top-0 bottom-0.5 z-rop-sticky flex w-[48px] cursor-pointer select-none items-center text-rop-text-muted from-rop-surface from-50% to-transparent forced-colors:bg-none forced-colors:bg-[Canvas] forced-colors:text-[CanvasText] print:hidden;
 }

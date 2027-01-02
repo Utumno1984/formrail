@@ -91,6 +91,34 @@ describe('a `dir` changed after the mount, with no scroll and no resize', () => 
   });
 });
 
+describe('after the unmount', () => {
+  it('a `dir` is no longer watched', () => {
+    const watching = new Set<MutationObserver>();
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe').mockImplementation(function (this: MutationObserver, _, options) {
+      if (options?.attributeFilter?.includes('dir')) watching.add(this);
+    });
+    const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect').mockImplementation(function (this: MutationObserver) {
+      watching.delete(this);
+    });
+    function Demo() {
+      const list = useRef<HTMLUListElement>(null);
+      const edges = useScrollEdges(list);
+      return (
+        <div>
+          <ul ref={list} />
+          {edges}
+        </div>
+      );
+    }
+    const { unmount } = render(<Demo />);
+    expect(watching.size).toBe(1);
+    unmount();
+    expect(watching.size).toBe(0);
+    observe.mockRestore();
+    disconnect.mockRestore();
+  });
+});
+
 describe('Anchor Bar: the indicators of Tabs', () => {
   const Page = () => (
     <ObjectPage>
@@ -103,7 +131,7 @@ describe('Anchor Bar: the indicators of Tabs', () => {
     render(<Page />);
     const nav = screen.getByRole('navigation');
     const list = nav.querySelector('ul')!;
-    expect(list).toHaveClass('[scrollbar-width:none]', 'scroll-px-12');
+    expect(list).toHaveClass('[scrollbar-width:none]', 'scroll-px-[48px]');
     expect(nav.querySelector('[data-rop-tabs-edge]')).toBeNull();
     overflow(list, 100);
     await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));

@@ -285,7 +285,7 @@ test.describe('Navigation/Tabs: overflow (#309)', () => {
     await expect(edge(page, 'end')).toBeVisible();
   });
 
-  test('text zoom (a larger root font size): one click scrolls a view minus the indicators as rendered @engines', async ({ page }) => {
+  test('text zoom (a larger root font size): the indicators keep their width, and one click scrolls a view minus them @engines', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 375, height: 667 });
     await gotoStory(page, MANY);
@@ -293,13 +293,14 @@ test.describe('Navigation/Tabs: overflow (#309)', () => {
       document.documentElement.style.fontSize = '20px';
     });
     const list = page.getByRole('tablist');
-    // `w-12` is rem based: 60px at 20px, and still the list's scroll-padding.
-    await expect.poll(() => edge(page, 'end').evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(60, 0);
+    // 48px whatever the size of the text (#1188), and still the list's scroll-padding.
+    await expect.poll(() => page.getByRole('tab').first().evaluate((el) => parseFloat(getComputedStyle(el).paddingLeft))).toBe(15);
+    await expect.poll(() => edge(page, 'end').evaluate((el) => el.getBoundingClientRect().width)).toBeCloseTo(48, 0);
     const padding = await list.evaluate((el) => parseFloat(getComputedStyle(el).scrollPaddingInlineEnd));
-    expect(padding).toBeCloseTo(60, 0);
+    expect(padding).toBeCloseTo(48, 0);
     const { clientWidth, max } = await list.evaluate((el) => ({ clientWidth: el.clientWidth, max: el.scrollWidth - el.clientWidth }));
     await edge(page, 'end').click();
-    const step = Math.min(clientWidth - 2 * 60, max);
+    const step = Math.min(clientWidth - 2 * 48, max);
     await expect.poll(() => list.evaluate((el) => el.scrollLeft)).toBeCloseTo(step, 0);
     await expectCutEdgesCovered(page);
   });

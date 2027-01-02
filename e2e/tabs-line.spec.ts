@@ -170,6 +170,30 @@ test.describe('one line under Tabs and under the Anchor Bar (#1188)', () => {
     });
   }
 
+  // Playwright's Chromium hides the scrollbars: launched here without that switch they take room, as on Windows and Linux.
+  for (const dir of ['ltr', 'rtl'] as const) {
+    test(`${dir}: a vertical list scrolled by a scrollbar that takes room: the line is beside it, whole`, async ({ playwright, baseURL }) => {
+      const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+      try {
+        const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 800 } });
+        await gotoStory(page, 'navigation-tabs--many-tabs', `orientation:vertical;dir:${dir}`);
+        const list = page.locator(TABLIST);
+        await list.evaluate((el) => (el.style.maxHeight = '160px'));
+        expect(await list.evaluate((el) => (el as HTMLElement).offsetWidth - el.clientWidth), 'the scrollbar takes room').toBeGreaterThan(0);
+        for (const gap of ['0px', '16px']) {
+          await list.evaluate((el, value) => (el.style.rowGap = value), gap);
+          for (const at of [0, 0.5, 1]) {
+            await list.evaluate((el, part) => (el.scrollTop = Math.round(part * (el.scrollHeight - el.clientHeight))), at);
+            const primary = await expectOneLine(page, list, { ...TABS_LINE, vertical: true });
+            if (at === 0) expect(primary).toBeGreaterThan(0);
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    });
+  }
+
   test('at a fractional pixel density the grey under an unselected item is painted once, as in the gap beside it', async ({ browser, baseURL }) => {
     const context = await browser.newContext({ baseURL, deviceScaleFactor: 2.625, viewport: { width: 412, height: 830 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
@@ -304,6 +328,29 @@ test.describe('one line under Tabs and under the Anchor Bar (#1188)', () => {
       expect(rest).toEqual([await system('CanvasText'), `${LINE_PX}px`]);
       await expectLineAlong(page, page.locator(story.startsWith('nav') ? TABLIST : BAR_LIST), vertical);
     }
+  });
+
+  test('forced colours: a background colour given to a vertical list gives way to Canvas, the line stays @engines', async ({ page, browserName }) => {
+    // WebKit does not emulate forced colours.
+    test.skip(browserName === 'webkit');
+    await page.emulateMedia({ forcedColors: 'active' });
+    await gotoStory(page, 'navigation-tabs--vertical');
+    const list = page.locator(TABLIST);
+    // A utility of the library, and a plain rule outside any cascade layer.
+    await page.addStyleTag({ content: '.consumer-background { background-color: #1e293b }' });
+    for (const name of ['bg-rop-primary', 'consumer-background']) {
+      await list.evaluate((el, value) => el.classList.add(value), name);
+      const [actual, canvas] = await list.evaluate((el) => {
+        const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'background-color: Canvas' }));
+        const colours = [getComputedStyle(el).backgroundColor, getComputedStyle(probe).backgroundColor];
+        probe.remove();
+        return colours;
+      });
+      expect(actual, name).toBe(canvas);
+      await list.evaluate((el, value) => el.classList.remove(value), name);
+    }
+    await list.evaluate((el) => el.classList.add('consumer-background'));
+    await expectLineAlong(page, list, true);
   });
 
   test('on paper: no indicator over the text, and the line of the Anchor Bar stays under its links', async ({ page }) => {
@@ -447,6 +494,33 @@ test.describe('the Anchor Bar that overflows (#1188)', () => {
           }).toPass();
         }
       }
+    });
+  }
+
+  for (const width of [320, 375]) {
+    test(`${width}px with the text at 200%: the indicators take 48px each, and a focused link has all the room between them @engines`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await gotoStory(page, ANCHOR('many-sections'));
+      await textAt200(page);
+      const links = page.locator(`${BAR_LIST} a`);
+      const key = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+      await links.first().focus();
+      let wider = 0;
+      for (let i = 1; i < (await links.count()) - 1; i += 1) {
+        await page.keyboard.press(key);
+        await expect(links.nth(i)).toBeFocused();
+        await expect(async () => {
+          const indicators = await page.locator('[data-rop-tabs-edge]').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width));
+          expect(indicators).toEqual([48, 48]);
+          const zone = await clearZone(page);
+          const link = (await links.nth(i).boundingBox())!;
+          const shown = Math.min(link.x + link.width, zone.right) - Math.max(link.x, zone.left);
+          expect(shown).toBeGreaterThanOrEqual(Math.min(link.width, width - 96) - 1);
+        }).toPass();
+        if ((await links.nth(i).boundingBox())!.width > width - 96) wider += 1;
+      }
+      // The case of a title wider than the room is part of the test.
+      expect(wider).toBeGreaterThan(0);
     });
   }
 

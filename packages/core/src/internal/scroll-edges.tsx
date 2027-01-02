@@ -10,8 +10,8 @@ import { scrollFromStart, towardsEndSign } from './rtl-scroll';
 export const SCROLL_EDGES_BOX = 'rop-scroll-edges';
 // The list in it. The edge indicators replace the native scrollbar, which would be drawn over the line (and is a second,
 // inconsistent affordance). `scroll-padding` keeps an item brought into view by the keyboard clear of the indicator that
-// sits over the edge.
-export const SCROLL_EDGES_LIST = 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-px-12';
+// sits over the edge: its width, in px, so that larger text does not take the room of the items on a narrow screen.
+export const SCROLL_EDGES_LIST = 'overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden scroll-px-[48px]';
 
 // An edge indicator (styles/controls.css), and its colour under the pointer.
 const EDGE = 'rop-scroll-edge rop-hover:text-rop-text';
@@ -19,9 +19,8 @@ const EDGE = 'rop-scroll-edge rop-hover:text-rop-text';
 const EDGE_TOWARDS_RIGHT = 'bg-linear-to-r';
 const EDGE_TOWARDS_LEFT = 'bg-linear-to-l';
 /**
- * Width of an edge indicator (`w-12`) only where nothing is laid out (jsdom). In a browser the
- * scroll step uses the indicator's rendered width instead, so it follows `w-12` / `scroll-px-12`
- * (rem based) under text zoom or a changed root font size.
+ * Width of an edge indicator (`rop-scroll-edge`) only where nothing is laid out (jsdom). In a browser the scroll step
+ * uses the indicator's rendered width.
  */
 const EDGE_FALLBACK_PX = 48;
 /** Sub-pixel tolerance: a fractional scroll position at either end does not count as hidden content. */
@@ -112,7 +111,7 @@ export function useScrollEdges(
   const scrollTowards = (side: 'start' | 'end', indicator: HTMLElement) => {
     const el = list.current;
     if (!el) return;
-    // The indicator's rendered width (rem based: it grows with text zoom), not a copy of it in JS.
+    // The indicator's rendered width, not a copy of it in JS.
     const edgeWidth = indicator.offsetWidth || EDGE_FALLBACK_PX;
     // One view minus both indicators, so the item half-hidden under the indicator ends up in clear view.
     const step = Math.max(el.clientWidth - 2 * edgeWidth, edgeWidth);
@@ -149,7 +148,7 @@ export function useScrollEdges(
       >
         <svg
           viewBox="0 0 16 16"
-          className="mx-1 size-4 shrink-0"
+          className="mx-[4px] size-[16px] shrink-0"
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
