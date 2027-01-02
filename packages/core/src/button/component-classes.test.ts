@@ -97,7 +97,7 @@ const expected: Record<string, string> = {
     '[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-least:calc(7rem+clamp(0px,var(--rop-object-page-header-rows),3.5rem))] ' +
     '[&:has(.rop-op-actions)]:[--rop-object-page-actions-ask:calc(max(var(--rop-overflow-least,0px),min(var(--rop-object-page-actions-line,0px),var(--rop-object-page-header-rows)))+var(--rop-object-page-header-gap))] ' +
     '[&:has(.rop-op-actions)]:[--rop-object-page-header-line:100cqi] ' +
-    '[&:has(.rop-op-actions)]:[--rop-object-page-title-ask:max(var(--rop-object-page-title-least)-3rem+clamp(0px,var(--rop-object-page-header-rows),2rem),min(var(--rop-object-page-title-least),100cqi-var(--rop-object-page-actions-ask)),min((16rem-100cqi)*9999,var(--rop-object-page-header-rows),100cqi-1px))] ' +
+    '[&:has(.rop-op-actions)]:[--rop-object-page-title-ask:min(100cqi-1px,max(var(--rop-object-page-title-least)-3rem+clamp(0px,var(--rop-object-page-header-rows),2rem),min(var(--rop-object-page-title-least),100cqi-var(--rop-object-page-actions-ask)),min((16rem-100cqi)*9999,var(--rop-object-page-header-rows))))] ' +
     'sm:[&:has(.rop-op-actions):has(.rop-op-header-lead)]:[--rop-object-page-title-pad:2rem] ' +
     'max-sm:[&:has(.rop-op-actions)]:[--rop-object-page-subtitle-least:0px] ' +
     'max-sm:[&:has(.rop-op-actions)]:[--rop-object-page-subtitle-air:max(0px,20px-1rem)] ' +
@@ -111,7 +111,7 @@ const expected: Record<string, string> = {
     'not-print:[&:is([data-object-page-condensed]_*):not(:has(+:not(:empty)))]:col-span-full ' +
     'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)]:min-w-[clamp(0px,(100%-100cqi+var(--rop-object-page-actions-ask)-1px)*9999,100cqi)] ' +
     'max-sm:not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:min-w-full ' +
-    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:max-w-[calc(min(var(--rop-object-page-title-ask),max(1px,(var(--rop-object-page-header-row,99rem)-2.5rem-16px)*9999))-var(--rop-object-page-title-pad,0px))]! ' +
+    'not-print:[&:is([data-object-page-condensed]_*):has(+*_.rop-op-actions)>:first-child]:max-w-[calc(min(var(--rop-object-page-title-ask),max(1px,(var(--rop-object-page-header-row,99rem)-2rem-16px)*9999))-var(--rop-object-page-title-pad,0px))]! ' +
     'sm:[&:has(>*>.rop-op-header-lead)]:basis-88 sm:[&:has(+*_.rop-op-actions)]:basis-[content]! ' +
     'sm:[&:has(+*_.rop-op-actions)>*]:min-w-full ' +
     'sm:[&:has(+*_.rop-op-actions)>*]:max-w-[max(16rem,(var(--rop-object-page-actions-all,0px)+17rem-100cqi)*9999)] ' +

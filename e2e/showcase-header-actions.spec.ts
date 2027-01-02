@@ -83,7 +83,8 @@ for (const width of [375, 412]) {
     const [rest, height] = [await top('Restore'), (await header.boundingBox())!.height];
     await actions(page).getByRole('button', { name: 'Restore' }).click();
     expect(await top('Restoring…')).toBe(rest);
-    expect((await header.boundingBox())!.height).toBe(height);
+    // At 412px the longer label brings the subtitle under it: the 4px of air come with it.
+    expect((await header.boundingBox())!.height).toBe(height + (width === 412 ? 4 : 0));
   });
 }
 

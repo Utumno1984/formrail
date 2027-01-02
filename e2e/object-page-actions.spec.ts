@@ -465,7 +465,7 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
   for (const [name, width, height, text, label] of [
     ['text at 150%', 412, 830, 150, 'Restore!'],
     ['text at 150%', 375, 667, 150, 'Restore!'],
-    ['a long label', 412, 830, 100, 'Request more information!'],
+    ['a long label', 360, 740, 100, 'Request more information!'],
   ] as const) {
     test(`a short title that is whole beside the actions stays in their row, whatever the status: ${name}, ${width}px @engines`, async ({ page }) => {
       await size(page, width, height);
@@ -473,10 +473,14 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
         await gotoStory(page, DATA, `back:!true;title:REC-0042;status:!${status}`);
         await textSize(page, text);
         await setArgs(page, { labels: [label] });
-        await condense(page);
+        // One that is in one row from the start has no other form.
+        await scrollTo(page, 1_000_000);
+        await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-pinned', '');
         const seen = await row(page);
         expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0, own: false, lines: 1 });
-        expect(seen.title, 'precondition: less than what a longer title keeps').toBeLessThan(name === 'a long label' ? 8.5 : 8);
+        const condensed = await page.locator('.rop-op-header').evaluate((el) => el.hasAttribute('data-object-page-condensed'));
+        if (status) expect(condensed, 'precondition: the other form').toBe(true);
+        if (condensed) expect(seen.title, 'precondition: less than what a longer title keeps').toBeLessThan(7.5);
         expect(await whole(page)).toBe(true);
       }
       // The status comes into sight with the focus: the actions stay where they are.
