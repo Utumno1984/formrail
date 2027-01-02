@@ -87,6 +87,25 @@ export interface MenuProps {
   dir?: 'ltr' | 'rtl';
 }
 
+/** Enter or Space, held down or not. One press is one gesture: its repeats (`event.repeat`) open, close and run nothing. */
+const isPress = (event: KeyboardEvent) => event.key === 'Enter' || event.key === ' ';
+
+/**
+ * The press that runs an item can take the focus out of the menu (an item that opens a Dialog), to a button that its
+ * repeats would press. They are cancelled wherever they land, until that key is released. Of a release that is never
+ * seen (the window lost the focus) nothing is left at the next press of the key, which is not a repeat.
+ */
+function cancelRepeats(key: string) {
+  const press = new AbortController();
+  const options = { capture: true, signal: press.signal };
+  window.addEventListener('keydown', (event) => {
+    if (event.key !== key) return;
+    if (event.repeat) event.preventDefault();
+    else press.abort();
+  }, options);
+  window.addEventListener('keyup', (event) => event.key === key && press.abort(), options);
+}
+
 /** Whether the focus is on an element outside the menu's panel (not on `body`, where a removed panel leaves it). */
 function focusLeft(content: HTMLElement | null): boolean {
   const active = document.activeElement;
@@ -242,6 +261,8 @@ export const MenuTrigger = /* @__PURE__ */ forwardRef<HTMLButtonElement, MenuTri
         }}
         onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
           onKeyDown?.(event);
+          // The press that ran an item, back on the trigger: cancelled, Radix does not toggle the menu for it.
+          if (event.repeat && isPress(event)) event.preventDefault();
           if (event.defaultPrevented) return;
           if (event.key === 'ArrowUp' && !open && !(event.currentTarget as HTMLButtonElement).disabled) {
             event.preventDefault();
@@ -581,6 +602,12 @@ export const MenuContent = /* @__PURE__ */ forwardRef<ElementRef<typeof RadixMen
         onKeyDownCapture={(event) => {
           onKeyDownCapture?.(event);
           itemFocusProps.onKeyDownCapture(event);
+          // The press that opened the menu, or that ran an item which keeps it open. Radix skips a cancelled key; the
+          // handlers of the application still run.
+          if (isPress(event) && (event.target as Element).matches('[role^=menuitem]')) {
+            if (event.repeat) event.preventDefault();
+            else cancelRepeats(event.key);
+          }
           if (event.key !== 'Tab' || event.defaultPrevented) return;
           event.preventDefault();
           event.stopPropagation();
