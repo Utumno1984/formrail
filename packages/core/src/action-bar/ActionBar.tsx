@@ -16,11 +16,12 @@ import {
   type SVGProps,
 } from 'react';
 import { flushSync } from 'react-dom';
-import { Button, type ButtonVariant } from '../button/Button';
-import { Icon } from '../icon/Icon';
+import { presentStatus, type AsyncActionStatus } from '../async-action/async-action-status';
+import { Button, slotIcon, type ButtonVariant } from '../button/Button';
+import { Icon, iconElement } from '../icon/Icon';
 import { designWarn } from '../internal/design-warn';
 import { presentReason } from '../internal/disabled-reason';
-import { moreIcon as dotsIcon } from '../internal/icons';
+import { moreIcon as dotsIcon, statusIcons } from '../internal/icons';
 import { heirOfTrigger, OVERFLOW_INDEX, OVERFLOW_MORE, useMeasuredOverflow, type OverflowMeasure } from '../internal/measured-overflow';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, type MenuPresentation } from '../menu/Menu';
 import { setFocusHeir } from '../overlay/use-return-focus';
@@ -60,6 +61,17 @@ export interface ActionBarAction {
    * `false`, `null`, `undefined` and a blank string count as no reason, so `!selected && reason` can be passed as is.
    */
   disabledReason?: string | false | null | undefined;
+  /**
+   * The status of the asynchronous action, set by you (see `actionStatus` of `Button`). Its shape takes the place of `icon`,
+   * on the button and on the menu item, also while the menu is open. Pending, the action does nothing and keeps its place,
+   * its width and the focus (`aria-busy`, `aria-disabled`); in the menu, a press on it leaves the menu open.
+   * - Pass `'idle'`, not `undefined`, between runs, and an `icon`: without one an empty space is kept for the status.
+   * - Keep the same `label`: another one is another width, and the line is split again.
+   * - `disabled` and `disabledReason` win over `pending`.
+   * - Nothing is announced, and the button that opens the menu does not show the status of an action inside it: say the
+   *   outcome yourself (a toast, or a `role="status"` region), or keep the action on the line (`overflow: 'never'`).
+   */
+  actionStatus?: AsyncActionStatus | undefined;
   /**
    * `auto`: in the menu when it does not fit. `always`: in the menu at every width. `never`: always on the line; keep
    * these few, they have to fit the narrowest container. Default `auto`, `always` with `tone: 'danger'`.
@@ -236,7 +248,12 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
     slack,
     onMeasure,
     frozen: !!frozen,
-    signature: JSON.stringify([more, next.primary, next.actions.map(({ id, label, icon, emphasis, tone }) => [id, label, !!icon, emphasis, tone])]),
+    signature: JSON.stringify([
+      more,
+      next.primary,
+      // Whether there is room for a status, never which one: an action that runs is not measured again, and does not move.
+      next.actions.map(({ id, label, icon, actionStatus, emphasis, tone }) => [id, label, !!icon || !!presentStatus(actionStatus), emphasis, tone]),
+    ]),
   });
 
   const extraPrimaries = others.map((index) => `"${next.actions[index]!.label}"`).join(', ');
@@ -356,24 +373,37 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
   };
 
   const items = (wanted: typeof hidden) =>
-    wanted.map(({ action, index }) => (
-      <MenuItem
-        key={action.id}
-        {...{ [OVERFLOW_INDEX]: index }}
-        tone={action.tone}
-        disabled={action.disabled}
-        disabledReason={action.disabledReason}
-        className={opensAs === 'sheet' ? TALL_ROW : undefined}
-        onSelect={() => action.onSelect()}
-      >
-        {action.icon ? (
-          <Icon size="sm" className="me-2">
-            {action.icon}
-          </Icon>
-        ) : null}
-        <span className={MENU_LABEL}>{action.label}</span>
-      </MenuItem>
-    ));
+    wanted.map(({ action, index }) => {
+      const status = presentStatus(action.actionStatus);
+      // As on the button: unavailable wins over pending, an outcome is drawn whatever the action is.
+      const pending = status === 'pending' && !action.disabled && !presentReason(action.disabledReason);
+      const shape = status && status !== 'idle' && (status !== 'pending' || pending) ? statusIcons[status] : undefined;
+      return (
+        <MenuItem
+          key={action.id}
+          {...{ [OVERFLOW_INDEX]: index }}
+          tone={action.tone}
+          disabled={action.disabled}
+          disabledReason={action.disabledReason}
+          aria-busy={pending || undefined}
+          aria-disabled={pending || undefined}
+          className={cn(opensAs === 'sheet' && TALL_ROW, pending && 'cursor-not-allowed')}
+          // As on the button: a key held down runs the action once.
+          onKeyDown={status && ((event) => void (event.repeat && (event.key === 'Enter' || event.key === ' ') && event.preventDefault()))}
+          onSelect={(event) => (pending ? event.preventDefault() : action.onSelect())}
+        >
+          {status ? (
+            // With no icon of its own, a destructive item keeps its bin: the slot does not count as an icon.
+            slotIcon(shape, action.icon, 'sm', { className: 'me-2', ...(iconElement(action.icon) ? {} : { 'data-rop-menu-danger': '' }) })
+          ) : action.icon ? (
+            <Icon size="sm" className="me-2">
+              {action.icon}
+            </Icon>
+          ) : null}
+          <span className={MENU_LABEL}>{action.label}</span>
+        </MenuItem>
+      );
+    });
   const dangers = hidden.filter(({ action }) => action.tone === 'danger');
   const safe = hidden.filter(({ action }) => action.tone !== 'danger');
 
@@ -389,6 +419,7 @@ const Bar = /* @__PURE__ */ forwardRef<HTMLDivElement, ActionBarProps & ActionBa
         disabled={presentReason(action.disabledReason) ? undefined : action.disabled}
         // Passed even when there is none: a reason that comes and goes must not remount the button.
         disabledReason={action.disabledReason}
+        actionStatus={action.actionStatus}
         className={BUTTON}
         onClick={() => action.onSelect()}
         {...tabStop(stopOf(action))}
