@@ -83,7 +83,7 @@ async function inView(page: Page, visibleBottom: number) {
       return box.top >= from - 1 && box.bottom <= to + 1 && el.contains(hit);
     };
     const search = panel.querySelector('input[type="search"]')!;
-    const done = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Done')!;
+    const done = [...panel.querySelectorAll('button')].find((button) => button.textContent!.startsWith('Done'))!;
     const [from, to] = [search.getBoundingClientRect().bottom, Math.min(end, done.getBoundingClientRect().top)];
     return {
       search: whole(search),
@@ -328,6 +328,75 @@ test.describe('focus', () => {
   }
 });
 
+test.describe('a field that opens no keyboard, near the bottom of the screen', () => {
+  test.use({ viewport: { width: 375, height: 667 } });
+
+  /** The middle of the field at `fromBottom` from the bottom of the screen; its help is out of it. */
+  const place = async (page: Page, fromBottom: number) => {
+    await page.addStyleTag({ content: '#storybook-root { padding-top: 600px !important; }' });
+    const { top, height } = await rect(fieldOf(page));
+    await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), top + height / 2 - (667 - fromBottom));
+    return scrollY(page);
+  };
+
+  for (const fromBottom of [40, 50, 60]) {
+    test(`${fromBottom}px from the bottom, the first press opens the sheet and the page stays, also with a keyboard that is still up at the close @engines`, async ({ page }) => {
+      const setKeyboard = await stubKeyboard(page);
+      await goto(page);
+      const before = await place(page, fromBottom);
+      await page.mouse.move(187, 667 - fromBottom);
+      await page.mouse.down();
+      await frames(page);
+      expect(await scrollY(page)).toBe(before);
+      await page.mouse.up();
+      await expect(panelOf(page)).toBeVisible();
+      await settleMotion(page);
+      await setKeyboard(300);
+      await page.keyboard.press('Escape');
+      await expect(panelOf(page)).toHaveCount(0);
+      await expect(fieldOf(page)).toBeFocused();
+      for (const keyboard of [300, 150, 0]) {
+        await setKeyboard(keyboard);
+        await frames(page);
+        expectNear(await scrollY(page), before);
+        expect(await page.evaluate(() => document.documentElement.style.getPropertyValue('--rop-keyboard-inset'))).toBe(`${keyboard}px`);
+      }
+    });
+  }
+
+  test('a phone turned with the focus on it takes it into view; a keyboard after that does not move it @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page);
+    await place(page, 50);
+    await fieldOf(page).evaluate((field: HTMLElement) => field.focus({ preventScroll: true }));
+    const before = await scrollY(page);
+    await setKeyboard(200);
+    await frames(page);
+    expect(await scrollY(page)).toBe(before);
+    await page.setViewportSize({ width: 667, height: 375 });
+    // The stand-in does not follow the window by itself.
+    await setKeyboard(0);
+    await expect.poll(async () => (await rect(fieldOf(page))).bottom).toBeLessThanOrEqual(375);
+    expect((await rect(fieldOf(page))).top).toBeGreaterThanOrEqual(0);
+    await frames(page);
+    const turned = await scrollY(page);
+    await setKeyboard(200);
+    await frames(page);
+    expect(await scrollY(page)).toBe(turned);
+  });
+
+  test('one that brings a keyboard is still taken into view @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page);
+    await fieldOf(page).evaluate((field) => field.removeAttribute('inputmode'));
+    const before = await place(page, 50);
+    await fieldOf(page).evaluate((field: HTMLElement) => field.focus({ preventScroll: true }));
+    await expect.poll(() => scrollY(page)).toBeGreaterThan(before);
+    await setKeyboard(300);
+    await expect.poll(async () => (await rect(page.getByText('Opens the list of the cities'))).bottom).toBeLessThanOrEqual(367);
+  });
+});
+
 test.describe('on-screen keyboard', () => {
   for (const viewport of PHONES) {
     for (const offset of [0, 60]) {
@@ -358,6 +427,190 @@ test.describe('on-screen keyboard', () => {
       });
     }
   }
+});
+
+// The row pressed must be the one chosen, whatever the keyboard does to the panel in the meantime.
+test.describe('a press that is on while the keyboard comes', () => {
+  test.use({ viewport: PHONE });
+  const CITIES = ['Milan', 'Modena', 'Monaco', 'Montpellier', 'Munich', 'Madrid', 'Malaga'];
+  const optionOf = (page: Page, index: number) => page.getByRole('option').nth(index);
+  const topOf = async (page: Page, index: number) => (await rect(optionOf(page, index))).top;
+  const middleOf = async (page: Page, index: number) => {
+    const { top, height } = await rect(optionOf(page, index));
+    return top + height / 2;
+  };
+  /** How far the row is from the middle of the list. */
+  const fromMiddle = async (page: Page, index: number) => {
+    const list = await rect(listOf(page));
+    return Math.abs((await middleOf(page, index)) - (list.top + list.bottom) / 2);
+  };
+  const start = async (page: Page, args: string) => {
+    const setKeyboard = await stubKeyboard(page);
+    await goto(page, `data:cities;${args}`);
+    await openPicker(page);
+    return setKeyboard;
+  };
+  const touch = async (page: Page) => {
+    const cdp = await page.context().newCDPSession(page);
+    return (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  };
+
+  for (const multiple of [false, true]) {
+    for (const title of ['City', LONG_TITLE]) {
+      for (const steps of [[300], [60, 140, 220, 300]]) {
+        const name = `${multiple ? 'more values' : 'one value'}, ${title === 'City' ? 'short' : 'long'} title, keyboard in ${steps.length} step${steps.length > 1 ? 's' : ''}`;
+        const args = `multiple:!${multiple};title:${title};chosen[0]:5`;
+        const expectChosen = async (page: Page, index: number) => {
+          await expect(fieldOf(page)).toHaveValue(multiple ? `Madrid, ${CITIES[index]}` : CITIES[index]!);
+          await expect(panelOf(page)).toHaveCount(multiple ? 1 : 0);
+        };
+
+        test(`${name}: a finger chooses the row it is on, and nothing moves under it @touch`, async ({ page }) => {
+          for (const index of [0, 2, 4]) {
+            const setKeyboard = await start(page, args);
+            const send = await touch(page);
+            const top = await topOf(page, index);
+            await send('touchStart', [100, await middleOf(page, index)]);
+            for (const keyboard of steps) {
+              await setKeyboard(keyboard);
+              await frames(page);
+              expect(await topOf(page, index), `keyboard of ${keyboard}px`).toBe(top);
+            }
+            await send('touchEnd');
+            await expectChosen(page, index);
+          }
+        });
+
+        test(`${name}: a mouse does too @engines`, async ({ page }) => {
+          const setKeyboard = await start(page, args);
+          const top = await topOf(page, 2);
+          await page.mouse.move(100, await middleOf(page, 2));
+          await page.mouse.down();
+          for (const keyboard of steps) {
+            await setKeyboard(keyboard);
+            await frames(page);
+            expect(await topOf(page, 2), `keyboard of ${keyboard}px`).toBe(top);
+          }
+          await page.mouse.up();
+          await expectChosen(page, 2);
+          // The list stays at the row just chosen: the first one of the values is not brought to the middle.
+          if (multiple && title === 'City') {
+            await frames(page);
+            expect(await topOf(page, 2)).toBe(top);
+          }
+        });
+      }
+    }
+  }
+
+  test('released out of the panel, with no choice: the chosen row then goes to the middle, and a long title takes one line @engines', async ({ page }) => {
+    const setKeyboard = await start(page, `title:${LONG_TITLE};chosen[0]:5`);
+    await page.mouse.move(100, await middleOf(page, 2));
+    await page.mouse.down();
+    await setKeyboard(300);
+    await frames(page);
+    await expect(panelOf(page)).not.toHaveAttribute('data-keyboard');
+    expect(await fromMiddle(page, 5)).toBeGreaterThan(20);
+    await page.mouse.move(100, 10);
+    await page.mouse.up();
+    await expect.poll(() => fromMiddle(page, 5)).toBeLessThanOrEqual(1);
+    await expect(panelOf(page)).toHaveAttribute('data-keyboard');
+    await expect(fieldOf(page)).toHaveValue('Madrid');
+  });
+
+  test('a finger that goes on to scroll has the list where it takes it @touch', async ({ page }) => {
+    const setKeyboard = await start(page, 'chosen[0]:5');
+    const send = await touch(page);
+    const y = await middleOf(page, 2);
+    await send('touchStart', [100, y]);
+    await setKeyboard(300);
+    await frames(page);
+    for (let step = 1; step <= 6; step += 1) await send('touchMove', [100, y - step * 5]);
+    await send('touchEnd');
+    await expect.poll(() => listOf(page).evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await frames(page);
+    // No more than the finger did; the middle would be much farther.
+    expect(await listOf(page).evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(30);
+    await expect(fieldOf(page)).toHaveValue('Madrid');
+  });
+
+  for (const name of ['Clear', 'Done']) {
+    test(`a finger held on a row, which the footer covers as the keyboard comes, does not press "${name}" @touch`, async ({ page }) => {
+      const setKeyboard = await start(page, 'multiple:!true;chosen[0]:5');
+      const send = await touch(page);
+      const button = panelOf(page).getByRole('button', { name: new RegExp(`^${name}`) });
+      const centre = async () => {
+        const { top, bottom, left, right } = await rect(button);
+        return [(left + right) / 2, (top + bottom) / 2] as [number, number];
+      };
+      const under = ([x, y]: [number, number], selector: string) =>
+        page.evaluate(([left, top, what]) => document.elementFromPoint(left, top)?.closest(what)?.textContent ?? '', [x, y, selector] as const);
+      // Where the button will be: there is a row there without the keyboard.
+      await setKeyboard(300);
+      await expect(panelOf(page)).toHaveAttribute('data-keyboard');
+      const point = await centre();
+      await setKeyboard(0);
+      await expect(panelOf(page)).not.toHaveAttribute('data-keyboard');
+      await frames(page);
+      expect(await under(point, '[role="option"]')).not.toBe('');
+      // The browser gives the click to the button: without that there would be nothing to stop.
+      await page.evaluate(() => {
+        const clicks: string[] = [];
+        Object.assign(window, { clicks });
+        window.addEventListener('click', (event) => clicks.push((event.target as Element).closest('button')?.textContent ?? ''), true);
+      });
+      const clicks = () => page.evaluate(() => (window as unknown as { clicks: string[] }).clicks);
+      await send('touchStart', point);
+      await setKeyboard(300);
+      await frames(page);
+      expect(await under(point, 'button')).toContain(name);
+      await send('touchEnd');
+      await expect.poll(clicks).toEqual([expect.stringContaining(name)]);
+      await frames(page);
+      await expect(panelOf(page)).toHaveAttribute('data-state', 'open');
+      await expect(fieldOf(page)).toHaveValue('Madrid');
+      // A press of the button itself is one.
+      await expect(panelOf(page)).toHaveAttribute('data-keyboard');
+      await frames(page);
+      const again = await centre();
+      await send('touchStart', again);
+      await send('touchEnd');
+      if (name === 'Clear') await expect(fieldOf(page)).toHaveValue('');
+      else await expect(panelOf(page)).toHaveCount(0);
+    });
+  }
+
+  test('with two fingers down, the one that is lifted first moves nothing under the other @touch', async ({ page }) => {
+    const setKeyboard = await start(page, 'chosen[0]:5');
+    const send = await touch(page);
+    const [first, second] = [await middleOf(page, 1), await middleOf(page, 2)];
+    const top = await topOf(page, 1);
+    await send('touchStart', [100, first]);
+    await send('touchStart', [100, first], [300, second]);
+    await setKeyboard(300);
+    await send('touchEnd', [100, first]);
+    // Longer than the wait for a click: there is nothing else to wait for when nothing has to happen.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(await topOf(page, 1)).toBe(top);
+    await send('touchEnd');
+    await expect.poll(() => fromMiddle(page, 5)).toBeLessThanOrEqual(1);
+  });
+
+  test('closed with the button still down, the next opening follows the keyboard @engines', async ({ page }) => {
+    const setKeyboard = await start(page, 'chosen[0]:5');
+    await page.mouse.move(100, await middleOf(page, 2));
+    await page.mouse.down();
+    await setKeyboard(300);
+    await page.keyboard.press('Escape');
+    await expect(panelOf(page)).toHaveCount(0);
+    await setKeyboard(0);
+    await fieldOf(page).evaluate((field: HTMLElement) => field.click());
+    await settleMotion(page);
+    await setKeyboard(300);
+    await expect.poll(() => fromMiddle(page, 5)).toBeLessThanOrEqual(1);
+    await page.mouse.up();
+  });
 });
 
 // A long title, large text, a phone on its side with its keyboard up: the title gives its room, then the panel scrolls.
@@ -628,6 +881,57 @@ test.describe('when the parts do not fit', () => {
         expectNear(await panel.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop), 0);
       }
       expect(await page.evaluate(() => (window as unknown as { __errors: string[] }).__errors)).toEqual([]);
+    });
+  }
+
+  // The tenth choice: "Done (10)" has no room beside "Clear", and the footer takes a second line.
+  for (const [width, start, keyboard, clearLabel] of [
+    [320, 'search', 256, 'Clear'],
+    [320, 'search', 300, 'Clear'],
+    [320, 'list', 256, 'Clear'],
+    [320, 'list', 300, 'Clear'],
+    [412, 'search', 300, 'Clear the list'],
+    [412, 'list', 300, 'Clear the list'],
+  ] as const) {
+    test(`${width}x568, text at 200%, keyboard of ${keyboard}px, focus on the ${start}, “${clearLabel}”: the tenth choice leaves Done whole @engines`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 568 });
+      const setKeyboard = await stubKeyboard(page);
+      const chosen = Array.from({ length: 9 }, (_, i) => `chosen[${i}]:${i}`).join(';');
+      await goto(page, `presentation:sheet;data:cities;multiple:!true;start:${start};clearLabel:${clearLabel};${chosen}`);
+      await largeText(page);
+      const panel = await openFromScript(page);
+      await searchOf(page).focus();
+      await setKeyboard(keyboard);
+      const bottom = 568 - keyboard;
+      await expect.poll(async () => Math.round((await rect(panel)).bottom)).toBe(bottom);
+      const row = page.getByRole('option').nth(9);
+      await listOf(page).evaluate((list) => {
+        list.scrollTop += list.querySelectorAll('[role="option"]')[9]!.getBoundingClientRect().top - list.getBoundingClientRect().top - (parseFloat(list.style.paddingTop) || 0);
+      });
+      await frames(page);
+      expect(await inView(page, bottom)).toMatchObject({ search: true, done: true });
+      const footer = panel.getByRole('button', { name: 'Done (9)' }).locator('..');
+      const [before, line] = [(await rect(row)).top, (await rect(footer)).height];
+      if (start === 'list') {
+        await page.mouse.move(width / 2, (await rect(searchOf(page))).bottom + 30);
+        await page.mouse.down();
+        await frames(page);
+        expect((await rect(row)).top).toBe(before);
+        await page.mouse.up();
+        // The rows of a control to type in leave the focus where it is, and these do not: from a script.
+      } else await row.evaluate((el: HTMLElement) => el.click());
+      await expect(row).toHaveAttribute('aria-selected', 'true');
+      await expect(panel.getByRole('button', { name: 'Done (10)' })).toBeVisible();
+      await frames(page);
+      expect((await rect(panel.getByRole('button', { name: 'Done (10)' }).locator('..'))).height).toBeGreaterThan(line + 40);
+      await expect(start === 'list' ? page.getByRole('listbox') : searchOf(page)).toBeFocused();
+      expect(await inView(page, bottom)).toMatchObject({ search: true, done: true });
+      // Of the row just chosen, the letters of the name: their foot is 28px down a line of 40px.
+      const name = await row.locator('[data-label]').evaluate((el) => {
+        const { top, left, width } = el.getBoundingClientRect();
+        return [2, 28].map((y) => el.closest('[role="option"]')!.contains(document.elementFromPoint(left + width / 2, top + y)));
+      });
+      expect(name).toEqual([true, true]);
     });
   }
 
@@ -925,6 +1229,72 @@ test.describe('the look', () => {
     await openPicker(page);
     const [list, chosen] = [await rect(listOf(page)), await rect(row(page, 'City 121'))];
     expectNear((chosen.top + chosen.bottom) / 2, (list.top + list.bottom) / 2);
+  });
+
+  test('a keyboard takes the chosen row back to the middle, step by step, until the user scrolls or types @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    for (const how of ['nothing', 'scroll', 'type'] as const) {
+      await goto(page, 'data:cities;chosen[0]:5');
+      await openPicker(page);
+      const chosen = row(page, 'Madrid');
+      const middle = async () => {
+        await frames(page);
+        const [list, box] = [await rect(listOf(page)), await rect(chosen)];
+        return (box.top + box.bottom - list.top - list.bottom) / 2;
+      };
+      const top = async () => (await rect(chosen)).top;
+      // In view at the opening: where it is.
+      expect(await listOf(page).evaluate((el) => el.scrollTop)).toBe(0);
+      if (how === 'scroll') await listOf(page).evaluate((el) => (el.scrollTop = 20));
+      if (how === 'type') {
+        await page.keyboard.type('m');
+        await expect(searchOf(page)).toHaveValue('m');
+      }
+      await frames(page);
+      const before = await top();
+      for (const keyboard of [90, 200, 300]) {
+        await setKeyboard(keyboard);
+        if (how === 'nothing') expectNear(await middle(), 0);
+        else await frames(page);
+      }
+      if (how !== 'nothing') expect(await top()).toBe(before);
+    }
+  });
+
+  test('a title on one line fills it, also in the middle of a word @engines', async ({ page }) => {
+    const setKeyboard = await stubKeyboard(page);
+    for (const [width, keyboard] of [
+      [320, 250],
+      [600, 0],
+    ] as const) {
+      await page.setViewportSize({ width, height: 568 });
+      await goto(page, 'title:Representative Organizationaldepartment');
+      if (width === 320) await largeText(page);
+      const panel = await openFromScript(page);
+      await setKeyboard(keyboard);
+      await frames(page);
+      const left = await panel.getByRole('heading').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const box = el.getBoundingClientRect();
+        const lines = [...range.getClientRects()].filter((line) => line.top < box.top + 5);
+        return { room: box.right - Math.max(...lines.map((line) => line.right)), letter: parseFloat(getComputedStyle(el).fontSize), lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)) };
+      });
+      expect(left.lines).toBe(1);
+      expect(left.room, `${width}px`).toBeLessThanOrEqual(left.letter);
+    }
+  });
+
+  test('Escape while an IME composes stays in the search: the sheet does not close @engines', async ({ page }) => {
+    await goto(page, CITIES.replace('list', 'search'));
+    await openPicker(page);
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      await searchOf(page).evaluate((el, more) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...more })), init);
+      await frames(page);
+      await expect(panelOf(page)).toHaveAttribute('data-state', 'open');
+    }
+    await page.keyboard.press('Escape');
+    await expect(panelOf(page)).toHaveCount(0);
   });
 
   test('a choice moves no row, also of a label that is bold on one line more @engines', async ({ page }) => {
