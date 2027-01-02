@@ -562,7 +562,8 @@ test.describe('on a phone', () => {
       // As the toasts and the shell of an application do.
       await page.addStyleTag({ content: '[aria-label="Demo"] { position: fixed; bottom: var(--rop-keyboard-inset, 0px); }' });
       const bar = page.getByRole('group', { name: 'Demo', includeHidden: true });
-      const before = await rect(bar);
+      // Its top moves with the log in it, which takes another line.
+      const before = (await rect(bar)).bottom;
       await open(page);
       await setKeyboard(300);
       await page.keyboard.press('Escape');
@@ -570,7 +571,7 @@ test.describe('on a phone', () => {
       for (const keyboard of [300, 150, 0]) {
         await setKeyboard(keyboard);
         await frames(page);
-        expect(await rect(bar), `keyboard of ${keyboard}px`).toEqual(before);
+        expectNear((await rect(bar)).bottom, before, `keyboard of ${keyboard}px`);
       }
     });
 
