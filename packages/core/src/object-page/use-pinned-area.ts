@@ -20,6 +20,8 @@ export const CONDENSED_ATTR = 'data-object-page-condensed';
 export const RESERVED_VAR = '--rop-object-page-header-reserved';
 /** Written on such a header: the height of the one row. */
 export const ROW_VAR = '--rop-object-page-header-row';
+/** Written on such a header: how tall it can be with the bar still pinned under it. The styles take a second row only within it. */
+export const CAP_VAR = '--rop-object-page-header-cap';
 
 /** At most this share of the scroller's height in the window (above the virtual keyboard) is pinned. */
 const PINNED_SHARE = 0.4;
@@ -259,6 +261,7 @@ export function usePinnedArea(
           // First its height, or the page would be shorter for an instant, and one at its end would be scrolled.
           set(RESERVED_VAR, reserved, header);
           set(ROW_VAR, 0, header);
+          set(CAP_VAR, visible * PINNED_SHARE - barHeight, header);
           // Not the value of the one on screen: here the status is never hidden, so the row has room for it when it shows.
           header.setAttribute(CONDENSED_ATTR, 'row');
           // The row of actions has half the padding of its own, for the focus lines.
@@ -360,7 +363,7 @@ export function usePinnedArea(
       viewport?.removeEventListener('resize', settle);
       scroller.removeEventListener(KEYBOARD_INSET_EVENT, settle, true);
       for (const name of [STICKY_OFFSET_VAR, HEADER_HEIGHT_VAR, HEADER_AWAY_VAR, HEADER_ROOM_VAR]) scroller.style.removeProperty(name);
-      for (const name of [RESERVED_VAR, ROW_VAR]) header?.style.removeProperty(name);
+      for (const name of [RESERVED_VAR, ROW_VAR, CAP_VAR]) header?.style.removeProperty(name);
       header?.removeAttribute(PINNED_ATTR);
       header?.removeAttribute(EDGE_ATTR);
       header?.removeAttribute(CONDENSED_ATTR);

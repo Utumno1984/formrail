@@ -102,3 +102,20 @@ test('a Restore that fails says so beside the button, and the header is no talle
   expect(Math.abs(text.y + text.height / 2 - button.y - button.height / 2)).toBeLessThanOrEqual(1);
   expect((await header.boundingBox())!.height).toBe(height);
 });
+
+for (const [width, height, text, pinned] of [[412, 830, 150, 70], [375, 667, 150, 70], [375, 667, 200, 88]] as const) {
+  test(`an archived customer, text at ${text}%: the pinned header is one row, with the tabs under it (${width}x${height}) @engines`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/iframe.html?id=${CUSTOMER}&viewMode=story&args=${encodeURIComponent('recordId:cus-11;loadDelayMs:0')}`);
+    await expect(actions(page)).toBeVisible();
+    await page.evaluate((percent) => (document.documentElement.style.fontSize = `${percent}%`), text);
+    const scroller = page.locator('[data-object-page-scroller]');
+    await expect.poll(() => scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return getComputedStyle(el).getPropertyValue('--rop-object-page-header-height');
+    })).toBe(`${pinned}px`);
+    await expect(page.locator('.rop-op-header')).toHaveAttribute('data-object-page-condensed', '');
+    await expect(page.locator('.rop-op-header + *')).toHaveAttribute('data-object-page-pinned', '');
+    await expect(actions(page).getByRole('button', { name: 'Restore' })).toBeInViewport({ ratio: 1 });
+  });
+}

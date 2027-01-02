@@ -374,11 +374,17 @@ describe('styles.css (compiled)', () => {
         // The room above the title of an ObjectPageHeader with actions (#1185), set by the header and read by its parts.
         name !== '--rop-object-page-header-lead' &&
         // With actions given as data (#1185), set by that header and read by its parts: the gap before the actions, the least
-        // width of the title and of the actions, the narrowest header with the two side by side, and the width of its line.
+        // width of the title, whether a second row can stay pinned, what the title and the actions ask for in the first one, the
+        // room beside the actions, the least width of the subtitle and the air over it, and the width of its line.
         name !== '--rop-object-page-header-gap' &&
         name !== '--rop-object-page-title-least' &&
-        name !== '--rop-object-page-one-row' &&
-        name !== '--rop-object-page-actions-least' &&
+        name !== '--rop-object-page-header-rows' &&
+        name !== '--rop-object-page-title-ask' &&
+        name !== '--rop-object-page-actions-ask' &&
+        name !== '--rop-object-page-title-pad' &&
+        name !== '--rop-object-page-beside' &&
+        name !== '--rop-object-page-subtitle-least' &&
+        name !== '--rop-object-page-subtitle-air' &&
         name !== '--rop-object-page-header-line' &&
         !name.startsWith('--rop-list-report-') &&
         name !== '--rop-object-page-footer-height',

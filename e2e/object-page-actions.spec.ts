@@ -438,20 +438,82 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
       await setArgs(page, { labels: ['Edit', 'Approve!', 'Delete~'] });
       const subtitle = page.locator('[data-object-page-subtitle]');
       let beside = 0;
+      const passes = new Set<boolean>();
       for (const [width, height] of [[320, 667], [360, 740], [375, 667], [412, 830], [639, 800]] as const) {
         await size(page, width, height);
         const [text, actions, title] = [(await subtitle.boundingBox())!, (await bar(page).boundingBox())!, (await page.locator('.rop-op-header h1').boundingBox())!];
-        expect(text.width, `${width}px`).toBeCloseTo(width - 32, 0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
         if (actions.y > title.y + title.height) continue;
         beside += 1;
         expect(text.y, `${width}px`).toBeGreaterThanOrEqual(actions.y + actions.height - 0.5);
-        // One line: the date is whole.
-        expect(text.height, `${width}px`).toBe(20);
+        // One line: the date is whole. 4px of air over it when it reaches the actions, none when nothing is over it.
+        const under = dir ? text.x < actions.x + actions.width : text.x + text.width > actions.x;
+        expect(text.height, `${width}px`).toBe(under ? 24 : 20);
+        passes.add(under);
       }
       expect(beside, 'precondition: actions beside the title').toBeGreaterThanOrEqual(3);
+      expect(passes.size, 'precondition: under the actions, and short of them').toBe(2);
+      // The actions on a row of their own, after the subtitle: no air, though the subtitle is as long.
+      await size(page, 320, 667);
+      await setArgs(page, { title: 'Riverside warehouse extension', labels: ['Request more information!'] });
+      expect((await bar(page).boundingBox())!.y).toBeGreaterThan((await subtitle.boundingBox())!.y);
+      expect((await subtitle.boundingBox())!.height).toBe(20);
     });
   }
+
+  const whole = (page: Page) => page.locator('.rop-op-header h1').evaluate((el) => el.scrollWidth <= el.clientWidth);
+  for (const [name, width, height, text, label] of [
+    ['text at 150%', 412, 830, 150, 'Restore!'],
+    ['text at 150%', 375, 667, 150, 'Restore!'],
+    ['a long label', 412, 830, 100, 'Request more information!'],
+  ] as const) {
+    test(`a short title that is whole beside the actions stays in their row, whatever the status: ${name}, ${width}px @engines`, async ({ page }) => {
+      await size(page, width, height);
+      for (const status of [false, true]) {
+        await gotoStory(page, DATA, `back:!true;title:REC-0042;status:!${status}`);
+        await textSize(page, text);
+        await setArgs(page, { labels: [label] });
+        await condense(page);
+        const seen = await row(page);
+        expect(seen).toMatchObject({ sideways: 0, covered: 0, out: 0, over: 0, broken: false, page: 0, own: false, lines: 1 });
+        expect(seen.title, 'precondition: less than what a longer title keeps').toBeLessThan(name === 'a long label' ? 8.5 : 8);
+        expect(await whole(page)).toBe(true);
+      }
+      // The status comes into sight with the focus: the actions stay where they are.
+      await page.locator('.rop-op-header-status').evaluate((el: HTMLElement) => {
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
+      });
+      await frames(page);
+      expect((await page.locator('.rop-op-header-status').boundingBox())!.width).toBeGreaterThan(20);
+      expect(await row(page)).toMatchObject({ sideways: 0, covered: 0, out: 0, own: false });
+    });
+  }
+
+  test('text at 200%: a second row only where the Anchor Bar stays pinned under it, at every height of the window @engines', async ({ page }) => {
+    await size(page, 375, 900);
+    await gotoStory(page, DATA, 'back:!true;title:Record REC-0042');
+    await textSize(page, 200);
+    await setArgs(page, { labels: ['Restore!'] });
+    const forms = new Set<boolean>();
+    for (let height = 460; height <= 900; height += 20) {
+      await size(page, 375, height);
+      await condense(page);
+      const where = `${height}px`;
+      const { own } = await row(page);
+      const header = page.locator('.rop-op-header');
+      await expect(header, where).toHaveAttribute('data-object-page-pinned', '');
+      await expect(page.locator('.rop-op-header + *'), where).toHaveAttribute('data-object-page-pinned', '');
+      // It fits where it is taken, and where it is not it would not: 64px more.
+      const pinned = await page.locator('[data-object-page-scroller]').evaluate((el) => parseFloat(getComputedStyle(el).getPropertyValue('--rop-object-page-sticky-offset')));
+      expect(own ? pinned : pinned + 64, where)[own ? 'toBeLessThanOrEqual' : 'toBeGreaterThan'](height * 0.4);
+      // It does not take turns.
+      await frames(page);
+      expect((await row(page)).own, where).toBe(own);
+      forms.add(own);
+    }
+    expect(forms.size, 'precondition: both forms').toBe(2);
+  });
 
   // Two rows there are more than the 40% that can be pinned: nothing would be, the arrow with the rest.
   for (const text of [150, 200]) {
