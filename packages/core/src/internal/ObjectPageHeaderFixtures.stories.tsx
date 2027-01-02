@@ -2,8 +2,9 @@
 // opened from the `status` of the header; for the header of a phone (e2e/object-page-header-phone.spec.ts); and pages
 // with one to four actions in the header and no footer, whatever the documented stories show (#1201). Not exported from the package, not a documented story, not photographed.
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { StrictMode, useState, type ReactNode } from 'react';
+import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import type { AsyncActionStatus } from '../async-action/async-action-status';
 import { Button } from '../button/Button';
 import { Combobox } from '../combobox/Combobox';
 import { DatePicker } from '../date-picker/DatePicker';
@@ -546,4 +547,48 @@ export const ActionsMatrix: StoryObj<{ lang: 'en' | 'ar'; back: boolean; title: 
       )}
     </div>
   ),
+};
+
+const DISC = (
+  <svg viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="9" />
+  </svg>
+);
+
+/** Every action has the same status, set by a `rop-status` event of the page: a click would close the menu (e2e/object-page-action-status.spec.ts). */
+export const ActionStatuses: Story = {
+  render: function ActionStatuses() {
+    const [actionStatus, setStatus] = useState<AsyncActionStatus>('idle');
+    const [runs, setRuns] = useState<string[]>([]);
+    useEffect(() => {
+      const set = (event: Event) => setStatus((event as CustomEvent<AsyncActionStatus>).detail);
+      window.addEventListener('rop-status', set);
+      return () => window.removeEventListener('rop-status', set);
+    }, []);
+    const action = (label: string) => ({ id: label, label, actionStatus, onSelect: () => setRuns((before) => [...before, label]) });
+    return (
+      <div style={{ height: '100dvh' }}>
+        <ObjectPage>
+          <ObjectPageHeader
+            title="Record REC-0042"
+            subtitle="Riverside office"
+            actions={
+              <ObjectPageActions
+                items={[
+                  { ...action('Approve'), icon: DISC, emphasis: 'primary' },
+                  { ...action('Share'), priority: 1 },
+                  { ...action('Export'), icon: DISC, overflow: 'always' },
+                  { ...action('Synchronize'), overflow: 'always' },
+                  { ...action('Delete'), tone: 'danger' },
+                ]}
+              />
+            }
+          />
+          <ObjectPageSection id="general" title="General">
+            <div style={{ height: 1600 }} data-testid="runs">{runs.join()}</div>
+          </ObjectPageSection>
+        </ObjectPage>
+      </div>
+    );
+  },
 };
