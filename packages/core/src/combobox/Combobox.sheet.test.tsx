@@ -201,6 +201,27 @@ describe('Combobox in the sheet', () => {
     expect(onValueChange.mock.calls).toEqual([['alpine']]);
   });
 
+  it('Tab is for the other controls of the sheet', () => {
+    render(<Carrier />);
+    open();
+    press(search(), 'Tab');
+    expect(sheet()).not.toBeNull();
+  });
+
+  it('a filter of the application is asked as in the list next to the field: with an empty search only when nothing is chosen', () => {
+    const filter = vi.fn((items: readonly ComboboxOption[], text: string) => (text === '' ? [] : items.slice(0, 2)));
+    const { unmount } = render(<Carrier filter={filter} initial="polar line" />);
+    open();
+    expect(options()).toHaveLength(4);
+    type('x');
+    expect(filter).toHaveBeenLastCalledWith(CARRIERS, 'x');
+    expect(options()).toHaveLength(2);
+    unmount();
+    render(<Carrier filter={filter} />);
+    open();
+    expect(options()).toHaveLength(0);
+  });
+
   it('a key of a composition chooses nothing and closes nothing', () => {
     const onValueChange = vi.fn();
     render(<Carrier onValueChange={onValueChange} />);
@@ -242,6 +263,8 @@ describe('Combobox in the sheet', () => {
       expect(press(field(), key, init)).toBe(!key.startsWith('Arrow'));
       expect(search(), key).toHaveFocus();
       expect(search()).toHaveValue('');
+      // An arrow only opens: no option is marked yet.
+      expect(search()).not.toHaveAttribute('aria-activedescendant');
       press(search(), 'Escape');
     }
   });
@@ -478,10 +501,14 @@ describe('Combobox in the sheet', () => {
 
     it.each(['disabled', 'locked', 'forced'] as const)('%s: never opens; while open it closes, and does not come back', (state) => {
       const { rerender } = render(inField(state));
+      // Not even for the moment before something closes it.
+      const expanded = new MutationObserver(() => undefined);
+      expanded.observe(field(), { attributeFilter: ['aria-expanded'] });
       fireEvent.click(field());
       press(field(), 'p');
       press(field(), 'ArrowDown');
       expect(sheet()).toBeNull();
+      expect(expanded.takeRecords()).toEqual([]);
       rerender(inField('default'));
       open();
       expect(sheet()).not.toBeNull();

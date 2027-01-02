@@ -168,7 +168,7 @@ function useComboboxCore<T>(options: UseComboboxOptions<T>, query?: string, open
   const inputValue = options.inputValue ?? typedText ?? selectedText;
 
   const filterText = query ?? inputValue;
-  const showingSelection = query === '' || (query === undefined && typedText === null && selectedItem !== null && inputValue === selectedText);
+  const showingSelection = selectedItem !== null && (query === undefined ? typedText === null && inputValue === selectedText : query === '');
   const applyFilter = (text: string): readonly T[] =>
     filter ? filter(items, text) : defaultComboboxFilter(items, text, itemToString);
   const filteredItems = useMemo(

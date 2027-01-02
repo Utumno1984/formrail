@@ -280,8 +280,8 @@ test.describe('on a phone', () => {
     }
     await frames(page);
     await expect(sheetOf(page)).toHaveAttribute('data-state', 'open');
-    await ime.send('Input.insertText', { text: 'po' });
-    await expect(searchOf(page)).toHaveValue('po');
+    await ime.send('Input.insertText', { text: 'pol' });
+    await expect(searchOf(page)).toHaveValue('pol');
     expect(await takeLog(page)).toEqual(['focus']);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -565,6 +565,8 @@ test.describe('on a phone', () => {
       await expect(outer).toBeVisible();
       await settleMotion(page);
       await open(page);
+      // The first field of the form had the focus.
+      expect(await takeLog(page)).toEqual(['form blur', 'focus']);
       await expectWhole(page, rowOf(page, 'Alpine Freight'));
       await page.keyboard.press('Escape');
       await closed(page);
@@ -573,7 +575,7 @@ test.describe('on a phone', () => {
       await page.mouse.click(180, 10);
       await closed(page);
       await expect(outer).toHaveAttribute('data-state', 'open');
-      expect(await takeLog(page)).toEqual(['focus']);
+      expect(await takeLog(page)).toEqual([]);
       await open(page);
       await rowOf(page, 'Polar Line').click();
       await closed(page);
