@@ -46,7 +46,7 @@ const expected: Record<string, string> = {
   // The compact form of `labelDisplay="auto"` (#1117).
   'rop-btn-auto':
     'rop-compact:[--rop-label-hidden:1] rop-compact:[:where(&)]:h-[calc(max(--spacing(5),var(--text-rop-label--line-height))+var(--rop-btn-pad))] ' +
-    'rop-compact:[&&]:aspect-square rop-compact:[&&]:w-min rop-compact:[&&]:min-w-min rop-compact:[&&]:max-w-min rop-compact:[&&]:flex-none ' +
+    'rop-compact:[&&]:aspect-square rop-compact:[&&]:w-min rop-compact:[&&]:min-w-0 rop-compact:[&&&&]:flex-none ' +
     'rop-compact:[&&]:justify-center rop-compact:[&&]:gap-0 rop-compact:[&&]:p-0 ' +
     'rop-compact:[&&>span]:me-[-1px] rop-compact:[&&>span]:size-px rop-compact:[&&>span]:min-h-0 rop-compact:[&&>span]:overflow-hidden ' +
     'rop-compact:[&&>span]:whitespace-nowrap rop-compact:[&&>span]:[clip-path:inset(50%)] rop-compact:[&&>span~*]:hidden',

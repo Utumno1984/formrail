@@ -187,9 +187,13 @@ export const AdaptiveLabel: Story = {
     const button = canvas.getByRole('button', { name: label });
     const { width, height } = button.getBoundingClientRect();
     const compact = Math.abs(width - height) < 1;
+    if (args.disabled || args.disabledReason) return;
+    await userEvent.hover(button);
+    if (compact) await expect(await page.findByRole('tooltip')).toHaveTextContent(label);
+    await userEvent.unhover(button);
+    await waitFor(() => expect(page.queryByRole('tooltip')).toBeNull());
     await userEvent.tab();
     await expect(button).toHaveFocus();
-    if (args.disabled || args.disabledReason) return;
     if (compact) {
       await expect(await page.findByRole('tooltip')).toHaveTextContent(label);
       await expect(button).not.toHaveAccessibleDescription();

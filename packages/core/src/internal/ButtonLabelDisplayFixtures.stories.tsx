@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { Button, type ButtonProps } from '../button/Button';
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from '../dialog/Dialog';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../menu/Menu';
+import { ObjectPageHeader } from '../object-page/ObjectPageHeader';
 import { Tooltip } from '../tooltip/Tooltip';
 import { internalIcons } from './icons';
 
@@ -196,3 +197,21 @@ function Hints() {
 
 /** The hint by what happens to its button, in a card that counts the clicks that reach it. */
 export const HintStates: Story = { render: () => <Hints /> };
+
+/** In the header of an Object Page, whose actions share the line of a narrow window. */
+export const InHeader: Story = {
+  render: () => (
+    <ObjectPageHeader
+      // Long enough for the actions to take a line of their own.
+      title="Order 4711 for the spring collection of the northern shops"
+      actions={
+        <>
+          <Button data-testid="header-plain">Edit</Button>
+          <Button {...auto} data-testid="header-auto">
+            Hide values
+          </Button>
+        </>
+      }
+    />
+  ),
+};

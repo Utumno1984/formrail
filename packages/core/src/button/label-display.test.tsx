@@ -330,6 +330,31 @@ describe('Button labelDisplay: the hint', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('a hint the keyboard opened stays when the pointer comes and goes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<Compact />);
+    wait(10);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).tab();
+    expect(hint()).not.toBeNull();
+    enter();
+    wait(800);
+    leave();
+    wait(800);
+    expect(hint()).toHaveTextContent(/^Hide values$/);
+  });
+
+  it('a button with a reason and no labelDisplay shows its reason as ever, whatever it inherits', async () => {
+    render(
+      <div style={COMPACT}>
+        <Button disabledReason="Already hidden" style={COMPACT} aria-haspopup="menu" {...{ 'data-state': 'open' }}>
+          Hide values
+        </Button>
+      </div>,
+    );
+    await userEvent.tab();
+    expect(hint()).toHaveTextContent(/^Already hidden$/);
+  });
+
   it('a click on the hint does not reach what contains the button', async () => {
     const onCard = vi.fn();
     render(

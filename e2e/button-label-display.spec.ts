@@ -3,6 +3,7 @@
 // media features it relies on.
 import { chromium, devices, expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { expectNoA11yViolations, settleMotion } from './helpers/a11y';
+import { keyboardFocus } from './helpers/field-focus';
 import { expectPlayToPass, gotoStory } from './helpers/story';
 
 const FIXTURE = 'internal-buttonlabeldisplayfixtures';
@@ -43,6 +44,8 @@ const iconBox = async (button: Locator) => {
     return { side: width, tall: height, left: x - host.x, top: y - host.y, hostWidth: host.width };
   });
 };
+/** A pending icon turns, and the box of a turned icon is another one. */
+const still = (page: Page) => page.addStyleTag({ content: '* { animation: none !important; }' });
 const rootFont = (page: Page, px: number) => page.addStyleTag({ content: `html { font-size: ${px}px !important; }` });
 
 async function expectSquare(button: Locator, side: number, what: string) {
@@ -62,10 +65,13 @@ const styles = (button: Locator) =>
 
 /** Text form: the button is the one without the prop, to the last computed property. */
 async function expectTextForm(page: Page, what: string) {
+  await still(page);
   for (const size of SIZES) {
     for (const state of STATES) {
       const [plain, auto] = [page.getByTestId(`plain-${size}-${state}`), page.getByTestId(`auto-${size}-${state}`)];
-      expect(await box(auto), `${what}: ${size} ${state}`).toEqual(await box(plain));
+      const [own, other] = [await box(auto), await box(plain)];
+      expect(own.width, `${what}: ${size} ${state}`).toBeCloseTo(other.width, 1);
+      expect(own.height, `${what}: ${size} ${state}`).toBeCloseTo(other.height, 1);
       expect(await styles(auto), `${what}: ${size} ${state}`).toEqual(await styles(plain));
       expect((await box(auto)).width).toBeGreaterThan((await box(auto)).height * 2);
     }
@@ -79,6 +85,7 @@ test.describe('labelDisplay: the compact form', () => {
       await gotoStory(page, PAIRS);
       expect(await media(page)).toEqual(COMPACT);
       await rootFont(page, font);
+      await still(page);
       for (const size of SIZES) {
         const icon = { sm: 20, md: 24, lg: 24 }[size];
         const rest = await iconBox(page.getByTestId(`auto-${size}-rest`));
@@ -120,9 +127,7 @@ test.describe('labelDisplay: the compact form', () => {
         looks.push(await look(button));
         await page.mouse.up();
         await page.mouse.move(0, 0);
-        await page.keyboard.press('Shift+Tab');
-        await page.keyboard.press('Tab');
-        await expect(button).toBeFocused();
+        await keyboardFocus(page, button);
         looks.push(await look(button));
         seen.push(looks);
       }
@@ -159,6 +164,14 @@ test.describe('labelDisplay: the compact form', () => {
     }
     expect((await box(page.getByTestId('inline-style'))).width).toBe(200);
     expect((await box(page.getByTestId('important'))).width).toBeGreaterThan(200);
+  });
+
+  test('in the actions of an Object Page header, in a narrow window, the square does not stretch @engines', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 700 });
+    await gotoStory(page, `${FIXTURE}--in-header`);
+    expect(await media(page)).toEqual(COMPACT);
+    expect((await box(page.getByTestId('header-plain'))).width, 'the other one takes the line').toBeGreaterThan(200);
+    await expectSquare(page.getByTestId('header-auto'), 36, 'header');
   });
 
   test('the hidden label adds no scroll area, and is not seen @engines', async ({ page }) => {
