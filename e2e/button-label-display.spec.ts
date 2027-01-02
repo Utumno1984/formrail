@@ -253,10 +253,11 @@ test.describe('labelDisplay: the hint', () => {
       await tabTo(page, name);
       await expect(tooltip(page)).toBeVisible();
       await page.emulateMedia({ media: 'print' });
+      // Not drawn. Chromium and WebKit keep the hint open across the change of media; Firefox closes it by itself.
       await expect(page.locator('[data-rop-reason-hint]')).toBeHidden();
       await page.emulateMedia({ media: 'screen' });
-      await expect(tooltip(page)).toBeVisible();
       await page.keyboard.press('Escape');
+      await expect(tooltip(page)).toHaveCount(0);
     }
   });
 
