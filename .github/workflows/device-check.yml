@@ -23,16 +23,17 @@ jobs:
       url: ${{ steps.read.outputs.url }}
       ios: ${{ steps.read.outputs.ios }}
       android: ${{ steps.read.outputs.android }}
+      scenario: ${{ steps.read.outputs.scenario }}
     steps:
       - uses: actions/checkout@v7
       - id: read
         run: |
           node -e '
             const t = require("./.github/device-check/target.json");
-            const url = t.ref ? `http://localhost:8080/iframe.html?id=${t.story}&viewMode=story` : t.url;
+            const url = t.ref ? `http://localhost:8080/iframe.html?id=${t.story}&viewMode=story${t.args ? `&args=${t.args}` : ""}` : t.url;
             const ios = t.devices.filter((d) => d.startsWith("iphone"));
             const android = t.devices.filter((d) => d.startsWith("android"));
-            console.log([`ref=${t.ref}`, `url=${url}`, `ios=${JSON.stringify(ios)}`, `android=${JSON.stringify(android)}`].join("\n"));
+            console.log([`scenario=${t.scenario ?? ""}`, `ref=${t.ref}`, `url=${url}`, `ios=${JSON.stringify(ios)}`, `android=${JSON.stringify(android)}`].join("\n"));
           ' | tee -a "$GITHUB_OUTPUT"
 
   build:
@@ -65,7 +66,7 @@ jobs:
     needs: [target, build]
     if: ${{ !cancelled() && needs.target.result == 'success' && needs.build.result != 'failure' && needs.target.outputs.ios != '[]' }}
     runs-on: ${{ matrix.image }}
-    timeout-minutes: 60
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
@@ -87,6 +88,7 @@ jobs:
       - name: check the page
         env:
           TARGET_URL: ${{ needs.target.outputs.url }}
+          SCENARIO: ${{ needs.target.outputs.scenario }}
           DEVICES: ${{ join(fromJSON(needs.target.outputs.ios), ' ') }}
           TARGET_REF: ${{ needs.target.outputs.ref }}
         run: |
@@ -114,7 +116,7 @@ jobs:
     needs: [target, build]
     if: ${{ !cancelled() && needs.target.result == 'success' && needs.build.result != 'failure' && needs.target.outputs.android != '[]' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -154,6 +156,7 @@ jobs:
       - name: check the page
         env:
           TARGET_URL: ${{ needs.target.outputs.url }}
+          SCENARIO: ${{ needs.target.outputs.scenario }}
           TARGET_REF: ${{ needs.target.outputs.ref }}
         run: |
           if [ -n "$TARGET_REF" ]; then

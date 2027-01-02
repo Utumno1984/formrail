@@ -1,7 +1,8 @@
 {
-  "url": "https://formrail.dev/storybook/iframe.html?id=showcase-record-editing--customer-record-page-manual&viewMode=story",
-  "ref": "a406109d85ba3d886eda5eed6989f590a0f19f8b",
-  "story": "showcase-record-editing--customer-record-page-manual",
+  "scenario": "picker",
+  "ref": "b7397ef893c9d041f63f10ba296702678575d745",
+  "story": "internal-comboboxsheetfixture--manual",
+  "args": "clearOnEmpty:!true;above:300",
   "devices": [
     "android-tall",
     "iphone-small",

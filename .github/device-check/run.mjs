@@ -4,8 +4,10 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
+import { runPicker } from './picker.mjs';
 
 const [device, url] = process.argv.slice(2);
+const isPicker = process.env.SCENARIO === 'picker';
 const out = `out/${device}`;
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -44,6 +46,7 @@ async function android() {
   try { shell('pm grant com.android.chrome android.permission.POST_NOTIFICATIONS'); } catch { /* older image */ }
   shell('settings put system accelerometer_rotation 0');
   shell('settings put system user_rotation 0');
+  if (isPicker) shell('settings put secure show_ime_with_hard_keyboard 1');
   if (url.startsWith('http://localhost:')) adb('reverse', 'tcp:8080', 'tcp:8080');
   const open = () => shell(`am start -W -a android.intent.action.VIEW -d '${url}' com.android.chrome`);
   open();
@@ -102,7 +105,34 @@ async function android() {
       const from = Math.round(h * 0.55 + px / 2);
       shell(`input swipe ${Math.round(w / 2)} ${from} ${Math.round(w / 2)} ${from - px} ${Math.max(300, Math.abs(px))}`);
     },
-    rotate: async () => { shell('settings put system user_rotation 1'); },
+    rotate: async (to = 'LANDSCAPE') => { shell(`settings put system user_rotation ${to === 'LANDSCAPE' ? 1 : 0}`); },
+    goto: async (address) => { await send('Page.navigate', { url: address }); },
+    // A press of 60 ms, as a finger does.
+    tap: async (x, y) => { const at = `${Math.round(x)} ${Math.round(y)}`; shell(`input touchscreen swipe ${at} ${at} 60`); },
+    drag: async (x1, y1, x2, y2, speed) => { shell(`input touchscreen swipe ${[x1, y1, x2, y2].map(Math.round).join(' ')} ${speed === 'fast' ? 90 : 700}`); },
+    // adb's finger has no size; this one has, so the browser looks for what is near it. Sent through DevTools.
+    wideTap: async (x, y) => {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 12, radiusY: 12 }] });
+      await sleep(60);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    },
+    type: async (text) => { shell(`input text ${text}`); return 'adb shell input text'; },
+    keyboardShown: async () => {
+      const state = shell('dumpsys input_method');
+      return /mInputShown=true/.test(state);
+    },
+    lowerKeyboard: async () => { if (!/mInputShown=true/.test(shell('dumpsys input_method'))) return 'it was down'; shell('input keyevent 4'); await sleep(1500); return 'Back key'; },
+    landscapeGuess: async (m, log) => {
+      try {
+        shell('uiautomator dump /sdcard/ui.xml');
+        const xml = shell('cat /sdcard/ui.xml');
+        writeFileSync(`${out}/landscape-ui.xml`, xml);
+        const view = xml.match(/class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]/);
+        if (view) return { ox: Number(view[1]), oy: Number(view[2]) };
+      } catch (error) { log(`uiautomator: ${error.message.slice(0, 200)}`); }
+      const [w, h] = size();
+      return { ox: Math.max(0, (w - m.innerWidth * m.dpr) / 2), oy: Math.max(0, h - m.innerHeight * m.dpr) };
+    },
     close: async () => ws.close()
   };
 }
@@ -132,6 +162,7 @@ function pickSimulator(kind) {
 async function ios() {
   const sim = pickSimulator(device);
   console.log('simulator', sim);
+  if (isPicker) sh('defaults', ['write', 'com.apple.iphonesimulator', 'ConnectHardwareKeyboard', '-bool', 'false']);
   sh('xcrun', ['simctl', 'boot', sim.udid]);
   sh('xcrun', ['simctl', 'bootstatus', sim.udid, '-b'], { timeout: 600000 });
   const server = spawn('appium', ['--port', '4723', '--log-level', 'warn'], { stdio: 'inherit' });
@@ -157,13 +188,22 @@ async function ios() {
     capabilities: { alwaysMatch: {
       platformName: 'iOS', browserName: 'Safari', 'appium:automationName': 'XCUITest', 'appium:udid': sim.udid,
       'appium:wdaLaunchTimeout': 600000, 'appium:wdaConnectionTimeout': 600000, 'appium:webviewConnectTimeout': 60000,
-      'appium:newCommandTimeout': 600, 'appium:isHeadless': true, 'appium:simulatorStartupTimeout': 600000
+      'appium:newCommandTimeout': 600, 'appium:isHeadless': true,
+      ...(isPicker ? { 'appium:connectHardwareKeyboard': false, 'appium:forceSimulatorSoftwareKeyboardPresence': true } : {}), 'appium:simulatorStartupTimeout': 600000
     } }
   });
   const s = `/session/${session.sessionId}`;
   await wd('POST', `${s}/url`, { url });
   const execute = (script, args = []) => wd('POST', `${s}/execute/sync`, { script, args });
   const evaluate = (expression) => execute(`return ${expression};`);
+  const idOf = (element) => Object.values(element)[0];
+  const find = async (value) => (await wd('POST', `${s}/elements`, { using: '-ios predicate string', value })).map(idOf);
+  let tipsSeen = false;
+  const inNative = async (run) => {
+    const web = await wd('GET', `${s}/context`);
+    await wd('POST', `${s}/context`, { name: 'NATIVE_APP' });
+    try { return await run(); } finally { await wd('POST', `${s}/context`, { name: web }); }
+  };
   // A first-run tip of Safari can cover the lower half of a small screen and swallow the swipes: close it.
   try {
     await sleep(5000);
@@ -195,7 +235,74 @@ async function ios() {
       const x = Math.round(width / 2);
       await execute('mobile: dragFromToWithVelocity', [{ pressDuration: 0.05, holdDuration: 0.3, velocity: 400, fromX: x, fromY, toX: x, toY: fromY - px }]);
     },
-    rotate: async () => { await wd('POST', `${s}/orientation`, { orientation: 'LANDSCAPE' }); },
+    rotate: async (orientation = 'LANDSCAPE') => { await wd('POST', `${s}/orientation`, { orientation }); },
+    goto: async (address) => { await wd('POST', `${s}/url`, { url: address }); },
+    nativeScale: 1,
+    tap: async (x, y) => { await execute('mobile: tap', [{ x, y }]); },
+    drag: async (fromX, fromY, toX, toY, speed) => {
+      await execute('mobile: dragFromToWithVelocity', [{ pressDuration: 0.03, holdDuration: speed === 'fast' ? 0 : 0.3, velocity: speed === 'fast' ? 1500 : 250, fromX, fromY, toX, toY }]);
+    },
+    keyboardShown: async () => execute('mobile: isKeyboardShown', [{}]),
+    // The keys of the on-screen keyboard, touched one by one: `mobile: keys` has no effect on an iPhone.
+    type: async (text, log) => inNative(async () => {
+      const how = [];
+      for (const letter of text) {
+        const keys = await find(`type == 'XCUIElementTypeKey' AND (name ==[c] '${letter}' OR label ==[c] '${letter}')`);
+        if (!keys.length) {
+          writeFileSync(`${out}/no-key-${letter}.xml`, await wd('GET', `${s}/source`));
+          const active = await wd('GET', `${s}/element/active`);
+          await wd('POST', `${s}/element/${idOf(active)}/value`, { text: letter });
+          how.push(`${letter}: no key found, typed by XCUITest`);
+          continue;
+        }
+        const r = await wd('GET', `${s}/element/${keys[0]}/rect`);
+        await execute('mobile: tap', [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+        how.push(`${letter}: key touched at ${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`);
+        await sleep(250);
+      }
+      log('typed', how.join('; '));
+      return how.join('; ');
+    }),
+    // The first keyboard of a new Simulator can come with an explanation over its keys.
+    dismissTips: async (log) => {
+      if (tipsSeen) return;
+      tipsSeen = true;
+      await inNative(async () => {
+        const buttons = await find("type == 'XCUIElementTypeButton' AND name ==[c] 'continue'");
+        log(`keyboard tips: ${buttons.length}`);
+        if (buttons.length) {
+          sh('xcrun', ['simctl', 'io', sim.udid, 'screenshot', `${out}/00-keyboard-tip.png`]);
+          await wd('POST', `${s}/element/${buttons[0]}/click`, {});
+          await sleep(1200);
+        }
+      }).catch((error) => log(`keyboard tips: ${error.message.slice(0, 200)}`));
+    },
+    lowerKeyboard: async (log, otherwise) => {
+      const done = await inNative(async () => {
+        const buttons = await find("type == 'XCUIElementTypeButton' AND visible == 1 AND (name ==[c] 'done' OR label ==[c] 'done')");
+        if (!buttons.length) return false;
+        const r = await wd('GET', `${s}/element/${buttons[0]}/rect`);
+        await execute('mobile: tap', [{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+        return true;
+      }).catch((error) => { log(`Done: ${error.message.slice(0, 200)}`); return false; });
+      await sleep(1500);
+      if (done) return 'Done above the keyboard';
+      await otherwise();
+      return 'touch on the title';
+    },
+    landscapeGuess: async (m, log) => {
+      try {
+        const rects = await inNative(async () => {
+          const all = [];
+          for (const id of await find("type IN {'XCUIElementTypeSearchField', 'XCUIElementTypeTextField'}")) all.push(await wd('GET', `${s}/element/${id}/rect`));
+          return all;
+        });
+        log('native text fields', JSON.stringify(rects), 'search', JSON.stringify(m.search));
+        const best = rects.filter((r) => Math.abs(r.width - m.search.width) < 90).sort((a, c) => Math.abs(a.width - m.search.width) - Math.abs(c.width - m.search.width))[0];
+        if (best) return { ox: best.x + best.width / 2 - (m.search.left + m.search.right) / 2, oy: best.y + best.height / 2 - (m.search.top + m.search.bottom) / 2 + m.vv.top };
+      } catch (error) { log(`landscape guess: ${error.message.slice(0, 200)}`); }
+      return { ox: (Math.max(m.screenW, m.screenH) - m.innerWidth) / 2, oy: 0 };
+    },
     close: async () => { try { await wd('DELETE', s); } finally { server.kill(); } }
   };
 }
@@ -237,9 +344,10 @@ let browser;
 try {
   browser = await (device.startsWith('iphone') ? ios() : android());
   Object.assign(result, browser.info);
+  const READY = isPicker ? `({ h1: !!document.querySelector('h1'), scroller: !!document.querySelector('[data-testid=carrier]') })` : STATE;
   let state;
   for (let i = 0; i < 90; i++) {
-    state = await browser.evaluate(STATE).catch((e) => ({ error: e.message }));
+    state = await browser.evaluate(READY).catch((e) => ({ error: e.message }));
     if (state.h1 && state.scroller) break;
     await sleep(2000);
   }
@@ -253,6 +361,9 @@ try {
   result.fullVersion = await browser.evaluate(`navigator.userAgentData ? navigator.userAgentData.getHighEntropyValues(['uaFullVersion']).then((v) => v.uaFullVersion) : null`).catch(() => null);
   result.screen = await browser.evaluate('({ width: screen.width, height: screen.height, devicePixelRatio })');
 
+  if (isPicker) {
+    await runPicker(browser, { out, device, url, result });
+  } else {
   const stop = async (name, data) => {
     await browser.screenshot(`${out}/${name}.png`);
     result.stops.push({ stop: name, ...data });
@@ -273,11 +384,16 @@ try {
   } catch (error) {
     result.notes.push(`landscape skipped: ${error.message.slice(0, 300)}`);
   }
+  }
 } catch (error) {
   result.error = error.stack;
   process.exitCode = 1;
 } finally {
   writeFileSync(`${out}/result.json`, JSON.stringify(result, null, 2));
+  if (isPicker && result.steps) {
+    await browser.close().catch(() => {});
+    process.exit(process.exitCode ?? 0);
+  }
   const rows = [
     `### ${device}: ${result.browser ?? '?'}, ${result.os ?? '?'}, ${result.device ?? '?'}`,
     `UA: ${result.userAgent}${result.fullVersion ? ` (full version ${result.fullVersion})` : ''}`,
