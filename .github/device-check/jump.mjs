@@ -7,7 +7,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const centre = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
 
 // `isBack`: the focus given back to the field at the close, the only one on it with no preventScroll.
-const PATCH = (variant) => `(() => {
+export const PATCH = (variant) => `(() => {
   const v = ${JSON.stringify(variant)};
   const j = window.__j = { calls: [], frames: [], on: false, t0: 0 };
   const now = () => Math.round(performance.now() - j.t0);
@@ -28,7 +28,7 @@ const PATCH = (variant) => `(() => {
       return;
     }
     if (!isBack) return go(o);
-    if (v === 'fix') {
+    if (v.startsWith('fix')) {
       // The proposed correction, as it would be in use-return-focus.ts.
       const r = this.getBoundingClientRect();
       const stays = this.getAttribute('inputmode') === 'none' && r.top >= 0 && r.bottom <= innerHeight;
@@ -71,6 +71,8 @@ const PATCH = (variant) => `(() => {
   frame();
   setInterval(sample, 16);
   window.__start = () => { j.calls.length = j.frames.length = 0; last = ''; j.t0 = performance.now(); j.on = true; return true; };
+  // What happened since the last time, with the recording (and so the correction, which needs it) still on.
+  window.__take = () => { const r = { t0: j.t0, calls: [...j.calls], frames: [...j.frames] }; window.__start(); return r; };
   window.__stop = () => { j.on = false; return { calls: j.calls, frames: j.frames }; };
   return true;
 })()`;
