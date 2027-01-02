@@ -107,44 +107,38 @@ test.describe('labelDisplay: the compact form', () => {
     });
   }
 
-  test('only the shape changes: the colours and the focus line of every variant, at rest, hovered, pressed and focused @engines', async ({ page }) => {
-    await gotoStory(page, PAIRS);
-    expect(await media(page)).toEqual(COMPACT);
-    await page.addStyleTag({ content: '* { transition: none !important; }' });
-    const look = (button: Locator) =>
-      button.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return [s.backgroundColor, s.color, s.borderTopColor, s.borderTopWidth, s.borderTopLeftRadius, s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset];
-      });
-    const variants = ['primary', 'secondary', 'ghost', 'danger'];
-    // The keyboard before any press: after one, WebKit and Firefox no longer take the next focus for the keyboard's.
-    for (const variant of variants) {
-      const looks: string[][] = [];
-      for (const form of ['plain', 'auto']) {
-        await keyboardFocus(page, page.getByTestId(`${form}-${variant}`));
-        looks.push(await look(page.getByTestId(`${form}-${variant}`)));
+  for (const variant of ['primary', 'secondary', 'ghost', 'danger']) {
+    test(`only the shape changes: the colours and the focus line of ${variant}, at rest, focused, hovered and pressed @engines`, async ({ page }) => {
+      await gotoStory(page, PAIRS);
+      expect(await media(page)).toEqual(COMPACT);
+      await page.addStyleTag({ content: '* { transition: none !important; animation: none !important; }' });
+      const [plain, auto] = [page.getByTestId(`plain-${variant}`), page.getByTestId(`auto-${variant}`)];
+      const look = (button: Locator) =>
+        button.evaluate((el) => {
+          const s = getComputedStyle(el);
+          return [s.backgroundColor, s.color, s.borderTopColor, s.borderTopWidth, s.borderTopLeftRadius, s.outlineStyle, s.outlineWidth, s.outlineColor, s.outlineOffset];
+        });
+      const looks: Record<string, string[]>[] = [{}, {}];
+      // The keyboard before any press: after one, WebKit and Firefox no longer take the next focus for the keyboard's.
+      for (const [index, button] of [plain, auto].entries()) {
+        looks[index]!.rest = await look(button);
+        await keyboardFocus(page, button);
+        looks[index]!.focused = await look(button);
       }
-      expect(looks[1], `${variant}, focused`).toEqual(looks[0]);
-      expect(looks[1]![5], `${variant}: a focus line`).not.toBe('none');
-    }
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-    for (const variant of variants) {
-      const seen: string[][][] = [];
-      for (const form of ['plain', 'auto']) {
-        const button = page.getByTestId(`${form}-${variant}`);
-        const looks = [await look(button)];
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      for (const [index, button] of [plain, auto].entries()) {
         await button.hover();
-        looks.push(await look(button));
+        looks[index]!.hovered = await look(button);
         await page.mouse.down();
-        looks.push(await look(button));
+        looks[index]!.pressed = await look(button);
         await page.mouse.up();
         await page.mouse.move(0, 0);
-        seen.push(looks);
       }
-      expect(seen[1], variant).toEqual(seen[0]);
-      expect(seen[1]![1], `${variant}: the hover is seen`).not.toEqual(seen[1]![0]);
-    }
-  });
+      expect(looks[1]).toEqual(looks[0]);
+      expect(looks[1]!.focused![5], 'a focus line').not.toBe('none');
+      expect(looks[1]!.hovered, 'the hover is seen').not.toEqual(looks[1]!.rest);
+    });
+  }
 
   test('the square holds with the classes of a consumer in the layer of the library; inline styles and !important win @engines', async ({ page }) => {
     await gotoStory(page, CONSUMER);
@@ -185,8 +179,11 @@ test.describe('labelDisplay: the compact form', () => {
   });
 
   test('the hidden label adds no scroll area, and is not seen @engines', async ({ page }) => {
+    // Narrower than where the button is inside its scroll area: a label anchored out of it would make the page scroll.
+    await page.setViewportSize({ width: 250, height: 600 });
     await gotoStory(page, SCROLL);
     expect(await media(page)).toEqual(COMPACT);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(250);
     for (const dir of ['ltr', 'rtl']) {
       await page.evaluate((value) => void (document.documentElement.dir = value), dir);
       const area = (id: string) => page.getByTestId(id).evaluate((el) => [el.scrollWidth, el.scrollHeight]);

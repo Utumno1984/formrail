@@ -318,6 +318,15 @@ interface LabelDisplay {
    * @default 'visible'
    */
   labelDisplay?: 'visible' | 'auto' | undefined;
+  /**
+   * Height scale: `sm` 32px, `md` 36px, `lg` 44px.
+   * @default 'md'
+   */
+  size?: Exclude<ButtonTextSize, 'inline'>;
+  /** Accessible name. Required with the `icon-*` sizes (this or `aria-labelledby`): they have no visible text. */
+  'aria-label'?: string | undefined;
+  /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
+  'aria-labelledby'?: string | undefined;
 }
 
 type AccessibleName =
@@ -341,7 +350,7 @@ type AccessibleName =
  */
 export type ButtonProps = ButtonBaseProps &
   (
-    | ({
+    | {
         /**
          * Height scale (`sm` 32px, `md` 36px, `lg` 44px) or `inline` (one text line, for use inside a
          * paragraph): the text sizes. The square icon-only sizes (`icon-xs` 24px, `icon-sm`
@@ -354,7 +363,10 @@ export type ButtonProps = ButtonBaseProps &
         'aria-label'?: string | undefined;
         /** Id of the element that names the button. Required with the `icon-*` sizes (this or `aria-label`). */
         'aria-labelledby'?: string | undefined;
-      } & ((LabelDisplay & { size?: Exclude<ButtonTextSize, 'inline'> }) | { labelDisplay?: undefined }))
+        /** Not with `inline` or the icon-only sizes: see the sizes `sm`, `md` and `lg`. */
+        labelDisplay?: undefined;
+      }
+    | LabelDisplay
     | ({
         /**
          * Height scale (`sm` 32px, `md` 36px, `lg` 44px) or `inline` (one text line, for use inside a
@@ -363,6 +375,7 @@ export type ButtonProps = ButtonBaseProps &
          * `aria-labelledby` (there is no visible text).
          */
         size: ButtonIconSize;
+        /** Not with `inline` or the icon-only sizes: see the sizes `sm`, `md` and `lg`. */
         labelDisplay?: undefined;
       } & AccessibleName)
   );
@@ -507,7 +520,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
     actionStatus,
     pressed,
     pressedIcon,
-    labelDisplay,
+    labelDisplay = 'visible',
     type,
     onClick,
     children,
@@ -556,7 +569,7 @@ export const Button = /* @__PURE__ */ forwardRef<HTMLElement, ButtonProps>(funct
   const filled = variant === 'primary' || variant === 'danger';
   const labelText = wrapLabel ? [children].flat().join('') : '';
   const adaptive = labelDisplay === 'auto' && iconElement(leadingIcon) && labelText.trim() ? LABEL_AUTO[size] : undefined;
-  useLabelDisplayWarning(props, labelDisplay === 'auto' && !adaptive);
+  useLabelDisplayWarning(labelDisplay === 'auto' && !adaptive, children, own['aria-label']);
   const label = adaptive && (unavailable || !disabled) ? labelText : undefined;
   const classes = cn(
     BASE,

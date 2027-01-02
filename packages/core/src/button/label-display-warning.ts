@@ -1,10 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { logOnce } from '../internal/design-warn';
 import { buttonText } from './action-status-warnings';
-import type { ButtonProps } from './Button';
 
-function useLabelDisplayWarningDev(props: ButtonProps, ignored: boolean) {
-  const name = buttonText(props);
+function useLabelDisplayWarningDev(ignored: boolean, children: ReactNode, label: string | undefined) {
+  const name = buttonText({ children, 'aria-label': label });
   useEffect(() => {
     if (!ignored) return;
     logOnce(
