@@ -309,15 +309,16 @@ test.describe('Object Page: the header actions as data (#1185)', () => {
 
   test('no label wraps beside the title for a fraction of a pixel, at any width about the one where the title leaves the row @engines', async ({ page }) => {
     await size(page, 370, 667);
-    await gotoStory(page, DATA, 'back:!true;title:Record REC-0042');
+    await gotoStory(page, DATA, 'back:!true;title:Replacement of the cooling units in the north warehouse for the whole group');
     await setArgs(page, { labels: ['Edit', 'Duplicate', 'Export', 'Approve and pay!', 'Delete~'] });
     const forms = new Set<boolean>();
     for (let width = 370; width <= 380; width += 1) {
       await size(page, width, 667);
-      // Condensed or not: where the actions have a row of their own the header fits as it is.
-      await scrollTo(page, 1e6);
+      await condense(page);
       const seen = await row(page);
       expect(seen.lines, `${width}px`).toBe(1);
+      // On a line of its own the title has all of it, but the arrow.
+      if (seen.own) expect(seen.title, `${width}px`).toBeGreaterThan((width - 32) / 16 - 2.5);
       forms.add(seen.own);
     }
     expect(forms.size, 'precondition: both forms').toBe(2);
