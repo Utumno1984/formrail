@@ -28,6 +28,13 @@ const PATCH = (variant) => `(() => {
       return;
     }
     if (!isBack) return go(o);
+    if (v === 'fix') {
+      // The proposed correction, as it would be in use-return-focus.ts.
+      const r = this.getBoundingClientRect();
+      const stays = this.getAttribute('inputmode') === 'none' && r.top >= 0 && r.bottom <= innerHeight;
+      put(stays ? 'fix: no scroll' : 'fix: as before', this);
+      return go(stays ? { preventScroll: true } : o);
+    }
     if (v === 'focus after the keyboard') {
       const end = performance.now() + 1500;
       const look = () => { if (innerHeight - visualViewport.height < 2 || performance.now() > end) { put('late focus', this); go(o); } else requestAnimationFrame(look); };
@@ -131,6 +138,7 @@ export async function runJump(b, { out, device, url, result }) {
       const t = await tap(...centre(m.field), 2200);
       await b.dismissTips?.(log);
       (row.opening ??= []).push(t.types);
+      if (!t.types.length) await b.closeTips?.();
     }
     const m = await still();
     if (m.panelState !== 'open') throw new Error(`the sheet did not open: ${JSON.stringify(row.opening)}`);
@@ -167,17 +175,12 @@ export async function runJump(b, { out, device, url, result }) {
     await close(row, before, centre(m.close));
     if (shot) await photo(name);
   });
-  const main = isPhone
-    ? ['none', 'preventScroll', 'scrollIntoView off', 'focus after the keyboard', 'focus 1s later', 'readOnly', 'not a text control', 'scroll put back', 'noscroll+nearest', 'no inputmode', 'none', 'preventScroll']
-    : ['none', 'preventScroll', 'noscroll+nearest'];
-  let n = 0;
-  for (const v of main) await sheet(`${++n} ${v}`, v, { shot: v === 'none' || v === 'preventScroll' });
-  await sheet('keyboard already down, none', 'none', { lowered: true });
-  await sheet('keyboard already down, preventScroll', 'preventScroll', { lowered: true });
+  for (const v of ['none', 'fix', 'fix']) await sheet(`${v} ${rows.length + 1}`, v, { shot: true });
+  await sheet('keyboard already down, fix', 'fix', { lowered: true });
   // The field is at 504 of the page.
   const { innerHeight: tall } = await measure();
   for (const [where, y] of [['top', 430], ['middle', 504 + 18 - tall / 2], ['bottom', Math.max(0, 504 + 60 - tall)]])
-    for (const v of isPhone ? ['none', 'preventScroll', 'noscroll+nearest'] : ['none', 'noscroll+nearest']) await sheet(`field at the ${where}, ${v}`, v, { y: Math.max(0, Math.round(y)) });
+    for (const v of ['fix']) await sheet(`field at the ${where}, ${v}`, v, { y: Math.max(0, Math.round(y)) });
 
   const inDialog = (v) => run(`in a Dialog, ${v}`, async (row) => {
     await load(`${url};inside:dialog`, v, 0);
@@ -188,7 +191,7 @@ export async function runJump(b, { out, device, url, result }) {
     const m = await open(row);
     await close(row, before, centre(m.close));
   });
-  for (const v of ['none', 'preventScroll', 'noscroll+nearest']) await inDialog(v);
+  await inDialog('fix');
 
   // The page of two inputs and a button, without the library.
   const plain = new URL('/minimal.html', url).href;
@@ -200,37 +203,31 @@ export async function runJump(b, { out, device, url, result }) {
     row.keyboardBefore = before.innerHeight - before.vv.height;
     await close(row, before, centre(await rect('go')));
   });
-  await bare('inputmode none, keyboard going', 'x=1');
-  await bare('inputmode none, keyboard going, preventScroll', 'ps=1');
-  await bare('inputmode none, no keyboard before', 'x=1', false);
-  await bare('inputmode none, no keyboard before, preventScroll', 'ps=1', false);
-  await bare('text, keyboard going', 'mode=text');
-  await bare('text, keyboard going, preventScroll', 'mode=text&ps=1');
-  await bare('readonly, keyboard going', 'ro=1');
-  await bare('a button, keyboard going', 'to=button');
-
   // Does a touch on a field that has the focus give a click? Ours after a close, then plain inputs.
-  const tries = async (name, target, count, before) => {
+  const tries = async (name, target, count, before, first) => {
     try {
       const row = { name, tries: [] };
       reopen.push(row);
       await before();
       for (let i = 0; i < count; i++) {
+        if (first) { const g = await b.evaluate(`(() => { const r = document.querySelector('${first}').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`); await tap(...centre(g), 1500); }
         const r = await b.evaluate(`(() => { const e = document.querySelector('${target}'); const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, has: document.activeElement === e }; })()`);
         const t = await tap(r.left + (r.right - r.left) * [0.5, 0.5, 0.15, 0.85][i % 4], (r.top + r.bottom) / 2, 1500);
         const m = await measure();
         row.tries.push({ hadFocus: r.has, click: t.click, open: m.panelState === 'open', types: t.types });
-        if (i < 2) await photo(`reopen ${name} ${i + 1}`);
+        row.tries.at(-1).selection = await b.evaluate(`(() => { const e = document.activeElement; return [e.selectionStart, e.selectionEnd]; })()`);
+        if (!t.click) await photo(`no click ${name} ${i + 1}`);
         if (m.panelState === 'open') { await tap(...centre(m.close), 2500); }
       }
       log('REOPEN', JSON.stringify(row));
     } catch (e) { log('ERROR reopen', name, e.message.slice(0, 300)); reopen.push({ name, error: e.message.slice(0, 300) }); }
     save();
   };
-  await tries('Combobox', '[data-testid=carrier]', 6, async () => { await load(url, 'none'); });
-  await tries('Combobox, preventScroll', '[data-testid=carrier]', 6, async () => { await load(url, 'preventScroll'); });
-  await tries('plain input, inputmode none', '#b', 5, async () => { await load(`${plain}?x=1`, 'none', 60); });
-  await tries('plain input, text', '#a', 5, async () => { await load(`${plain}?x=1`, 'none', 60); });
+  await tries('Combobox', '[data-testid=carrier]', 12, async () => { await load(url, 'none'); });
+  await tries('Combobox, fix', '[data-testid=carrier]', 12, async () => { await load(url, 'fix'); });
+  // As ours: the focus comes from code each time, and then the touch.
+  await tries('plain input, inputmode none, focus from code', '#b', 12, async () => { await load(`${plain}?x=1`, 'none', 60); }, '#go');
+  await tries('plain input, text, focus from code', '#b', 12, async () => { await load(`${plain}?mode=text`, 'none', 60); }, '#go');
 
   // A screen that turned with the sheet open: the field is then out of view. A row is chosen there.
   const turned = (v) => run(`turned, a row chosen, ${v}`, async (row) => {
@@ -242,7 +239,8 @@ export async function runJump(b, { out, device, url, result }) {
     await b.rotate('LANDSCAPE');
     await sleep(3500);
     let m = await still();
-    map = { k: map.k, ...(await b.landscapeGuess(m, log)) };
+    const guess = await b.landscapeGuess(m, log);
+    map = { k: map.k, ox: guess.ox, oy: guess.oy - (isPhone ? m.vv.top : 0) };
     await b.lowerKeyboard(log, async () => { const now = await measure(); await tap(now.panel.left + 40, now.search.top + 20); });
     m = await still();
     row.keyboardLeft = m.innerHeight - m.vv.height;
@@ -257,7 +255,7 @@ export async function runJump(b, { out, device, url, result }) {
     row.right = row.after.value === r.text && row.after.state === null;
     await photo(`turned ${v}`);
   });
-  for (const v of ['none', 'preventScroll', 'noscroll+nearest']) await turned(v);
+  for (const v of ['none', 'fix']) await turned(v);
 
   const text = [`### ${device}: ${result.browser}, ${result.os}, ${result.device}`, '', TABLE(rows), '', '| touch on a focused field | tries: had the focus / click / open |', '|---|---|',
     ...reopen.map((r) => `| ${r.name} | ${r.error ?? r.tries.map((t) => `${t.hadFocus ? 'F' : '-'}/${t.click ? 'click' : 'NO CLICK'}/${t.open ? 'open' : '-'}`).join(', ')} |`)].join('\n');

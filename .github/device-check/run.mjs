@@ -223,6 +223,10 @@ async function ios() {
   } catch (error) {
     console.log(`closing the Safari tip: ${error.message.slice(0, 300)}`);
   }
+  const closeTips = () => inNative(async () => {
+    for (const id of await find("type == 'XCUIElementTypeButton' AND (name ==[c] 'close' OR label ==[c] 'close' OR name ==[c] 'xmark')")) await wd('POST', `${s}/element/${id}/click`, {}).catch(() => {});
+    await sleep(1000);
+  }).catch((error) => console.log(`tips: ${error.message.slice(0, 200)}`));
   // Whatever happened there, back to the page.
   for (let i = 0; i < 20; i++) {
     const contexts = await wd('GET', `${s}/contexts`).catch(() => []);
@@ -252,6 +256,7 @@ async function ios() {
     rotate: async (orientation = 'LANDSCAPE') => { await wd('POST', `${s}/orientation`, { orientation }); },
     goto: async (address) => { await wd('POST', `${s}/url`, { url: address }); },
     nativeScale: 1,
+    closeTips,
     tap: async (x, y) => { await execute('mobile: tap', [{ x, y }]); },
     drag: async (fromX, fromY, toX, toY, speed) => {
       await execute('mobile: dragFromToWithVelocity', [{ pressDuration: 0.03, holdDuration: speed === 'fast' ? 0 : 0.3, velocity: speed === 'fast' ? 1500 : 250, fromX, fromY, toX, toY }]);
